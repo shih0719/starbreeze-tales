@@ -1,7 +1,10 @@
 import { T } from '../tuning';
 import { CREST_IDS, ENCHANT_IDS, pointsUsed, type Loadout } from '../progress/build';
 import { also, int, list, nullable, num, obj, oneOf, pair, str, type Check } from './check';
-import { actorCheck, eventCheck, type NetEvent } from './events';
+import { eventCheck, type NetEvent } from './events';
+import { actCheck, playerCheck, resultCheck, worldCheck } from './snapCheck';
+import type { Act, PlayerSnap, WorldSnap } from '../sim/snap';
+import type { TrialResult } from '../sim/trial';
 
 // 房主與訪客之間的訊息格式。訊息是 JSON 文字，收到後一律先經過 decode 檢查。
 
@@ -28,12 +31,12 @@ export interface Member {
   loadout: Loadout;
 }
 
-export type RejectReason = 'full' | 'version' | 'tuning';
+export type RejectReason = 'full' | 'version' | 'tuning' | 'busy';
 
 /** 兩個方向共用 */
 interface SharedMsgs {
-  /** 戰鬥事件；at = 送出方的邏輯時間 */
-  ev: { at: number; list: NetEvent[] };
+  /** 戰鬥事件；at = 送出方的邏輯時間。ep = 場景編號，換場景（重試、離開試煉）時加 1，舊場景的訊息要丟掉 */
+  ev: { at: number; ep: number; list: NetEvent[] };
   ping: { id: number };
   pong: { id: number };
 }
@@ -43,6 +46,10 @@ export interface GuestMsgs extends SharedMsgs {
   hello: { protocol: number; tuning: string; name: string; loadout: Loadout };
   /** 換了一套配置 */
   loadout: { loadout: Loadout };
+  /** 自己的角色狀態（fast） */
+  state: { at: number; ep: number; me: PlayerSnap };
+  /** 對房主世界的動作：打中敵人、拉動敵人、擋下攻擊 */
+  acts: { ep: number; list: Act[] };
 }
 
 export interface HostMsgs extends SharedMsgs {
@@ -50,6 +57,12 @@ export interface HostMsgs extends SharedMsgs {
   reject: { reason: RejectReason };
   /** 有人加入、離開或換配置 */
   members: { members: Member[] };
+  /** 世界快照（fast） */
+  snap: { at: number; ep: number; world: WorldSnap };
+  /** 換場景：把自己移到 (x, z) 並回滿狀態。剛加入時也用它開始 */
+  warp: { at: number; ep: number; x: number; z: number; world: WorldSnap };
+  /** 試煉結算；在 trialClear 事件之前送出 */
+  result: { result: TrialResult };
 }
 
 type Tagged<M> = { [K in keyof M]: { t: K } & M[K] }[keyof M];
@@ -71,9 +84,11 @@ const slot = oneOf(...SLOTS);
 const name = str(NAME_MAX, 1);
 const members = list(obj<Member>({ id: slot, name, loadout: loadoutCheck }), SLOTS.length);
 const time = num(0, 1e7);
+const ep = int(0, 1e9);
+const pos = num(-1000, 1000);
 
 const shared: Checks<SharedMsgs> = {
-  ev: obj({ at: time, list: list(eventCheck, 256) }),
+  ev: obj({ at: time, ep, list: list(eventCheck, 256) }),
   ping: obj({ id: int(0, 1e9) }),
   pong: obj({ id: int(0, 1e9) }),
 };
@@ -83,13 +98,18 @@ const GUEST_CHECKS: Checks<GuestMsgs> = {
   // 版本不同時其他欄位可能也不同，所以版本檢查在 decode 之外處理（見 helloVersion）
   hello: obj({ protocol: int(0, 1e6), tuning: str(16), name, loadout: loadoutCheck }),
   loadout: obj({ loadout: loadoutCheck }),
+  state: obj({ at: time, ep, me: playerCheck }),
+  acts: obj({ ep, list: list(actCheck, 256) }),
 };
 
 const HOST_CHECKS: Checks<HostMsgs> = {
   ...shared,
   welcome: obj({ you: slot, members }),
-  reject: obj({ reason: oneOf('full', 'version', 'tuning') }),
+  reject: obj({ reason: oneOf('full', 'version', 'tuning', 'busy') }),
   members: obj({ members }),
+  snap: obj({ at: time, ep, world: worldCheck }),
+  warp: obj({ at: time, ep, x: pos, z: pos, world: worldCheck }),
+  result: obj({ result: resultCheck }),
 };
 
 /** 小數保留到千分之一就夠用，可以省下大約一半的流量 */

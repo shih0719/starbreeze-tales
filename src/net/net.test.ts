@@ -86,8 +86,8 @@ describe('fake link', () => {
 describe('protocol', () => {
   it('round-trips messages and rounds numbers to 0.001', () => {
     expect(decodeGuest(hello())).toEqual({ t: 'hello', protocol: PROTOCOL, tuning: 'x', name: '小風', loadout });
-    const ev = encode({ t: 'ev', at: 1.23456789, list: [['dodge', { actor: 'p2' }]] });
-    expect(decodeHost(ev)).toEqual({ t: 'ev', at: 1.235, list: [['dodge', { actor: 'p2' }]] });
+    const ev = encode({ t: 'ev', at: 1.23456789, ep: 0, list: [['dodge', { actor: 'p2' }]] });
+    expect(decodeHost(ev)).toEqual({ t: 'ev', at: 1.235, ep: 0, list: [['dodge', { actor: 'p2' }]] });
     const welcome = encode({ t: 'welcome', you: 'p4', members: [{ id: 'p1', name: '房主', loadout }] });
     expect(decodeHost(welcome)).not.toBeNull();
     // 方向不對的訊息也不收
@@ -164,7 +164,7 @@ describe('network events', () => {
     for (const name of Object.keys(EVENT_CHECKS) as EventName[]) {
       world.bus.on(name, (e: EventMap[EventName]) => {
         seen.add(name);
-        const back = decodeHost(encode({ t: 'ev', at: world.time, list: [[name, e] as NetEvent] }));
+        const back = decodeHost(encode({ t: 'ev', at: world.time, ep: 0, list: [[name, e] as NetEvent] }));
         expect(back, name).not.toBeNull();
       });
     }

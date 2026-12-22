@@ -12,7 +12,7 @@ import { TrialSim } from './trial';
 import { clampCircle, type Circle } from './trialMap';
 import type { EnemySim, MobKind } from './enemy';
 import { angleTo, circleHit, sectorHit, type Vec2 } from '../combat/shapes';
-import type { Act, SimRole } from './snap';
+import type { Act, SimRole, WorldSnap } from './snap';
 import type { EventMap } from './events';
 import type { Hittable } from '../core/types';
 
@@ -282,6 +282,20 @@ export class SimWorld {
     sweep(this.projectiles);
     sweep(this.hazards);
     sweep(this.zones);
+  }
+
+  snap(): WorldSnap {
+    const { waves } = this;
+    return {
+      time: this.time,
+      players: this.players.map((p) => p.snap()),
+      enemies: this.enemies.map((e) => e.snap()),
+      shots: this.projectiles.map((p) => p.snap()),
+      winds: this.hazards.map((h) => h.snap()),
+      pickups: this.trial.pickups.map((p) => p.snap()),
+      trial: this.trial.snap(),
+      wave: { phase: waves.phase, index: waves.index },
+    };
   }
 
   /** 敵人之間互相推開，避免疊在一起 */
