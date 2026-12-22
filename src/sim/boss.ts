@@ -40,7 +40,7 @@ export class BossSim extends EnemySim {
   }
 
   get maxHp(): number {
-    return T.boss.maxHp;
+    return T.boss.maxHp * this.hpMul;
   }
 
   get alive(): boolean {

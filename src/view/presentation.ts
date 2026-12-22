@@ -138,19 +138,29 @@ export function attachPresentation(d: PresentationDeps): () => void {
       fx.shockwave(e, 2.6, COLOR.perfect, 0.45);
       if (!local(e.actor)) return;
       if (d.singlePlayer()) d.time.addSlowmo(T.dodge.slowmo, T.dodge.slowmoScale);
-      hud.banner('完美閃避', 'perfect');
+      hud.banner(d.singlePlayer() ? '完美閃避' : '完美閃避・傷害提升', 'perfect');
       hud.flash('perfect');
       sfx.perfect();
     }),
 
     bus.on('hurt', (e) => {
       hud.popNumber(at(e.x, 1.9, e.z), `-${e.damage}`, 'p');
-      if (!local(e.actor)) return;
+      if (!local(e.actor)) {
+        if (e.down && !e.revived) hud.banner('隊友倒下了！', 'info');
+        return;
+      }
       hud.flash('hurt');
       hud.resetCombo();
       sfx.hurt();
       d.shake(0.3);
       if (e.down) hud.banner(e.revived ? '倒下了…已自動復原' : '倒下了…', 'info');
+    }),
+
+    bus.on('rescued', (e) => {
+      fx.shockwave(e, 2.4, LUMI_FORMS[1].color, 0.5);
+      fx.spark(at(e.x, 0.8, e.z), LUMI_FORMS[1].color, 20, 6);
+      sfx.heal();
+      hud.banner(local(e.mate) ? '站起來了！' : '隊友站起來了', 'info');
     }),
 
     bus.on('blocked', (e) => {

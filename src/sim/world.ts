@@ -37,6 +37,8 @@ export interface PlayerInput {
   skill2: boolean;
   lumiSelect: number | null;
   lumiCycle: boolean;
+  /** 按住扶起倒下的隊友 */
+  rescue: boolean;
 }
 
 export const NO_INPUT: Readonly<PlayerInput> = {
@@ -53,6 +55,7 @@ export const NO_INPUT: Readonly<PlayerInput> = {
   weaponCycle: 0,
   lumiSelect: null,
   lumiCycle: false,
+  rescue: false,
 };
 
 export const SIM_DT = 1 / 60;
@@ -76,6 +79,8 @@ export class SimWorld {
   /** 進行中的 Boss；沒有則為 null */
   boss: BossSim | null = null;
   readonly waves = new WaveDirector(this);
+  /** 敵人血量倍率；單機固定是 1 */
+  enemyHp = 1;
   /** 目前的戰鬥範圍：敵人不會離開，也決定出生位置 */
   area: Circle = TRAINING;
   time = 0;
@@ -87,6 +92,14 @@ export class SimWorld {
 
   constructor(seed = 1) {
     this.seed = seed >>> 0;
+    // 由倒下的人自己的電腦復原，隊友的畫面再跟著快照更新
+    this.bus.on('rescued', (e) => this.victims.find((p) => p.id === e.mate)?.revive());
+  }
+
+  /** 房主端：依人數調整敵人血量 */
+  setEnemyHp(mul: number): void {
+    for (const e of this.enemies) e.rescale(mul / this.enemyHp);
+    this.enemyHp = mul;
   }
 
   /** 固定種子的亂數（0..1）。邏輯層不用 Math.random，同樣的輸入才會得到同樣的結果 */
@@ -294,6 +307,7 @@ export class SimWorld {
       winds: this.hazards.map((h) => h.snap()),
       pickups: this.trial.pickups.map((p) => p.snap()),
       trial: this.trial.snap(),
+      enemyHp: this.enemyHp,
       wave: { phase: waves.phase, index: waves.index },
     };
   }

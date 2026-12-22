@@ -14,7 +14,7 @@ export const END_TEXT: Record<EndReason, string> = {
   tuning: '兩邊的手感數值不同，請都按「數值還原預設」後再試',
   busy: '房主正在試煉中，請等房主回到訓練場後再加入',
   left: '已離開房間',
-  closed: '與對方的連線中斷了',
+  closed: '房主離開了，或連線中斷了',
   timeout: '太久沒有收到對方的訊息，連線已結束',
   noReply: '已連上房主，但沒有收到回應。請確認房主的遊戲畫面還開著',
   badData: '收到無法辨識的資料，連線已結束',

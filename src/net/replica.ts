@@ -42,6 +42,7 @@ export class Replica {
     const { world } = this;
     const { now, next } = b;
     world.trial.load({ ...b, now: now.trial, next: next?.trial ?? null });
+    world.enemyHp = now.enemyHp;
     world.waves.phase = now.wave.phase;
     world.waves.index = now.wave.index;
 

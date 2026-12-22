@@ -284,6 +284,12 @@ export class PlayerView {
         approach(REST, 10);
         lean = -0.35;
         break;
+      case 'rescue':
+        // 彎下身扶人
+        approach({ x: 1.3, y: 1.1 }, 10);
+        lean = 0.5;
+        squash = 0.82;
+        break;
       case 'down':
         approach({ x: 1.6, y: 1.2 }, 8);
         lean = -1.45;

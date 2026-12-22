@@ -51,7 +51,7 @@ export class MobSim extends EnemySim {
   }
 
   get maxHp(): number {
-    return this.def.maxHp;
+    return this.def.maxHp * this.hpMul;
   }
 
   get alive(): boolean {

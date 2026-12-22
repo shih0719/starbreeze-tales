@@ -127,6 +127,8 @@ export interface TrialSnap {
   time: number;
   retries: number;
   dust: number;
+  /** 已通過的區域拿到的星塵；房主離開時訪客仍可帶回 */
+  saved: number;
   gears: number;
   hub: number;
   turning: boolean;
@@ -144,6 +146,8 @@ export interface WorldSnap {
   winds: WindSnap[];
   pickups: PickupSnap[];
   trial: TrialSnap;
+  /** 敵人血量倍率 */
+  enemyHp: number;
   wave: { phase: WavePhase; index: number };
 }
 

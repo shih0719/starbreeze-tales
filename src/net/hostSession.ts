@@ -1,4 +1,4 @@
-import { makeAttack } from '../tuning';
+import { T, makeAttack } from '../tuning';
 import { cloneLoadout, type Loadout } from '../progress/build';
 import type { Act, PlayerSnap } from '../sim/snap';
 import type { SimWorld } from '../sim/world';
@@ -116,8 +116,13 @@ export class HostSession implements Session {
     p.reset(host.pos.x + SPACING, host.pos.z);
     this.world.confine(p.pos);
     g.warp = { x: p.pos.x, z: p.pos.z };
+    this.scaleEnemies();
     this.send(g, 'reliable', { t: 'welcome', you: slot, members: [...this.members] });
     this.tellMembers(g);
+  }
+
+  private scaleEnemies(): void {
+    this.world.setEnemyHp(1 + (T.coop.enemyHp - 1) * (this.world.players.length - 1));
   }
 
   private reject(g: Guest, reason: RejectReason): void {
@@ -281,6 +286,7 @@ export class HostSession implements Session {
     this.guests.delete(g.peer);
     if (!g.member) return;
     this.world.removePlayer(g.member.id);
+    this.scaleEnemies();
     if (!this.ended) this.tellMembers();
   }
 

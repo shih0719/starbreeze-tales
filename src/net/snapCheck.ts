@@ -16,7 +16,7 @@ const at = { x: pos, z: pos };
 const lumi = obj<LumiSnap>({ form: int(0, 2), ...at, y: pos, ready: bool, mode: oneOf('follow', 'dash', 'return'), linking: bool });
 
 export const playerCheck: Check<PlayerSnap> = obj<PlayerSnap>({
-  id: who, ...at, facing: angle, state: oneOf('idle', 'move', 'attack', 'charge', 'heavy', 'dodge', 'hurt', 'link', 'skill', 'down'), t: secs, hp: num(0, 10_000),
+  id: who, ...at, facing: angle, state: oneOf('idle', 'move', 'attack', 'charge', 'heavy', 'dodge', 'hurt', 'link', 'skill', 'rescue', 'down'), t: secs, hp: num(0, 10_000),
   weapon: int(0, T.weapons.length - 1), swing: id, combo: int(0, T.light.length - 1), chargeLv: int(0, T.heavy.levels.length - 1), chargeT: secs,
   crest: nullable(oneOf(...CREST_IDS)), countered: bool, linkForm: int(0, 2), elev: num(-1, 20), invuln: num(0, 60), perfect: bool, thunder: num(0, 60), lumi,
 });
@@ -35,7 +35,7 @@ const dummy = obj<DummySnap>({ ...enemy, t, kind: oneOf('dummy'), state: oneOf('
 const anyEnemy: Check<EnemySnap> = (v): v is EnemySnap => mob(v) || boss(v) || dummy(v);
 
 const trial = obj<TrialSnap>({
-  phase: oneOf('off', 'explore', 'fight', 'boss', 'loot', 'down', 'failed', 'result'), stage: int(0, 3), time: secs, retries: id, dust: num(0, 1e6), gears: num(0, 1e4), hub: angle, turning: bool,
+  phase: oneOf('off', 'explore', 'fight', 'boss', 'loot', 'down', 'failed', 'result'), stage: int(0, 3), time: secs, retries: id, dust: num(0, 1e6), saved: num(0, 1e6), gears: num(0, 1e4), hub: angle, turning: bool,
   plates: list(bool, 8), flowers: list(bool, 8), lamps: list(obj({ burn: secs, fixed: bool }), 3), lock: nullable(obj({ ...at, r: num(0, 100) })),
 });
 
@@ -47,6 +47,7 @@ export const worldCheck: Check<WorldSnap> = obj<WorldSnap>({
   winds: list(obj<WindSnap>({ id, ...at, t }), 32),
   pickups: list(obj<PickupSnap>({ id, ...at, t, kind: oneOf('dust', 'gear') }), 128),
   trial,
+  enemyHp: num(1, 10),
   wave: obj({ phase: oneOf('off', 'rest', 'fight', 'done'), index: int(0, 99) }),
 });
 

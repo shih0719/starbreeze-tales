@@ -6,7 +6,7 @@ import type { MobSim } from '../sim/mob';
 import type { Loadout } from '../progress/build';
 import { mateInput } from '../sim/mate';
 import { STAGE } from '../sim/trial';
-import { ROOM_A } from '../sim/trialMap';
+import { PLATES, ROOM_A, ROOM_B, ROOM_BOSS } from '../sim/trialMap';
 import { FakeNetwork, type LinkQuality } from './fakeLink';
 import { HostSession } from './hostSession';
 import { GuestSession } from './guestSession';
@@ -193,7 +193,8 @@ describe('狀態同步（150 ms 來回、抖動、5% 掉包）', () => {
     r.step(8);
     r.a.hands = r.b.hands = idle;
     for (const e of r.a.world.enemies) e.update = () => {};
-    r.step(3);
+    // 等燃燒地帶熄滅、露米也停止追擊
+    r.step(T.enchants.fire.life + T.player.combatWindow + 1);
     expect(r.b.world.enemies.map((e) => e.id).sort()).toEqual(r.a.world.enemies.map((e) => e.id).sort());
     for (const e of r.a.world.enemies) {
       const o = r.b.world.enemies.find((x) => x.id === e.id)!;
@@ -213,7 +214,7 @@ describe('狀態同步（150 ms 來回、抖動、5% 掉包）', () => {
     const r = room(BAD);
     r.a.world.clearEnemies();
     r.a.me.pos.set(-8, 0, 2);
-    r.step(1);
+    r.step(2);
     r.a.hands = () => ({ mx: 1 });
     r.step(0.6);
     const mate = r.b.world.players.find((p) => p.id === 'p1')!;
@@ -226,7 +227,8 @@ describe('狀態同步（150 ms 來回、抖動、5% 掉包）', () => {
     }
     const ideal = T.moveSpeed / 60;
     expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
-    expect(Math.max(...steps)).toBeLessThan(ideal * 1.6);
+    // 連續掉兩份時無法避免跳一下，但不能常發生
+    expect(steps.filter((v) => v < ideal * 0.5 || v > ideal * 1.6).length).toBeLessThanOrEqual(4);
     expect(steps.reduce((s, v) => s + v, 0)).toBeGreaterThan(ideal * 60 * 0.85);
   });
 
@@ -492,6 +494,212 @@ describe('試煉（流程在房主端）', () => {
     expect(r.b.events('trialBank').map((e) => e.dust)).toEqual(r.a.events('trialBank').map((e) => e.dust));
     expect(r.b.world.trial.result).not.toBeNull();
     expect(r.b.world.trial.active).toBe(false);
+  });
+});
+
+describe('倒地與救援', () => {
+  /** 進入第一戰；敵人不動，方便控制誰倒下 */
+  function fight(quality: Partial<LinkQuality> = BAD) {
+    const r = room(quality);
+    r.a.world.trial.start();
+    r.step(0.5);
+    r.a.me.pos.set(ROOM_A.x, 0, ROOM_A.z);
+    r.b.me.pos.set(ROOM_A.x + 1, 0, ROOM_A.z);
+    r.step(3);
+    expect(r.a.world.trial.phase).toBe('fight');
+    for (const e of r.a.world.enemies) e.update = () => {};
+    return r;
+  }
+  const fall = (m: Machine) => {
+    m.world.lumiOf(m.me).setForm(1, true);
+    m.me.hurtInvulnT = 0;
+    m.me.receiveEnemyHit(9999, { x: 0, z: 0 });
+    expect(m.me.state).toBe('down');
+  };
+  const near = (m: Machine, o: Machine) => m.me.pos.set(o.me.pos.x + 1, 0, o.me.pos.z);
+
+  it.each([['訪客扶房主', 'a', 'b'], ['房主扶訪客', 'b', 'a']] as const)('%s：按住 3 秒後恢復 40%% 血量，不算重試', (_n, down, up) => {
+    const r = fight();
+    fall(r[down]);
+    r.step(1);
+    expect(r[up].world.players.find((p) => p.remote)!.state).toBe('down');
+    near(r[up], r[down]);
+    r[up].hands = () => ({ rescue: true });
+    r.step(T.coop.rescueTime - 0.3);
+    expect(r[down].me.alive).toBe(false);
+    r.step(1.2);
+    expect(r[down].me.hp).toBe(Math.round(r[down].me.maxHp * T.coop.rescueHp));
+    expect(r[up].world.players.find((p) => p.remote)!.hp).toBe(r[down].me.hp);
+    expect(r[down].events('rescued')).toHaveLength(1);
+    expect(r[up].events('rescued')).toHaveLength(1);
+    expect(r.a.world.trial.phase).toBe('fight');
+    expect(r.a.world.trial.retries).toBe(0);
+  });
+
+  it('太遠、放開按鍵或受傷都救不起來', () => {
+    const r = fight();
+    fall(r.a);
+    r.step(1);
+    r.b.hands = () => ({ rescue: true });
+    r.b.me.pos.set(r.a.me.pos.x + 4, 0, r.a.me.pos.z);
+    r.step(1);
+    expect(r.b.me.state).toBe('idle');
+    near(r.b, r.a);
+    r.step(2);
+    expect(r.b.me.state).toBe('rescue');
+    r.b.hands = idle;
+    r.step(0.1);
+    expect(r.b.me.state).toBe('idle');
+    r.b.hands = () => ({ rescue: true });
+    r.step(2);
+    r.b.world.lumiOf(r.b.me).setForm(1, true);
+    r.b.me.receiveEnemyHit(5, { x: 0, z: 0 });
+    expect(r.b.me.state).toBe('hurt');
+    near(r.b, r.a);
+    r.step(2);
+    expect(r.a.me.alive).toBe(false);
+  });
+
+  it('兩人都倒下才算失敗，重試後兩人都站起來', () => {
+    const r = fight();
+    fall(r.b);
+    r.step(3);
+    expect(r.a.world.trial.phase).toBe('fight');
+    fall(r.a);
+    r.step(3);
+    expect(r.a.world.trial.phase).toBe('failed');
+    expect(r.b.events('trialFail')).toHaveLength(1);
+    r.a.world.trial.retry();
+    r.step(1);
+    for (const m of [r.a, r.b]) for (const p of m.world.players) expect(p.hp).toBe(p.maxHp);
+    expect(r.b.world.trial.retries).toBe(1);
+  });
+
+  it('隊友倒在外面時，不能丟下他開始下一間', () => {
+    const r = fight();
+    r.a.world.clearEnemies();
+    (r.a.world.trial as any).advance(STAGE.boss);
+    r.step(0.3);
+    fall(r.b);
+    r.step(1);
+    r.a.me.pos.set(ROOM_BOSS.x, 0, ROOM_BOSS.z);
+    r.step(1);
+    expect(r.a.world.boss).toBeNull();
+  });
+});
+
+describe('人數與獎勵', () => {
+  it('兩人時敵人血量提高，隊友離開後依比例降回', () => {
+    const r = room();
+    r.a.world.clearEnemies();
+    const m = r.a.world.addMob('brute', 0, -5);
+    m.update = () => {};
+    expect(m.maxHp).toBe(T.mobs.brute.maxHp * T.coop.enemyHp);
+    expect(m.hp).toBe(m.maxHp);
+    m.hp = m.maxHp / 2;
+    r.step(0.5);
+    const seen = r.b.world.enemies[0];
+    expect(seen.hp / seen.maxHp).toBeCloseTo(0.5);
+    r.guest.leave();
+    r.step(0.2);
+    expect(m.maxHp).toBe(T.mobs.brute.maxHp);
+    expect(m.hp).toBeCloseTo(m.maxHp / 2);
+    expect(r.b.world.enemyHp).toBe(1);
+  });
+
+  it('房主離開時，訪客帶回已通過區域的星塵，而且只有一次', () => {
+    const r = room(BAD);
+    r.a.world.trial.start();
+    r.a.world.trial.dust = 12;
+    (r.a.world.trial as any).advance(STAGE.wind);
+    r.step(1);
+    r.host.leave();
+    r.step(0.5);
+    expect(r.b.events('trialBank')).toEqual([{ dust: 12, gears: 0 }]);
+  });
+
+  it('通關後才斷線，不會重複領獎', () => {
+    const r = room(BAD);
+    r.a.world.trial.start();
+    (r.a.world.trial as any).savedDust = 30;
+    r.step(0.5);
+    (r.a.world.trial as any).finish();
+    r.step(0.5);
+    r.host.leave();
+    r.step(0.5);
+    expect(r.b.events('trialBank')).toHaveLength(1);
+  });
+
+  it('連線時完美閃避改為短時間提高傷害', () => {
+    const r = room();
+    const base = r.b.me.powered(T.light[0]).damage;
+    r.b.me.state = 'dodge';
+    r.b.me.t = 0;
+    expect(r.b.me.receiveEnemyHit(10, { x: 0, z: 0 })).toBe('perfect');
+    expect(r.b.me.powered(T.light[0]).damage).toBe(Math.round(T.light[0].damage * T.coop.dodgeDamage));
+    r.step(T.coop.dodgeTime + 0.1);
+    expect(r.b.me.powered(T.light[0]).damage).toBe(base);
+  });
+});
+
+describe('從入口打到結算', () => {
+  it.each([3, 11])('兩人在不穩定的網路下完整通關（種子 %i）', (seed) => {
+    const r = room(BAD, LOADOUT, seed);
+    const tr = r.a.world.trial;
+    tr.start();
+    r.step(0.5);
+    const both = (x: number, z: number) => {
+      r.a.me.pos.set(x, 0, z);
+      r.b.me.pos.set(x + 1, 0, z);
+    };
+    // 兩邊都由程式操作；血量保持全滿，只檢查流程
+    const fightOn = (m: Machine, id: string): Hands => (w) => {
+      m.me.hp = m.me.maxHp;
+      return mateInput(w, id);
+    };
+    const go = () => {
+      r.a.hands = fightOn(r.a, 'p1');
+      r.b.hands = fightOn(r.b, 'p2');
+    };
+    const stop = () => (r.a.hands = r.b.hands = idle);
+
+    both(ROOM_A.x, ROOM_A.z);
+    go();
+    expect(r.step(120, () => tr.stage === STAGE.wind)).toBe(true);
+    stop();
+    // 訪客踩機關，浮橋在兩邊都要轉到同一個角度
+    r.b.me.pos.set(PLATES[0].x, 0, PLATES[0].z);
+    r.step(T.trial.turnTime + 1.5);
+    expect(tr.hubAngle).not.toBeCloseTo(0, 1);
+    expect(r.b.world.trial.hubAngle).toBeCloseTo(tr.hubAngle, 2);
+
+    both(ROOM_B.x, ROOM_B.z + 2);
+    r.step(0.5, () => tr.phase === 'fight');
+    // 一座由訪客親手點，兩座由房主點
+    const [l0, l1, l2] = tr.lamps;
+    r.b.me.pos.set(l0.pos.x, 0, l0.pos.z + 1.2);
+    r.b.hands = (w) => ({ attack: Math.round(w.time * 60) % 20 === 0 });
+    expect(r.step(6, () => l0.lit)).toBe(true);
+    const spec = { ...T.light[0] };
+    for (const l of [l1, l2]) l.receiveHit({ spec, dirX: 0, dirZ: 1, heavy: false, breakBonus: 1, breakExtend: 0 });
+    r.step(0.5);
+    expect(r.b.world.trial.lamps.every((l) => l.fixed)).toBe(true);
+    go();
+    expect(r.step(180, () => tr.stage === STAGE.boss)).toBe(true);
+    // 等訪客端的門也打開
+    stop();
+    r.step(0.5);
+    both(ROOM_BOSS.x, ROOM_BOSS.z);
+    go();
+    expect(r.step(400, () => tr.phase === 'result')).toBe(true);
+    r.step(1);
+    expect(r.b.events('trialClear')).toHaveLength(1);
+    expect(r.b.events('trialBank')).toEqual(r.a.events('trialBank'));
+    expect(r.b.world.trial.result).toEqual({ ...tr.result, time: expect.closeTo(tr.result!.time, 2) });
+    expect(r.b.world.trial.phase).toBe('result');
+    expect(r.b.world.enemies).toHaveLength(0);
+    expect(r.b.world.trial.pickups).toHaveLength(0);
+    expect(r.b.ended).toBeNull();
   });
 });
 

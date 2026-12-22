@@ -49,6 +49,8 @@ export interface EventMap {
   dodge: { actor: string };
   perfectDodge: { actor: string; x: number; z: number };
   hurt: { actor: string; x: number; z: number; damage: number; down: boolean; /** 倒下後立刻復原（訓練場） */ revived: boolean };
+  /** 扶起倒下的隊友；mate = 被扶起的人 */
+  rescued: { actor: string; mate: string; x: number; z: number };
   /** 露米盾之型完整格擋 */
   blocked: { actor: string; x: number; z: number };
   heal: { actor: string; x: number; z: number; amount: number };

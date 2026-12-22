@@ -30,6 +30,7 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
   dodge: obj(actor),
   perfectDodge: obj({ ...actor, ...at }),
   hurt: obj({ ...actor, ...at, damage: amount, down: bool, revived: bool }),
+  rescued: obj({ ...actor, mate: actorCheck, ...at }),
   blocked: obj({ ...actor, ...at }),
   heal: obj({ ...actor, ...at, amount }),
   weaponChanged: obj({ ...actor, weapon: int(0, 3), ...at }),
@@ -86,7 +87,7 @@ const PRIVATE: ReadonlySet<EventName> = new Set(['lumiSwitchDenied', 'linkDenied
 
 /** 訪客可以送出的事件：只限自己的角色造成的。敵人、星碎、擊破與試煉一律由房主宣布 */
 const FROM_GUEST: ReadonlySet<EventName> = new Set([
-  'swing', 'hit', 'chargeLevel', 'dodge', 'perfectDodge', 'hurt', 'blocked', 'heal', 'weaponChanged', 'lumiForm', 'lumiHit', 'blockReady',
+  'swing', 'hit', 'chargeLevel', 'dodge', 'perfectDodge', 'hurt', 'rescued', 'blocked', 'heal', 'weaponChanged', 'lumiForm', 'lumiHit', 'blockReady',
   'linkStart', 'linkHit', 'linkEnd', 'crestStart', 'crestHit', 'crestGuard', 'ignite', 'chilled', 'lightning', 'thunderReady', 'shock',
   'projectileHit', 'whirlwindEnd',
 ]);

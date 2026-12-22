@@ -46,10 +46,20 @@ export abstract class EnemySim implements Hittable {
     this.pos = new THREE.Vector3(x, 0, z);
     this.prevPos = this.pos.clone();
     this.stagger = new StaggerMeter(staggerCfg);
-    this.hp = startHp;
+    this.hp = startHp * this.hpMul;
   }
 
   abstract get maxHp(): number;
+  /** 依人數調整的血量倍率；木樁不受影響 */
+  protected get hpMul(): number {
+    return this.kind === 'dummy' ? 1 : this.world.enemyHp;
+  }
+
+  /** 倍率改變時，剩餘血量的比例不變 */
+  rescale(ratio: number): void {
+    if (this.kind !== 'dummy') this.hp *= ratio;
+  }
+
   abstract get alive(): boolean;
   abstract update(dt: number): void;
   protected abstract cancelAttack(): void;

@@ -56,9 +56,15 @@ export class TrialSim {
   private wave = 0;
   private resting = false;
   private savedDust = 0;
+  /** 全員倒下已經過了幾秒 */
+  private wipedT = 0;
 
   constructor(private readonly world: SimWorld) {
     this.lamps = LAMPS.map((p, i) => new LampSim(world, i, p.x, p.z));
+    world.bus.on('trialBank', () => {
+      // 房主宣布帶回獎勵後，訪客不能在斷線時再領一次
+      if (world.role === 'guest') this.savedDust = 0;
+    });
     world.bus.on('kill', (e) => {
       // 訪客收到的擊破只用來播特效，掉落與流程由房主決定
       if (world.role === 'guest') return;
@@ -247,10 +253,10 @@ export class TrialSim {
 
   // ───────────────────────── 流程 ─────────────────────────
 
-  /** 所有還站著的玩家都進入房間內側 */
+  /** 所有玩家都進入房間內側。有人倒下時要先扶起來，不能把人留在外面 */
   private entered(room: Circle, margin: number): boolean {
-    const ps = this.world.players.filter((p) => p.alive);
-    return ps.length > 0 && ps.every((p) => inCircle(p.pos, room, -margin));
+    const ps = this.world.players;
+    return ps.length > 0 && ps.every((p) => p.alive && inCircle(p.pos, room, -margin));
   }
 
   private closeRoom(room: Circle): void {
@@ -320,7 +326,7 @@ export class TrialSim {
 
   snap(): TrialSnap {
     return {
-      phase: this.phase, stage: this.stage, time: this.time, retries: this.retries, dust: this.dust, gears: this.gears, hub: this.hubAngle, turning: this.turning,
+      phase: this.phase, stage: this.stage, time: this.time, retries: this.retries, dust: this.dust, saved: this.savedDust, gears: this.gears, hub: this.hubAngle, turning: this.turning,
       plates: [...this.plateDown], flowers: [...this.flowerUsed], lamps: this.lamps.map((l) => ({ burn: l.burn, fixed: l.fixed })),
       lock: this.lock && { x: this.lock.x, z: this.lock.z, r: this.lock.r },
     };
@@ -334,6 +340,7 @@ export class TrialSim {
     this.time = blendNum(b, (s) => s.time);
     this.retries = now.retries;
     this.dust = now.dust;
+    this.savedDust = now.saved;
     this.gears = now.gears;
     now.plates.forEach((v, i) => (this.plateDown[i] = v));
     now.flowers.forEach((v, i) => (this.flowerUsed[i] = v));
@@ -360,9 +367,13 @@ export class TrialSim {
     if (playing) {
       this.time += dt;
       if (this.world.players.every((p) => !p.alive)) {
-        this.enter('down');
-        return;
-      }
+        this.wipedT += dt;
+        // 連線時多等一下：隊友可能剛扶起人，訊息還在路上
+        if (this.world.role === 'solo' || this.world.players.length < 2 || this.wipedT >= T.coop.failGrace) {
+          this.enter('down');
+          return;
+        }
+      } else this.wipedT = 0;
     }
     switch (this.phase) {
       case 'explore':

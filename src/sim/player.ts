@@ -14,7 +14,7 @@ import { blendNum, blendPos, blendT, type Blend, type PlayerSnap } from './snap'
 // 緹婭的邏輯層。狀態機：idle / move / attack / charge / heavy / dodge / hurt / link / skill / down
 // 不碰畫面：所有表現都透過 world.bus 的事件交給 view 層。
 
-export type PlayerState = 'idle' | 'move' | 'attack' | 'charge' | 'heavy' | 'dodge' | 'hurt' | 'link' | 'skill' | 'down';
+export type PlayerState = 'idle' | 'move' | 'attack' | 'charge' | 'heavy' | 'dodge' | 'hurt' | 'link' | 'skill' | 'rescue' | 'down';
 export type EnemyHitResult = 'perfect' | 'dodged' | 'blocked' | 'hit';
 
 export const ARENA_RADIUS = 13.5;
@@ -94,6 +94,9 @@ export class PlayerSim implements Targetable {
   private dodgeCd = 0;
   private readonly knockVel = new THREE.Vector3();
   private combatT = 0;
+  private rescueCd = 0;
+  /** 連線時完美閃避後的傷害提升剩餘時間 */
+  boostT = 0;
   /** 受傷後的無敵剩餘時間 */
   hurtInvulnT = 0;
 
@@ -142,7 +145,8 @@ export class PlayerSim implements Targetable {
   /** 把三維的倍率套到招式上 */
   powered(spec: AttackSpec): AttackSpec {
     const { damageMul, staggerMul } = this.stats;
-    return { ...spec, damage: Math.round(spec.damage * damageMul), stagger: spec.stagger * staggerMul };
+    const boost = this.boostT > 0 ? T.coop.dodgeDamage : 1;
+    return { ...spec, damage: Math.round(spec.damage * damageMul * boost), stagger: spec.stagger * staggerMul };
   }
 
   get inCombat(): boolean {
@@ -187,6 +191,7 @@ export class PlayerSim implements Targetable {
     this.thunderT = 0;
     this.crest.reset();
     this.combatT = 0;
+    this.rescueCd = this.boostT = 0;
     this.hurtInvulnT = 0;
     this.hitstop = 0;
     this.enter('idle');
@@ -223,6 +228,8 @@ export class PlayerSim implements Targetable {
     if (input.skill1) this.crest.press(0);
     if (input.skill2) this.crest.press(1);
     this.thunderT = Math.max(0, this.thunderT - dt);
+    this.boostT = Math.max(0, this.boostT - dt);
+    this.rescueCd = Math.max(0, this.rescueCd - dt);
 
     if (input.weaponSelect !== null) this.setWeapon(input.weaponSelect);
     else if (input.weaponCycle !== 0) this.setWeapon(this.weaponIndex + input.weaponCycle);
@@ -256,7 +263,11 @@ export class PlayerSim implements Targetable {
         break;
       case 'idle':
       case 'move':
+        if (input.rescue && this.tryRescue()) break;
         this.updateFree(ldt, mv);
+        break;
+      case 'rescue':
+        this.updateRescue(mv, input.rescue);
         break;
       case 'attack':
       case 'heavy':
@@ -610,6 +621,55 @@ export class PlayerSim implements Targetable {
     if (this.t >= dur) this.enter('idle');
   }
 
+  // ───────────────────────── 救援 ─────────────────────────
+
+  /** 身邊倒下的隊友；沒有就是 null */
+  get fallenMate(): PlayerSim | null {
+    if (!this.alive) return null;
+    let best: PlayerSim | null = null;
+    let bd: number = T.coop.rescueRange;
+    for (const p of this.world.players) {
+      const d = dist(this.pos, p.pos);
+      if (p !== this && p.state === 'down' && d <= bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  private tryRescue(): boolean {
+    const mate = this.rescueCd > 0 ? null : this.fallenMate;
+    if (!mate) return false;
+    this.facing = angleTo(this.pos, mate.pos);
+    // 手把的救援鍵與重擊相同，救援時不要同時開始蓄力
+    this.bufHeavy = 0;
+    this.enter('rescue');
+    return true;
+  }
+
+  /** 放開按鍵、改做其他動作或受傷都會中斷 */
+  private updateRescue(mv: MoveInput, held: boolean): void {
+    this.bufHeavy = 0;
+    const mate = this.fallenMate;
+    if (!held || !mate) return this.enter('idle');
+    if (this.tryActions(mv)) return;
+    if (this.t < T.coop.rescueTime) return;
+    this.enter('idle');
+    // 對方的電腦收到之前還會顯示倒下，先不要重複扶
+    this.rescueCd = 1;
+    this.world.bus.emit('rescued', { actor: this.id, mate: mate.id, x: mate.pos.x, z: mate.pos.z });
+  }
+
+  /** 被隊友扶起 */
+  revive(): void {
+    if (this.state !== 'down') return;
+    this.hp = Math.round(this.maxHp * T.coop.rescueHp);
+    this.hurtInvulnT = T.coop.rescueInvuln;
+    this.bufAttack = this.bufDodge = this.bufHeavy = this.bufLink = 0;
+    this.enter('idle');
+  }
+
   // ───────────────────────── 聯攜技 ─────────────────────────
 
   private tryLink(): boolean {
@@ -745,6 +805,7 @@ export class PlayerSim implements Targetable {
       if (this.t <= T.dodge.perfectWindow + this.stats.perfectBonus && !this.perfectThisDodge) {
         this.perfectThisDodge = true;
         this.gainResonance(T.dodge.perfectResonance);
+        if (this.world.role !== 'solo' && this.world.players.length > 1) this.boostT = T.coop.dodgeTime;
         const healed = this.stats.dodgeHeal > 0 ? this.heal(this.stats.dodgeHeal) : 0;
         if (healed > 0) this.world.bus.emit('heal', { actor: this.id, x: this.pos.x, z: this.pos.z, amount: healed });
         if (this.loadout.enchant === 'thunder') {

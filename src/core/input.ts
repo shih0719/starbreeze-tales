@@ -30,7 +30,11 @@ const SKILL1 = ['KeyU', 'Mouse3', 'Pad6'];
 const SKILL2 = ['KeyI', 'Mouse4', 'Pad1'];
 /** 訓練場：開關營地 */
 const CAMP = ['Tab', 'Pad13'];
+/** 開關連線大廳 */
+const LOBBY = ['KeyO'];
 const MENU_BACK = ['Tab', 'Escape', 'Pad1'];
+/** 扶起倒下的隊友（按住）。手把與重擊同一顆，身邊有人倒下時才算救援 */
+const RESCUE = ['KeyH', 'Pad3'];
 const LINK = ['KeyV', 'Mouse1', 'Pad7'];
 const PREVENT = ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
@@ -55,6 +59,7 @@ export class Input {
   private wavesFlag = false;
   private bossFlag = false;
   private campFlag = false;
+  private lobbyFlag = false;
   private trialKey: string | null = null;
   private padPrev: boolean[] = [];
   private padX = 0;
@@ -91,6 +96,7 @@ export class Input {
     if (WAVES.includes(code)) this.wavesFlag = true;
     if (BOSS.includes(code)) this.bossFlag = true;
     if (CAMP.includes(code)) this.campFlag = true;
+    if (LOBBY.includes(code)) this.lobbyFlag = true;
     if (TRIAL.includes(code)) this.trialKey = code;
   }
 
@@ -170,6 +176,13 @@ export class Input {
     return r;
   }
 
+  /** 是否按過「連線」 */
+  consumeLobby(): boolean {
+    const r = this.lobbyFlag;
+    this.lobbyFlag = false;
+    return r;
+  }
+
   private anyPressed(codes: string[]): boolean {
     return codes.some((c) => this.pressed.has(c));
   }
@@ -209,6 +222,7 @@ export class Input {
       weaponCycle: this.anyPressed(WEAPON_PREV) ? -1 : this.anyPressed(WEAPON_NEXT) ? 1 : 0,
       lumiSelect: lumiIdx >= 0 ? lumiIdx : null,
       lumiCycle: this.anyPressed(LUMI_CYCLE),
+      rescue: RESCUE.some((c) => d.has(c)),
     };
     this.pressed.clear();
     return out;

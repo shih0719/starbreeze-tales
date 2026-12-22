@@ -9,6 +9,7 @@ export const SEND_EVERY = 3;
 
 const MIN_DELAY = 0.075;
 const MAX_DELAY = 0.3;
+const MARGIN = 0.01;
 /** 用最近幾份快照的抵達時間估計延遲與抖動（約 2 秒） */
 const WINDOW = 40;
 /** 播放位置差太多就直接跳過去，否則以略快或略慢的速度追上 */
@@ -23,7 +24,10 @@ export class Timeline<S> {
   /** 目前播放到另一端的哪個時間；還沒有資料時為 null */
   play: number | null = null;
   private clock = 0;
+  /** 每份快照抵達時，比它自己的時間晚了多久 */
   private delays: number[] = [];
+  /** 每份快照抵達時，比「上一份收到的快照」的時間晚了多久；掉包時會變大 */
+  private gaps: number[] = [];
   private buf: { at: number; s: S }[] = [];
   private events: { at: number; ev: NetEvent }[] = [];
 
@@ -31,25 +35,31 @@ export class Timeline<S> {
   push(at: number, s: S): void {
     const d = this.clock - at;
     // 其中一方曾經停住（例如分頁被放到背景），舊的估計不能再用
-    if (this.delays.length && Math.abs(d - this.delays[this.delays.length - 1]) > 1) this.delays = [];
+    if (this.delays.length && Math.abs(d - this.delays[this.delays.length - 1]) > 1) {
+      this.delays = [];
+      this.gaps = [];
+    }
     this.delays.push(d);
     if (this.delays.length > WINDOW) this.delays.shift();
 
     const last = this.buf[this.buf.length - 1];
     if (last && at <= last.at) return; // 順序顛倒或重複
     this.buf.push({ at, s });
+    if (!last || at - last.at > 1) return;
+    this.gaps.push(this.clock - last.at);
+    if (this.gaps.length > WINDOW) this.gaps.shift();
   }
 
   pushEvents(at: number, list: readonly NetEvent[]): void {
     for (const ev of list) this.events.push({ at, ev });
   }
 
-  /** 目前刻意延後的秒數 */
+  /** 目前刻意延後的秒數：播完一份時，下一份幾乎都已經到了（容許最差的 5% 來不及） */
   get delay(): number {
-    const s = [...this.delays].sort((a, b) => a - b);
-    if (!s.length) return MIN_DELAY;
-    const jitter = s[Math.floor((s.length - 1) * 0.9)] - s[0];
-    return Math.min(MAX_DELAY, MIN_DELAY + jitter);
+    if (!this.gaps.length) return MIN_DELAY;
+    const s = [...this.gaps].sort((a, b) => a - b);
+    const need = s[Math.floor((s.length - 1) * 0.95)] - Math.min(...this.delays);
+    return Math.max(MIN_DELAY, Math.min(MAX_DELAY, need + MARGIN));
   }
 
   advance(dt: number): void {

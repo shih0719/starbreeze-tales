@@ -214,6 +214,8 @@ export class GuestSession implements Session {
       for (const p of [...world.players]) if (p !== this.me) world.removePlayer(p.id);
       this.me.id = HOST_SLOT;
       this.replica.clear();
+      world.enemyHp = 1;
+      // 還在試煉中的話，會帶回已通過區域的獎勵
       world.startTraining();
       world.placePlayers(0, 4);
     }
