@@ -17,6 +17,7 @@ export abstract class EnemyView {
   protected time = 0;
   private readonly mats: THREE.MeshToonMaterial[] = [];
   private readonly disposables: { dispose(): void }[] = [];
+  /** 頭頂血條；Boss 用 HUD 的大血條，沒有頭頂條 */
   protected readonly bar: WorldBar;
   private readonly unsub: () => void;
   private flashT = 0;
@@ -26,6 +27,7 @@ export abstract class EnemyView {
     readonly sim: EnemySim,
     protected readonly world: SimWorld,
     hud: Hud,
+    headBar = true,
   ) {
     const starGeo = this.track(new THREE.OctahedronGeometry(0.1));
     const starMat = this.track(new THREE.MeshBasicMaterial({ color: COLOR.star }));
@@ -39,7 +41,7 @@ export abstract class EnemyView {
     this.root.position.copy(sim.pos);
     scene.add(this.root, this.ground);
 
-    this.bar = hud.createBar();
+    this.bar = headBar ? hud.createBar() : { anchor: new THREE.Vector3(), set: () => {}, dispose: () => {} };
     this.unsub = world.bus.on('hit', (e) => {
       if (e.target !== sim.id) return;
       this.flashT = 0.12;

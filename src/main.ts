@@ -10,12 +10,16 @@ import { Hud } from './ui/hud';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './sim/world';
 import { DummySim } from './sim/dummy';
 import { MobSim } from './sim/mob';
+import { BossSim } from './sim/boss';
+import type { WhirlwindSim } from './sim/whirlwind';
 import type { EnemySim, MobKind } from './sim/enemy';
 import type { ProjectileSim } from './sim/projectile';
 import { PlayerView } from './view/playerView';
 import type { EnemyView } from './view/enemyView';
 import { DummyView } from './view/dummyView';
 import { MobView } from './view/mobView';
+import { BossView } from './view/bossView';
+import { WhirlwindView } from './view/whirlwindView';
 import { ProjectileView } from './view/projectileView';
 import { LumiView } from './view/lumiView';
 import { attachPresentation } from './view/presentation';
@@ -75,6 +79,7 @@ const playerView = new PlayerView(scene, player, world.bus, fx);
 const lumiView = new LumiView(scene, lumi, playerView, fx);
 const enemyViews = new Map<EnemySim, EnemyView>();
 const projectileViews = new Map<ProjectileSim, ProjectileView>();
+const whirlwindViews = new Map<WhirlwindSim, WhirlwindView>();
 
 attachPresentation({
   bus: world.bus,
@@ -106,6 +111,7 @@ function syncViews<S, V extends { dispose(): void }>(sims: readonly S[], views: 
 }
 
 function createEnemyView(e: EnemySim): EnemyView {
+  if (e instanceof BossSim) return new BossView(scene, e, world, hud);
   if (e instanceof MobSim) return new MobView(scene, e, world, hud);
   if (e instanceof DummySim) return new DummyView(scene, e, world, hud);
   throw new Error(`沒有對應的畫面：${e.kind}`);
@@ -122,6 +128,13 @@ function toggleWaves(): void {
   }
 }
 
+function toggleBoss(): void {
+  if (world.boss) {
+    world.startTraining();
+    hud.banner('結束 Boss 戰', 'info');
+  } else world.startBoss();
+}
+
 function resetAll(): void {
   time.reset();
   loop.reset();
@@ -129,7 +142,7 @@ function resetAll(): void {
   hud.resetCombo();
   player.reset();
   lumi.reset();
-  world.waves.stop();
+  world.startTraining();
 }
 
 resetAll();
@@ -231,6 +244,32 @@ const addAttackFolder = (parent: GUI, spec: (typeof T.light)[number]) => {
   f.close();
 }
 {
+  const f = gui.addFolder('Boss 卡隆');
+  const B = T.boss;
+  f.add(B, 'maxHp', 200, 10000, 100).name('血量');
+  f.add(B.stagger, 'max', 20, 400, 5).name('破防條上限');
+  f.add(B.stagger, 'breakDuration', 1, 12, 0.5).name('星碎持續');
+  f.add(B, 'phase2At', 0, 1, 0.05).name('二階段血量比例');
+  f.add(B, 'turnSpeed', 0.5, 8, 0.1).name('轉身速度');
+  f.add(B, 'moveSpeed', 0, 8, 0.1).name('移動速度');
+  f.add(B, 'cooldown', 0, 5, 0.1).name('攻擊間隔');
+  f.add(B, 'recovery', 0, 3, 0.05).name('攻擊後空檔');
+  f.add(B, 'ventEvery', 1, 10, 1).name('幾次攻擊後核心外露');
+  f.add(B, 'ventTime', 1, 10, 0.5).name('核心外露秒數');
+  f.add(B, 'closedCoreMul', 0, 1, 0.05).name('核心半閉破防倍率');
+  f.add(B, 'dizzyTime', 0, 8, 0.5).name('格擋衝撞暈眩');
+  f.add(B.sweep, 'telegraph', 0.3, 2, 0.05).name('掃擊預警');
+  f.add(B.sweep, 'damage', 0, 80, 1).name('掃擊傷害');
+  f.add(B.charge, 'telegraph', 0.3, 2, 0.05).name('衝撞預警');
+  f.add(B.charge, 'damage', 0, 80, 1).name('衝撞傷害');
+  f.add(B.quake, 'telegraph', 0.3, 2, 0.05).name('震地預警');
+  f.add(B.quake, 'damage', 0, 80, 1).name('震地傷害');
+  f.add(B.gale, 'count', 1, 8, 1).name('旋風數量');
+  f.add(B.gale, 'speed', 0.5, 8, 0.1).name('旋風速度');
+  f.add(B.gale, 'damage', 0, 50, 1).name('旋風傷害');
+  f.close();
+}
+{
   const f = gui.addFolder('武器倍率');
   const sel = { weapon: player.weapon.id as string };
   const ids = Object.fromEntries(T.weapons.map((w) => [`${w.name}（${w.tag}）`, w.id]));
@@ -300,6 +339,7 @@ const actions = {
     for (const e of world.enemies.slice(1)) world.removeEnemy(e);
   },
   toggleWaves,
+  toggleBoss,
   reset: () => resetAll(),
   fillResonance: () => {
     player.resonance = 100;
@@ -317,6 +357,7 @@ const actions = {
   },
 };
 gui.add(actions, 'toggleWaves').name('雜兵戰 開始／結束（T）');
+gui.add(actions, 'toggleBoss').name('Boss 戰 開始／結束（B）');
 for (const kind of ['charger', 'shooter', 'brute'] as MobKind[]) {
   const spawn = () => {
     const a = Math.random() * Math.PI * 2;
@@ -360,6 +401,7 @@ function frame(): void {
   input.poll();
   if (input.consumeReset()) resetAll();
   if (input.consumeWaves()) toggleWaves();
+  if (input.consumeBoss()) toggleBoss();
 
   // 邏輯：固定 60Hz；子彈時間透過縮短餵進去的時間達成
   const simDt = time.scale(realDt);
@@ -374,6 +416,8 @@ function frame(): void {
   lumiView.update(alpha, simDt);
   syncViews(world.enemies, enemyViews, createEnemyView);
   syncViews(world.projectiles, projectileViews, (p) => new ProjectileView(scene, p));
+  syncViews(world.hazards, whirlwindViews, (h) => new WhirlwindView(scene, h));
+  for (const v of whirlwindViews.values()) v.update(alpha, simDt);
   for (const v of enemyViews.values()) v.update(alpha, simDt);
   for (const v of projectileViews.values()) v.update(alpha, simDt);
   fx.update(simDt);
@@ -382,7 +426,7 @@ function frame(): void {
   // 鏡頭跟隨 + 震屏（震屏用真實時間衰減）
   camTarget.lerp(playerView.drawPos, 1 - Math.exp(-7 * realDt));
   if (zoomHold > 0) zoomHold -= realDt;
-  else zoomTarget = 1;
+  else zoomTarget = world.boss ? 1.2 : 1; // Boss 戰鏡頭拉遠，看得到整個預警範圍
   zoom += (zoomTarget - zoom) * (1 - Math.exp(-(zoomTarget < zoom ? 10 : 4) * realDt));
   camera.position.copy(camTarget).addScaledVector(CAM_OFFSET, zoom);
   lookAt.copy(camTarget).y += 0.8;
@@ -399,6 +443,8 @@ function frame(): void {
   hud.setPlayer(player.hp, T.player.maxHp, player.resonance);
   const w = world.waves;
   hud.setWave(w.active ? (w.phase === 'fight' ? `第 ${w.index + 1} / ${w.total} 波・剩餘 ${w.remaining}` : w.phase === 'rest' ? `第 ${w.index + 1} / ${w.total} 波 準備中` : '雜兵戰完成') : '');
+  const b = world.boss;
+  hud.setBoss(b ? { name: T.boss.name, hp: b.hp / b.maxHp, stagger: b.stagger.ratio, broken: b.broken, coreOpen: b.coreOpen } : null);
   hud.setLumi(lumi.formIndex, lumi.switchCd / T.lumi.switchCooldown, lumiStatus());
   if (debugEl?.checked) hud.setDebugState(`state: ${player.state}  hitstop: ${player.hitstop.toFixed(3)}${time.inSlowmo ? '  [slowmo]' : ''}`);
   else hud.setDebugState('');

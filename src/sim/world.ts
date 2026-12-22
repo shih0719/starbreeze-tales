@@ -3,10 +3,12 @@ import { PlayerSim } from './player';
 import { LumiSim } from './lumi';
 import { DummySim } from './dummy';
 import { MobSim } from './mob';
+import { BossSim } from './boss';
+import type { WhirlwindSim } from './whirlwind';
 import { ProjectileSim } from './projectile';
 import { WaveDirector, spawnPoint } from './waves';
 import type { EnemySim, MobKind } from './enemy';
-import type { Vec2 } from '../combat/shapes';
+import { angleTo, type Vec2 } from '../combat/shapes';
 import type { Hittable } from '../core/types';
 
 // 邏輯世界：只有狀態與規則，不依賴畫面。以固定步長（60Hz）更新。
@@ -51,6 +53,10 @@ export class SimWorld {
   readonly lumis: LumiSim[] = [];
   readonly enemies: EnemySim[] = [];
   readonly projectiles: ProjectileSim[] = [];
+  /** 場地上的持續性危險（卡隆的旋風） */
+  readonly hazards: WhirlwindSim[] = [];
+  /** 進行中的 Boss；沒有則為 null */
+  boss: BossSim | null = null;
   readonly waves = new WaveDirector(this);
   time = 0;
   private enemySeq = 0;
@@ -123,6 +129,27 @@ export class SimWorld {
   clearEnemies(): void {
     this.enemies.length = 0;
     this.projectiles.length = 0;
+    this.hazards.length = 0;
+    this.boss = null;
+  }
+
+  /** 回到木樁訓練（結束雜兵戰與 Boss 戰） */
+  startTraining(): void {
+    this.waves.phase = 'off';
+    this.clearEnemies();
+    this.addDummy(0, -2.5);
+  }
+
+  startBoss(): BossSim {
+    this.waves.phase = 'off';
+    this.clearEnemies();
+    const p = spawnPoint(this, 0, -1);
+    const boss = new BossSim(this, p.x * 0.7, p.z * 0.7);
+    boss.facing = boss.prevFacing = angleTo(boss.pos, this.players[0]?.pos ?? { x: 0, z: 0 });
+    this.enemies.push(boss);
+    this.boss = boss;
+    this.bus.emit('bossIntro', { enemy: boss.id, x: boss.pos.x, z: boss.pos.z });
+    return boss;
   }
 
   removeEnemy(e: EnemySim): void {
@@ -138,8 +165,11 @@ export class SimWorld {
     for (const e of this.enemies) e.update(dt);
     this.separateEnemies();
     for (const p of this.projectiles) p.update(dt);
+    for (const h of this.hazards) h.update(dt);
     sweep(this.enemies);
     sweep(this.projectiles);
+    sweep(this.hazards);
+    if (this.boss?.removed) this.startTraining();
     this.waves.update(dt);
   }
 

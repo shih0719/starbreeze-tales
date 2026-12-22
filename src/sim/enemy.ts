@@ -8,7 +8,7 @@ import type { SimWorld } from './world';
 // 所有敵人（木樁、雜兵、之後的 Boss）共用的部分：血量、破防、頓幀、受擊與死亡流程。
 
 export type MobKind = 'charger' | 'shooter' | 'brute';
-export type EnemyKind = 'dummy' | MobKind;
+export type EnemyKind = 'dummy' | 'boss' | MobKind;
 
 export abstract class EnemySim implements Hittable {
   readonly id: number;

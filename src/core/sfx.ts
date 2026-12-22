@@ -99,6 +99,25 @@ export class Sfx {
     this.noise(0.2, 0.3, 'lowpass', 1200, 200);
   }
 
+  bossRoar(): void {
+    this.tone(90, 0.9, 'sawtooth', 0.28, 45);
+    this.tone(136, 0.8, 'square', 0.08, 60);
+    this.noise(0.9, 0.4, 'lowpass', 900, 150);
+  }
+
+  coreOpen(): void {
+    this.noise(0.6, 0.3, 'highpass', 1500, 5000);
+    this.tone(620, 0.5, 'triangle', 0.18, 1240);
+  }
+
+  coreHit(): void {
+    this.tone(1760, 0.12, 'triangle', 0.14, 1175);
+  }
+
+  gale(): void {
+    this.noise(1.1, 0.35, 'bandpass', 300, 1800);
+  }
+
   mobDash(): void {
     this.noise(0.35, 0.3, 'bandpass', 400, 1600);
   }

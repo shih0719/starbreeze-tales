@@ -264,6 +264,38 @@ export const T = {
     },
   },
 
+  boss: {
+    name: '齒輪守衛 卡隆',
+    radius: 1.3,
+    maxHp: 3600,
+    moveSpeed: 2.6,
+    turnSpeed: 2.2,
+    keepDist: 3,
+    introTime: 1.8,
+    /** 出手前最後幾秒鎖定方向 */
+    aimLock: 0.35,
+    recovery: 0.9,
+    cooldown: 1.1,
+    /** 血量低於此比例進入第二階段 */
+    phase2At: 0.5,
+    phaseTime: 1.8,
+    phase2CooldownMul: 0.7,
+    /** 背後多少角度內算打中核心 */
+    coreArcDeg: 130,
+    /** 核心半閉時的破防值倍率（正面固定為 0） */
+    closedCoreMul: 0.35,
+    /** 出手幾次後過熱、核心外露幾秒 */
+    ventEvery: 3,
+    ventTime: 4,
+    /** 衝撞被格擋後的暈眩秒數（核心也會外露） */
+    dizzyTime: 3,
+    stagger: { max: 120, breakDuration: 6, decayDelay: 12, decayRate: 5 },
+    sweep: { telegraph: 0.95, followTelegraph: 0.6, range: 4.4, arcDeg: 170, damage: 16 },
+    charge: { telegraph: 1.0, minGap: 5.5, dist: 9, time: 0.6, radius: 1.5, damage: 20 },
+    quake: { telegraph: 0.9, radius: 3.6, damage: 14 },
+    gale: { telegraph: 1.2, count: 3, cooldown: 14, life: 8, armTime: 0.6, speed: 3, turnSpeed: 1.3, radius: 0.8, damage: 10 },
+  },
+
   waves: {
     /** 每波開始前的休息時間 */
     restTime: 2,

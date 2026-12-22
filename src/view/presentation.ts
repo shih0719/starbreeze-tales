@@ -77,6 +77,17 @@ export function attachPresentation(d: PresentationDeps): () => void {
     }),
 
     bus.on('kill', (e) => {
+      if (e.kind === 'boss') {
+        hud.banner('卡隆 擊破！', 'link');
+        hud.flash('link');
+        sfx.linkFinal();
+        sfx.mobDown(true);
+        for (const r of [3, 5, 8]) fx.shockwave(e, r, COLOR.charge1, 0.4 + r * 0.06);
+        fx.spark(at(e.x, 1.8, e.z), COLOR.charge1, 50, 13);
+        d.shake(1);
+        if (d.singlePlayer) d.time.addSlowmo(0.9, 0.25);
+        return;
+      }
       if (e.kind !== 'dummy') {
         const big = e.kind === 'brute';
         sfx.mobDown(big);
@@ -227,6 +238,43 @@ export function attachPresentation(d: PresentationDeps): () => void {
       fx.spark(at(e.x, 0.85, e.z), COLOR.danger, 6, 3);
     }),
     bus.on('projectileHit', (e) => fx.spark(at(e.x, 0.85, e.z), COLOR.danger, 10, 5)),
+    bus.on('bossIntro', (e) => {
+      hud.banner(T.boss.name, 'break');
+      sfx.bossRoar();
+      fx.shockwave(e, 4, COLOR.charge1, 0.8);
+      d.shake(0.5);
+    }),
+    bus.on('bossPhase', (e) => {
+      hud.banner('齒輪暴走！', 'break');
+      hud.flash('hurt');
+      sfx.bossRoar();
+      for (const r of [3, 5, 7]) fx.shockwave(e, r, COLOR.danger, 0.3 + r * 0.08);
+      d.shake(0.8);
+    }),
+    bus.on('bossSweep', (e) => {
+      sfx.swing(true, 0.7);
+      sfx.enemyStrike();
+      fx.slash(e, e.facing, e.side === 1 ? 'hR' : 'hL', e.range, COLOR.danger, 0.28);
+      d.shake(0.2);
+    }),
+    bus.on('coreOpen', (e) => {
+      hud.banner('核心外露！繞到背後', 'info');
+      sfx.coreOpen();
+      fx.shockwave(e, 2.5, COLOR.perfect, 0.5);
+      fx.spark(at(e.x, 1.9, e.z), COLOR.perfect, 18, 5);
+    }),
+    bus.on('coreHit', (e) => {
+      fx.spark(at(e.x, 1.9, e.z), COLOR.perfect, e.open ? 12 : 4, e.open ? 8 : 4);
+      if (e.open) sfx.coreHit();
+    }),
+    bus.on('gale', (e) => {
+      sfx.gale();
+      fx.shockwave(e, 4, COLOR.danger, 0.6);
+    }),
+    bus.on('whirlwindEnd', (e) => {
+      fx.shockwave(e, 1.8, LUMI_FORMS[0].color, 0.4);
+      fx.spark(at(e.x, 1.2, e.z), 0xd8fff4, 20, 6);
+    }),
     bus.on('waveStart', (e) => {
       hud.banner(`第 ${e.index + 1} 波`, 'break');
       sfx.charge(2);

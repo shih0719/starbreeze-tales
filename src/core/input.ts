@@ -9,6 +9,7 @@ const HEAVY = ['KeyK', 'Mouse2', 'Pad3'];
 const DODGE = ['Space', 'ShiftLeft', 'ShiftRight', 'KeyL', 'Pad0'];
 const RESET = ['KeyR', 'Pad9'];
 const WAVES = ['KeyT', 'Pad8'];
+const BOSS = ['KeyB', 'Pad10'];
 const WEAPON_PREV = ['KeyQ', 'Pad4'];
 const WEAPON_NEXT = ['KeyE', 'Pad5'];
 const LUMI_FORMS = [
@@ -31,6 +32,7 @@ export class Input {
   /** 自上次 consumeReset() 以來是否按過重置（不屬於玩家輸入，由主迴圈處理） */
   private resetFlag = false;
   private wavesFlag = false;
+  private bossFlag = false;
   private padPrev: boolean[] = [];
   private padX = 0;
   private padZ = 0;
@@ -61,6 +63,7 @@ export class Input {
     this.pressed.add(code);
     if (RESET.includes(code)) this.resetFlag = true;
     if (WAVES.includes(code)) this.wavesFlag = true;
+    if (BOSS.includes(code)) this.bossFlag = true;
   }
 
   private release(code: string): void {
@@ -103,6 +106,13 @@ export class Input {
   consumeWaves(): boolean {
     const r = this.wavesFlag;
     this.wavesFlag = false;
+    return r;
+  }
+
+  /** 是否按過「開始／結束 Boss 戰」 */
+  consumeBoss(): boolean {
+    const r = this.bossFlag;
+    this.bossFlag = false;
     return r;
   }
 

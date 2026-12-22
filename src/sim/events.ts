@@ -70,6 +70,17 @@ export interface EventMap {
   /** 燈籠蕈射出孢子 */
   mobShoot: { enemy: number; x: number; z: number; facing: number };
   projectileHit: { x: number; z: number };
+  bossIntro: { enemy: number; x: number; z: number };
+  /** Boss 進入第二階段 */
+  bossPhase: { enemy: number; x: number; z: number };
+  bossSweep: { enemy: number; x: number; z: number; facing: number; range: number; side: 1 | -1 };
+  /** 核心過熱外露 */
+  coreOpen: { enemy: number; x: number; z: number };
+  /** 從背後打中核心；open = 核心外露，破防值全額累積 */
+  coreHit: { enemy: number; x: number; z: number; open: boolean };
+  /** 召喚旋風 */
+  gale: { enemy: number; x: number; z: number };
+  whirlwindEnd: { x: number; z: number };
   waveStart: { index: number; total: number };
   waveClear: { index: number; total: number; last: boolean };
 }

@@ -36,9 +36,7 @@ export class WaveDirector {
 
   /** 結束雜兵戰，回到木樁訓練 */
   stop(): void {
-    this.phase = 'off';
-    this.world.clearEnemies();
-    this.world.addDummy(0, -2.5);
+    this.world.startTraining();
   }
 
   update(dt: number): void {
