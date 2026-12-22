@@ -1,0 +1,147 @@
+import { T } from '../tuning';
+
+// 以 WebAudio 即時合成的佔位音效：M0 不需要音檔也能有打擊回饋。
+
+export class Sfx {
+  private ac: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+
+  /** 瀏覽器要求使用者互動後才能播放音訊 */
+  unlock(): void {
+    if (!this.ac) {
+      this.ac = new AudioContext();
+      this.master = this.ac.createGain();
+      this.master.connect(this.ac.destination);
+      const len = this.ac.sampleRate;
+      this.noiseBuf = this.ac.createBuffer(1, len, this.ac.sampleRate);
+      const ch = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+    }
+    if (this.ac.state === 'suspended') void this.ac.resume();
+  }
+
+  private ready(): AudioContext | null {
+    if (!T.audio.enabled || !this.ac || !this.master) return null;
+    this.master.gain.value = T.audio.volume;
+    return this.ac;
+  }
+
+  private tone(freq: number, dur: number, type: OscillatorType, gain: number, toFreq?: number): void {
+    const ac = this.ready();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const o = ac.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (toFreq) o.frequency.exponentialRampToValueAtTime(toFreq, t + dur);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(this.master!);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+
+  private noise(dur: number, gain: number, type: BiquadFilterType, freq: number, toFreq?: number): void {
+    const ac = this.ready();
+    if (!ac || !this.noiseBuf) return;
+    const t = ac.currentTime;
+    const src = ac.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const f = ac.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(freq, t);
+    if (toFreq) f.frequency.exponentialRampToValueAtTime(toFreq, t + dur);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(f).connect(g).connect(this.master!);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.02);
+  }
+
+  /** speed：武器攻速倍率，越快音越高越短 */
+  swing(heavy = false, speed = 1): void {
+    const d = 1 / Math.max(0.3, speed);
+    if (heavy) this.noise(0.22 * d, 0.35, 'bandpass', 700 * speed, 250 * speed);
+    else this.noise(0.12 * d, 0.22, 'bandpass', 1400 * speed, 3200 * speed);
+  }
+
+  /** power: 0..1 */
+  hit(power: number): void {
+    this.tone(180 - power * 80, 0.12 + power * 0.1, 'sine', 0.5 + power * 0.4, 45);
+    this.noise(0.07 + power * 0.05, 0.4 + power * 0.3, 'lowpass', 4000, 600);
+  }
+
+  charge(level: number): void {
+    if (level === 1) this.tone(660, 0.18, 'triangle', 0.22, 880);
+    else this.tone(990, 0.22, 'triangle', 0.25, 1320);
+  }
+
+  dodge(): void {
+    this.noise(0.14, 0.15, 'highpass', 1200, 4000);
+  }
+
+  perfect(): void {
+    this.tone(1046, 0.35, 'sine', 0.22, 1568);
+    this.tone(1568, 0.4, 'triangle', 0.12, 2093);
+  }
+
+  breakSfx(): void {
+    this.tone(420, 0.5, 'square', 0.12, 110);
+    this.noise(0.35, 0.5, 'lowpass', 2500, 300);
+    this.tone(1318, 0.6, 'sine', 0.15, 1760);
+  }
+
+  enemyStrike(): void {
+    this.tone(110, 0.25, 'sawtooth', 0.25, 45);
+    this.noise(0.2, 0.3, 'lowpass', 1200, 200);
+  }
+
+  teleWarn(): void {
+    this.tone(740, 0.09, 'square', 0.08);
+  }
+
+  lumiSwitch(form: number): void {
+    const base = [523, 659, 784][form] ?? 659;
+    this.tone(base, 0.2, 'triangle', 0.18, base * 1.5);
+    this.tone(base * 2, 0.25, 'sine', 0.08);
+  }
+
+  block(): void {
+    this.tone(880, 0.25, 'square', 0.1, 660);
+    this.tone(1760, 0.3, 'sine', 0.15, 1320);
+    this.noise(0.12, 0.3, 'highpass', 3000);
+  }
+
+  heal(): void {
+    this.tone(784, 0.3, 'sine', 0.12, 1046);
+    this.tone(1175, 0.35, 'sine', 0.06, 1568);
+  }
+
+  lumiHit(): void {
+    this.tone(1320, 0.07, 'triangle', 0.12, 880);
+    this.noise(0.05, 0.18, 'bandpass', 5000);
+  }
+
+  /** 聯攜技發動：上升的和弦 */
+  linkStart(form: number): void {
+    const root = [392, 440, 523][form] ?? 440;
+    [1, 1.25, 1.5, 2].forEach((m, i) => {
+      setTimeout(() => this.tone(root * m, 0.35, 'triangle', 0.14, root * m * 1.01), i * 55);
+    });
+    this.noise(0.5, 0.2, 'bandpass', 800, 4000);
+  }
+
+  /** 聯攜技最後一擊 */
+  linkFinal(): void {
+    this.tone(150, 0.6, 'sine', 0.8, 40);
+    this.noise(0.5, 0.7, 'lowpass', 5000, 200);
+    this.tone(1568, 0.7, 'sine', 0.12, 2093);
+  }
+
+  hurt(): void {
+    this.tone(260, 0.18, 'square', 0.15, 120);
+  }
+}

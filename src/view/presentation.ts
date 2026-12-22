@@ -1,0 +1,199 @@
+import * as THREE from 'three';
+import { T } from '../tuning';
+import type { EventBus } from '../sim/events';
+import { LUMI_FORMS } from '../sim/lumi';
+import { COLOR, type Fx } from '../render/fx';
+import type { Hud } from '../ui/hud';
+import type { Sfx } from '../core/sfx';
+import type { TimeCtl } from '../core/time';
+
+// 表現層：把邏輯層的事件轉成特效、音效、HUD、震屏。
+// 只有「本地玩家」相關的橫幅、連擊數、全螢幕閃光會顯示；其他玩家的事件只播場景特效。
+
+export interface PresentationDeps {
+  bus: EventBus;
+  fx: Fx;
+  hud: Hud;
+  sfx: Sfx;
+  time: TimeCtl;
+  shake: (amount: number) => void;
+  /** 本機操作的玩家 id */
+  localId: string;
+  /** 單機時完美閃避會真的放慢邏輯時間；多人時只保留畫面效果 */
+  singlePlayer: boolean;
+  /** 鏡頭拉近（1 = 原本距離），持續秒數 */
+  cameraZoom: (scale: number, seconds: number) => void;
+}
+
+const v = new THREE.Vector3();
+const at = (x: number, y: number, z: number) => v.set(x, y, z);
+
+export function attachPresentation(d: PresentationDeps): () => void {
+  const { bus, fx, hud, sfx } = d;
+  const local = (id: string) => id === d.localId;
+
+  const unsubs = [
+    bus.on('swing', (e) => {
+      sfx.swing(e.heavy, e.speed);
+      const life = Math.max(0.1, Math.min(0.26, 0.2 / e.speed));
+      const fxv = { x: Math.sin(e.facing), z: Math.cos(e.facing) };
+      if (e.shape === 'circle') {
+        const c = { x: e.x + fxv.x * e.offset, z: e.z + fxv.z * e.offset };
+        fx.shockwave(c, e.range, COLOR.charge2, 0.4);
+        fx.shockwave(c, e.range * 0.6, COLOR.charge1, 0.3);
+        fx.slash(e, e.facing, e.swing, 2.2, COLOR.charge1, life);
+        d.shake(0.25);
+        if (T.debug.showHitboxes) fx.debugCircle(c, e.range, e.active);
+      } else {
+        fx.slash(e, e.facing, e.swing, e.range, e.heavy ? COLOR.charge1 : COLOR.physical, life);
+        if (T.debug.showHitboxes) fx.debugSector(e, e.facing, e.range, e.arcDeg, e.active);
+      }
+    }),
+
+    bus.on('hit', (e) => {
+      hud.popNumber(at(e.x, 2.3, e.z), String(e.damage), e.wasBroken ? 'b' : e.heavy ? 'h' : 'n');
+      if (local(e.attacker)) hud.registerHit();
+      if (e.source === 'player') {
+        sfx.hit(Math.min(1, e.damage / 50));
+        d.shake(e.shake);
+        fx.spark(at(e.x, 1.1, e.z), e.wasBroken ? COLOR.star : COLOR.physical, e.heavy ? 14 : 8, e.heavy ? 9 : 7);
+      }
+    }),
+
+    bus.on('break', (e) => {
+      hud.banner('星碎！', 'break');
+      hud.flash('break');
+      sfx.breakSfx();
+      fx.shockwave(e, 3.5, COLOR.star, 0.5);
+      fx.shockwave(e, 2.2, 0xffffff, 0.35);
+      fx.spark(at(e.x, 1.6, e.z), COLOR.star, 22, 9);
+    }),
+
+    bus.on('kill', (e) => {
+      hud.banner('擊破！', 'break');
+      fx.shockwave(e, 3, COLOR.physical, 0.5);
+    }),
+
+    bus.on('chargeLevel', (e) => {
+      const c = e.level === 2 ? COLOR.charge2 : COLOR.charge1;
+      sfx.charge(e.level);
+      fx.shockwave(e, e.level === 2 ? 2.2 : 1.5, c, 0.25);
+      fx.spark(at(e.x, 1.2, e.z), c, 10, 4);
+    }),
+
+    bus.on('dodge', () => sfx.dodge()),
+
+    bus.on('perfectDodge', (e) => {
+      fx.shockwave(e, 2.6, COLOR.perfect, 0.45);
+      if (!local(e.actor)) return;
+      if (d.singlePlayer) d.time.addSlowmo(T.dodge.slowmo, T.dodge.slowmoScale);
+      hud.banner('完美閃避', 'perfect');
+      hud.flash('perfect');
+      sfx.perfect();
+    }),
+
+    bus.on('hurt', (e) => {
+      hud.popNumber(at(e.x, 1.9, e.z), `-${e.damage}`, 'p');
+      if (!local(e.actor)) return;
+      hud.flash('hurt');
+      hud.resetCombo();
+      sfx.hurt();
+      d.shake(0.3);
+      if (e.down) hud.banner('倒下了…已自動復原', 'info');
+    }),
+
+    bus.on('blocked', (e) => {
+      const c = LUMI_FORMS[0].color;
+      hud.popNumber(at(e.x, 1.9, e.z), '格擋', 'g');
+      fx.shockwave(e, 1.8, c, 0.35);
+      fx.spark(at(e.x, 1.0, e.z), c, 16, 6);
+      sfx.block();
+      if (local(e.actor)) d.shake(0.12);
+    }),
+
+    bus.on('heal', (e) => {
+      const c = LUMI_FORMS[1].color;
+      hud.popNumber(at(e.x, 1.9, e.z), `+${e.amount}`, 'g');
+      fx.spark(at(e.x, 0.6, e.z), c, 8, 2.5);
+      fx.shockwave(e, 1.1, c, 0.4);
+      if (local(e.actor)) sfx.heal();
+    }),
+
+    bus.on('weaponChanged', (e) => {
+      fx.shockwave(e, 1.4, COLOR.physical, 0.25);
+      if (!local(e.actor)) return;
+      const w = T.weapons[e.weapon];
+      hud.setWeapon(w.name, w.tag);
+      hud.banner(`${w.name}・攻速${w.tag}`, 'info');
+      sfx.charge(1);
+    }),
+
+    bus.on('lumiForm', (e) => {
+      const f = LUMI_FORMS[e.form];
+      fx.shockwave(e, 1.6, f.color, 0.35);
+      fx.spark(at(e.x, e.y, e.z), f.color, 12, 4);
+      if (!local(e.owner)) return;
+      hud.banner(`露米・${f.name}`, 'info');
+      sfx.lumiSwitch(e.form);
+    }),
+
+    bus.on('lumiSwitchDenied', (e) => {
+      if (local(e.owner)) hud.banner(`露米切換冷卻中 ${e.remaining.toFixed(1)}s`, 'info');
+    }),
+
+    bus.on('lumiHit', (e) => {
+      const c = LUMI_FORMS[2].color;
+      fx.spark(at(e.x, e.y, e.z), c, e.broke ? 18 : 7, 5);
+      fx.slash(e, e.facing, 'hL', 1.0, c, 0.14);
+      sfx.lumiHit();
+    }),
+
+    bus.on('blockReady', (e) => {
+      fx.shockwave(e, 1.2, LUMI_FORMS[0].color, 0.3);
+      if (local(e.owner)) sfx.charge(1);
+    }),
+
+    bus.on('linkStart', (e) => {
+      const f = LUMI_FORMS[e.form];
+      fx.shockwave(e, 3.2, f.color, 0.45);
+      fx.shockwave(e, 1.8, 0xffffff, 0.3);
+      fx.spark(at(e.x, 1.2, e.z), f.color, 24, 6);
+      sfx.linkStart(e.form);
+      if (!local(e.actor)) return;
+      hud.banner(e.name, 'link');
+      hud.flash('link');
+      d.cameraZoom(0.72, e.duration);
+    }),
+
+    bus.on('linkHit', (e) => {
+      const f = LUMI_FORMS[e.form];
+      fx.shockwave(e, e.radius, f.color, e.final ? 0.5 : 0.25);
+      if (e.final) {
+        fx.shockwave(e, e.radius * 1.4, 0xffffff, 0.4);
+        fx.spark(at(e.x, 1.0, e.z), f.color, 30, 11);
+        sfx.linkFinal();
+        d.shake(0.8);
+        if (local(e.actor)) hud.flash('link');
+      } else {
+        fx.spark(at(e.x, 1.0, e.z), f.color, 8, 6);
+        sfx.hit(0.4);
+        d.shake(0.15);
+      }
+    }),
+
+    bus.on('linkDenied', (e) => {
+      if (!local(e.actor)) return;
+      hud.banner(e.reason === 'resonance' ? '共鳴不足' : '附近沒有星碎中的敵人', 'info');
+    }),
+
+    bus.on('telegraph', () => sfx.teleWarn()),
+
+    bus.on('enemyStrike', (e) => {
+      fx.shockwave(e, e.radius, COLOR.danger, 0.3);
+      sfx.enemyStrike();
+      d.shake(0.15);
+    }),
+  ];
+
+  return () => unsubs.forEach((u) => u());
+}

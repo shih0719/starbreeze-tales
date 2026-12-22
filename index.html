@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>星風謠 · M0 手感原型</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #a8dcff; }
+      body {
+        font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+        color: #3b3150;
+        user-select: none;
+      }
+      #app canvas { display: block; }
+      #hud { position: fixed; inset: 0; pointer-events: none; }
+      #world-ui { position: absolute; inset: 0; overflow: hidden; }
+
+      /* 玩家狀態 */
+      #player-panel {
+        position: absolute; left: 20px; top: 18px; width: 280px;
+        background: rgba(255, 255, 255, 0.78); border: 3px solid #3b3150; border-radius: 16px;
+        padding: 10px 14px 12px; box-shadow: 0 4px 0 rgba(59, 49, 80, 0.25);
+      }
+      #player-panel .name { font-weight: 800; font-size: 16px; }
+      #player-panel .name small { font-weight: 600; color: #7a6f96; margin-left: 6px; }
+      #player-panel .weapon { font-size: 13px; font-weight: 700; margin-top: 2px; }
+      #player-panel .weapon em { font-style: normal; background: #3b3150; color: #ffd166; border-radius: 6px; padding: 0 6px; margin-left: 6px; font-size: 12px; }
+      #player-panel .weapon small { color: #9a90b5; font-weight: 600; margin-left: 8px; font-size: 11px; }
+      .bar { position: relative; height: 14px; border-radius: 8px; background: #e4dff0; border: 2px solid #3b3150; margin-top: 7px; overflow: hidden; }
+      .bar i { position: absolute; inset: 0 auto 0 0; display: block; transition: width 0.12s; }
+      #hp-fill { background: linear-gradient(#8ff0a0, #4fcf6f); }
+      #res-fill { background: linear-gradient(#ffc6f0, #ff8be0); }
+      #res-hint { font-weight: 600; color: #9a90b5; }
+      #res-hint kbd { background: #3b3150; color: #fff; border-radius: 4px; padding: 0 4px; font-size: 10px; font-family: inherit; }
+      #res-fill.full { animation: glow 0.6s ease-in-out infinite alternate; }
+      @keyframes glow { to { filter: brightness(1.35); } }
+      .bar-label { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; margin-top: 5px; color: #6a5f88; }
+
+      /* 頭頂條 */
+      .wbar { position: absolute; left: 0; top: 0; width: 110px; }
+      .wbar > div { position: relative; height: 9px; border: 2px solid #3b3150; border-radius: 6px; background: #f2eef8; overflow: hidden; margin-top: 3px; }
+      .wbar i { position: absolute; inset: 0 auto 0 0; display: block; }
+      .wbar-hp i { background: #ff7b6b; }
+      .wbar-st i { background: #ffd166; }
+      .wbar.broken .wbar-st i { background: #ff8be0; animation: glow 0.25s infinite alternate; }
+
+      /* 傷害數字 */
+      .dmg {
+        position: absolute; left: 0; top: 0; font-weight: 900; font-size: 22px; color: #fff;
+        -webkit-text-stroke: 4px #3b3150; paint-order: stroke fill; white-space: nowrap;
+      }
+      .dmg-h { color: #ffd166; font-size: 30px; }
+      .dmg-b { color: #ff8be0; font-size: 34px; }
+      .dmg-p { color: #ff5a6a; font-size: 24px; }
+      .dmg-g { color: #8ff0a0; font-size: 22px; }
+
+      /* 露米面板 */
+      #lumi-panel {
+        position: absolute; left: 20px; top: 178px; width: 280px;
+        background: rgba(255, 255, 255, 0.78); border: 3px solid #3b3150; border-radius: 16px;
+        padding: 8px 12px 10px; box-shadow: 0 4px 0 rgba(59, 49, 80, 0.25);
+      }
+      .lumi-title { font-weight: 800; font-size: 14px; display: flex; justify-content: space-between; }
+      #lumi-status { font-size: 11px; font-weight: 700; color: #7a6f96; }
+      .chips { display: flex; gap: 4px; margin-top: 6px; }
+      .chip {
+        flex: 1; font-size: 11px; font-weight: 800; text-align: center; padding: 4px 0; border-radius: 8px;
+        border: 2px solid #c9c2dc; color: #9a90b5; background: #f4f1fa; transition: all 0.15s;
+      }
+      .chip kbd { font-size: 10px; margin-right: 3px; padding: 0 4px; }
+      .chip.on { color: #3b3150; border-color: #3b3150; transform: translateY(-2px); box-shadow: 0 3px 0 rgba(59, 49, 80, 0.3); }
+      .chip.shield.on { background: #ffe9a8; }
+      .chip.heal.on { background: #c8f7d6; }
+      .chip.blade.on { background: #ffd0f1; }
+      .bar.thin { height: 8px; margin-top: 7px; }
+      #lumi-cd { background: #b8aee0; transition: none; }
+      #lumi-cd.ready { background: linear-gradient(90deg, #9fe8ff, #ff8be0); }
+
+      /* 連擊 */
+      #combo { position: absolute; right: 48px; top: 40%; text-align: right; opacity: 0; transition: opacity 0.2s; }
+      #combo.show { opacity: 1; }
+      #combo-num { font-size: 64px; font-weight: 900; color: #fff; -webkit-text-stroke: 6px #3b3150; paint-order: stroke fill; line-height: 1; display: inline-block; }
+      #combo.bump #combo-num { animation: bump 0.15s ease-out; }
+      #combo span { font-size: 22px; font-weight: 900; color: #ffd166; -webkit-text-stroke: 4px #3b3150; paint-order: stroke fill; margin-left: 4px; }
+      @keyframes bump { from { transform: scale(1.35); } to { transform: scale(1); } }
+
+      /* 中央橫幅 */
+      #banner {
+        position: absolute; left: 50%; top: 28%; transform: translate(-50%, -50%);
+        font-size: 48px; font-weight: 900; letter-spacing: 6px; opacity: 0; white-space: nowrap;
+        color: #fff; -webkit-text-stroke: 7px #3b3150; paint-order: stroke fill;
+      }
+      #banner.show { animation: banner 1.1s ease-out forwards; }
+      #banner.break { color: #ff8be0; }
+      #banner.perfect { color: #9fe8ff; }
+      #banner.link {
+        font-size: 60px; letter-spacing: 10px;
+        background: linear-gradient(180deg, #fff6c8, #ffb3ea 60%, #9fe8ff);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+        -webkit-text-stroke: 0; filter: drop-shadow(0 0 2px #3b3150) drop-shadow(0 3px 0 #3b3150);
+      }
+      #banner.info { font-size: 26px; letter-spacing: 2px; -webkit-text-stroke: 5px #3b3150; }
+      @keyframes banner {
+        0% { opacity: 0; transform: translate(-50%, -50%) scale(1.6); }
+        12% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+        75% { opacity: 1; }
+        100% { opacity: 0; transform: translate(-50%, -60%) scale(1); }
+      }
+
+      /* 全螢幕閃光 */
+      #flash { position: absolute; inset: 0; opacity: 0; }
+      #flash.on { animation: flash 0.35s ease-out forwards; }
+      #flash.perfect { background: radial-gradient(circle, rgba(159, 232, 255, 0) 40%, rgba(159, 232, 255, 0.55)); }
+      #flash.break { background: radial-gradient(circle, rgba(255, 139, 224, 0) 35%, rgba(255, 139, 224, 0.5)); }
+      #flash.link { background: radial-gradient(circle, rgba(255, 246, 200, 0.35) 20%, rgba(255, 179, 234, 0.6)); }
+      #flash.hurt { background: radial-gradient(circle, rgba(255, 70, 90, 0) 45%, rgba(255, 70, 90, 0.45)); }
+      @keyframes flash { from { opacity: 1; } to { opacity: 0; } }
+
+      /* 操作說明 */
+      #help {
+        position: absolute; left: 20px; bottom: 18px; font-size: 13px; line-height: 1.7;
+        background: rgba(255, 255, 255, 0.72); border: 2px solid #3b3150; border-radius: 12px; padding: 8px 14px;
+        pointer-events: auto;
+      }
+      #help b { display: inline-block; min-width: 92px; }
+      #help kbd { background: #3b3150; color: #fff; border-radius: 4px; padding: 0 5px; font-size: 12px; font-family: inherit; }
+      #help label { font-size: 12px; color: #6a5f88; }
+      #state { position: absolute; left: 20px; top: 290px; font: 12px monospace; color: #3b3150; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud">
+      <div id="world-ui"></div>
+      <div id="flash"></div>
+      <div id="player-panel">
+        <div class="name">緹婭<small>破岩重刃</small></div>
+        <div class="weapon"><span id="weapon-name"></span><em id="weapon-tag"></em><small>Q / E · 1–4 切換</small></div>
+        <div class="bar"><i id="hp-fill"></i></div>
+        <div class="bar-label"><span>HP</span><span id="hp-text"></span></div>
+        <div class="bar"><i id="res-fill"></i></div>
+        <div class="bar-label"><span>共鳴</span><span id="res-hint">滿 100 時對星碎敵人按 <kbd>V</kbd> 發動聯攜技</span></div>
+      </div>
+      <div id="lumi-panel">
+        <div class="lumi-title">露米<span id="lumi-status"></span></div>
+        <div class="chips">
+          <div class="chip shield"><kbd>Z</kbd>🛡 盾之型</div>
+          <div class="chip heal"><kbd>X</kbd>💚 癒之型</div>
+          <div class="chip blade"><kbd>C</kbd>⚔ 鋒之型</div>
+        </div>
+        <div class="bar thin"><i id="lumi-cd"></i></div>
+      </div>
+      <div id="state"></div>
+      <div id="combo"><div id="combo-num">0</div><span>HIT</span></div>
+      <div id="banner"></div>
+      <div id="help">
+        <div><b>移動</b><kbd>WASD</kbd> / 左搖桿</div>
+        <div><b>普攻（三段）</b><kbd>J</kbd> / 左鍵 / <kbd>X</kbd></div>
+        <div><b>蓄力重擊</b>按住 <kbd>K</kbd> / 右鍵 / <kbd>Y</kbd>，放開出招</div>
+        <div><b>換武器</b><kbd>Q</kbd> <kbd>E</kbd> / <kbd>1</kbd>–<kbd>4</kbd> / <kbd>LB</kbd> <kbd>RB</kbd></div>
+        <div><b>露米型態</b><kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> / <kbd>F</kbd> 輪替 / 十字鍵</div>
+        <div><b>聯攜技</b><kbd>V</kbd> / 中鍵 / <kbd>RT</kbd>（共鳴滿＋敵人星碎中）</div>
+        <div><b>閃避</b><kbd>Space</kbd> / <kbd>Shift</kbd> / <kbd>A</kbd></div>
+        <div><b>重置</b><kbd>R</kbd>　<label><input type="checkbox" id="debug-toggle" /> 顯示狀態</label></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

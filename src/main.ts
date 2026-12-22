@@ -1,0 +1,357 @@
+import * as THREE from 'three';
+import GUI from 'lil-gui';
+import { T, DEFAULTS, assignDeep } from './tuning';
+import { Input } from './core/input';
+import { TimeCtl } from './core/time';
+import { FixedStep } from './core/loop';
+import { Sfx } from './core/sfx';
+import { Fx } from './render/fx';
+import { Hud } from './ui/hud';
+import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './sim/world';
+import type { DummySim } from './sim/dummy';
+import { PlayerView } from './view/playerView';
+import { DummyView } from './view/dummyView';
+import { LumiView } from './view/lumiView';
+import { attachPresentation } from './view/presentation';
+import { buildArena } from './world/arena';
+
+// ───────────── 渲染基礎 ─────────────
+const app = document.getElementById('app')!;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+app.appendChild(renderer.domElement);
+
+const SKY = 0xa8dcff;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.Fog(SKY, 45, 110);
+
+// 固定斜視角鏡頭
+const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 300);
+const CAM_OFFSET = new THREE.Vector3(0, 12, 15.5);
+
+scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x9bc27a, 1.5));
+const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -18;
+sun.shadow.camera.right = 18;
+sun.shadow.camera.top = 18;
+sun.shadow.camera.bottom = -18;
+sun.shadow.camera.far = 80;
+sun.shadow.bias = -0.0005;
+scene.add(sun, sun.target);
+const SUN_OFFSET = new THREE.Vector3(10, 22, 8);
+
+// ───────────── 遊戲系統 ─────────────
+// sim（邏輯）→ 事件 → presentation（特效/音效/HUD）；view 每幀讀取 sim 狀態來畫。
+const time = new TimeCtl();
+const loop = new FixedStep(SIM_DT);
+const sfx = new Sfx();
+const hud = new Hud(camera);
+const fx = new Fx(scene);
+let shakeAmt = 0;
+/** 鏡頭拉近：目前倍率、目標倍率、維持秒數 */
+let zoom = 1;
+let zoomTarget = 1;
+let zoomHold = 0;
+
+const LOCAL_ID = 'p1';
+const world = new SimWorld();
+const player = world.addPlayer(LOCAL_ID);
+const lumi = world.lumiOf(player);
+
+const arena = buildArena(scene);
+const playerView = new PlayerView(scene, player, world.bus, fx);
+const lumiView = new LumiView(scene, lumi, playerView, fx);
+const dummyViews = new Map<DummySim, DummyView>();
+
+attachPresentation({
+  bus: world.bus,
+  fx,
+  hud,
+  sfx,
+  time,
+  shake: (a) => {
+    shakeAmt = Math.max(shakeAmt, a * T.shakeScale);
+  },
+  localId: LOCAL_ID,
+  singlePlayer: true,
+  cameraZoom: (scale, seconds) => {
+    zoomTarget = scale;
+    zoomHold = seconds;
+  },
+});
+
+const input = new Input(renderer.domElement, () => sfx.unlock());
+
+function spawnDummy(x: number, z: number, attacker = true): void {
+  const d = world.addDummy(x, z, attacker);
+  dummyViews.set(d, new DummyView(scene, d, world, hud));
+}
+
+function removeDummy(d: DummySim): void {
+  world.removeEnemy(d);
+  dummyViews.get(d)?.dispose();
+  dummyViews.delete(d);
+}
+
+function resetAll(): void {
+  time.reset();
+  loop.reset();
+  fx.clear();
+  hud.resetCombo();
+  player.reset();
+  lumi.reset();
+  for (const d of world.enemies) d.reset();
+}
+
+spawnDummy(0, -2.5);
+resetAll();
+hud.setWeapon(player.weapon.name, player.weapon.tag);
+
+// ───────────── 調整面板 ─────────────
+let syncWeaponSel = () => {};
+const gui = new GUI({ title: '手感調整（M0）' });
+gui.close();
+{
+  const f = gui.addFolder('移動 / 閃避');
+  f.add(T, 'moveSpeed', 2, 12, 0.1).name('移動速度');
+  f.add(T, 'turnSpeed', 4, 40, 1).name('轉身速度');
+  f.add(T, 'softLockRange', 0, 8, 0.1).name('軟鎖定距離');
+  f.add(T, 'lungeAssist', 0, 4, 0.1).name('攻擊吸附距離');
+  f.add(T.dodge, 'distance', 1, 8, 0.1).name('閃避距離');
+  f.add(T.dodge, 'duration', 0.1, 0.6, 0.01).name('閃避時間');
+  f.add(T.dodge, 'iframes', 0, 0.6, 0.01).name('無敵時間');
+  f.add(T.dodge, 'perfectWindow', 0, 0.4, 0.01).name('完美閃避窗口');
+  f.add(T.dodge, 'slowmo', 0, 1.5, 0.05).name('子彈時間長度');
+  f.add(T.dodge, 'slowmoScale', 0.05, 1, 0.05).name('子彈時間倍率');
+  f.add(T.combo, 'bufferWindow', 0, 0.6, 0.01).name('輸入緩衝');
+  f.add(T.combo, 'moveCancelAt', 0, 1, 0.05).name('後搖移動取消點');
+  f.close();
+}
+{
+  const f = gui.addFolder('打擊感');
+  f.add(T, 'hitstopScale', 0, 3, 0.05).name('頓幀倍率');
+  f.add(T, 'shakeScale', 0, 3, 0.05).name('震屏倍率');
+  f.add(T.debug, 'timeScale', 0.1, 1.5, 0.05).name('全域時間');
+  f.add(T.debug, 'showHitboxes').name('顯示判定範圍');
+}
+const addAttackFolder = (parent: GUI, spec: (typeof T.light)[number]) => {
+  const f = parent.addFolder(spec.name);
+  f.add(spec, 'startup', 0, 0.6, 0.01).name('前搖');
+  f.add(spec, 'active', 0.01, 0.4, 0.01).name('判定時間');
+  f.add(spec, 'recovery', 0, 1, 0.01).name('後搖');
+  f.add(spec, 'damage', 0, 150, 1).name('傷害');
+  f.add(spec, 'stagger', 0, 100, 1).name('破防值');
+  f.add(spec, 'range', 0.5, 5, 0.1).name('範圍');
+  if (spec.shape === 'sector') f.add(spec, 'arcDeg', 10, 360, 5).name('角度');
+  f.add(spec, 'lunge', 0, 3, 0.05).name('前衝距離');
+  f.add(spec, 'hitstop', 0, 0.3, 0.005).name('頓幀');
+  f.add(spec, 'shake', 0, 1, 0.01).name('震屏');
+  f.close();
+};
+{
+  const f = gui.addFolder('普攻三段');
+  T.light.forEach((s) => addAttackFolder(f, s));
+  f.close();
+}
+{
+  const f = gui.addFolder('蓄力重擊');
+  f.add(T.heavy, 'chargeLv1', 0.1, 2, 0.05).name('Lv1 蓄力時間');
+  f.add(T.heavy, 'chargeLv2', 0.2, 3, 0.05).name('Lv2 蓄力時間');
+  f.add(T.heavy, 'moveSpeedMul', 0, 1, 0.05).name('蓄力移速倍率');
+  T.heavy.levels.forEach((s) => addAttackFolder(f, s));
+  f.close();
+}
+{
+  const f = gui.addFolder('木樁 / 破防');
+  f.add(T.dummy, 'attackEnabled').name('木樁會攻擊');
+  f.add(T.dummy, 'attackInterval', 0.5, 8, 0.1).name('攻擊間隔');
+  f.add(T.dummy, 'telegraph', 0.2, 2, 0.05).name('預警時間');
+  f.add(T.dummy, 'attackRadius', 1, 6, 0.1).name('攻擊半徑');
+  f.add(T.dummy, 'attackDamage', 0, 50, 1).name('攻擊傷害');
+  f.add(T.stagger, 'max', 20, 300, 5).name('破防條上限');
+  f.add(T.stagger, 'breakDuration', 1, 10, 0.5).name('星碎持續');
+  f.add(T.stagger, 'breakDamageMul', 1, 3, 0.05).name('星碎傷害倍率');
+  f.add(T.stagger, 'maxExtend', 0, 5, 0.1).name('星碎最多延長');
+  f.add(T.stagger, 'decayDelay', 0, 6, 0.1).name('破防回復延遲');
+  f.add(T.stagger, 'decayRate', 0, 60, 1).name('破防回復速度');
+  f.close();
+}
+{
+  const f = gui.addFolder('武器倍率');
+  const sel = { weapon: player.weapon.id as string };
+  const ids = Object.fromEntries(T.weapons.map((w) => [`${w.name}（${w.tag}）`, w.id]));
+  f.add(sel, 'weapon', ids).name('目前武器').onChange((id: string) => {
+    player.setWeapon(T.weapons.findIndex((w) => w.id === id), true);
+  }).listen();
+  syncWeaponSel = () => (sel.weapon = player.weapon.id);
+  for (const w of T.weapons) {
+    const wf = f.addFolder(w.name);
+    wf.add(w, 'speed', 0.3, 3, 0.05).name('攻速');
+    wf.add(w, 'damage', 0.1, 3, 0.05).name('傷害');
+    wf.add(w, 'stagger', 0, 3, 0.05).name('破防');
+    wf.add(w, 'range', 0.3, 2, 0.05).name('範圍');
+    wf.add(w, 'arc', 0.3, 2, 0.05).name('角度');
+    wf.add(w, 'lunge', 0, 3, 0.05).name('前衝');
+    wf.add(w, 'hitstop', 0, 3, 0.05).name('頓幀');
+    wf.add(w, 'shake', 0, 3, 0.05).name('震屏');
+    wf.add(w, 'charge', 0.3, 3, 0.05).name('蓄力時間');
+    wf.add(w, 'breakBonus', 1, 3, 0.05).name('星碎追加傷害');
+    wf.add(w, 'breakExtend', 0, 0.5, 0.01).name('命中延長星碎');
+    wf.close();
+  }
+}
+{
+  const f = gui.addFolder('露米');
+  const sel = { form: lumi.formIndex };
+  f.add(sel, 'form', { 盾之型: 0, 癒之型: 1, 鋒之型: 2 }).name('型態（無冷卻）').onChange((i: number) => lumi.setForm(i, true));
+  f.add(T.lumi, 'switchCooldown', 0, 20, 0.5).name('切換冷卻');
+  f.add(T.lumi.shield, 'reduction', 0, 0.9, 0.05).name('盾：減傷比例');
+  f.add(T.lumi.shield, 'blockRecharge', 1, 30, 0.5).name('盾：格擋充能');
+  f.add(T.lumi.heal, 'interval', 0.5, 6, 0.1).name('癒：回復間隔');
+  f.add(T.lumi.heal, 'amount', 1, 30, 1).name('癒：回復量');
+  f.add(T.lumi.blade, 'interval', 0.3, 4, 0.1).name('鋒：追擊間隔');
+  f.add(T.lumi.blade, 'damage', 0, 30, 1).name('鋒：傷害');
+  f.add(T.lumi.blade, 'stagger', 0, 30, 1).name('鋒：破防值');
+  f.add(T.lumi.blade, 'range', 2, 15, 0.5).name('鋒：索敵範圍');
+  f.add(T.player, 'combatWindow', 1, 15, 0.5).name('戰鬥中判定秒數');
+  f.close();
+}
+{
+  const f = gui.addFolder('聯攜技');
+  f.add(T.link, 'cost', 0, 100, 5).name('消耗共鳴');
+  f.add(T.link, 'resonancePerDamage', 0, 2, 0.05).name('每點傷害累積共鳴');
+  f.add(T.link, 'resonancePerLumiHit', 0, 10, 0.5).name('露米追擊累積共鳴');
+  f.add(T.link, 'range', 2, 12, 0.5).name('發動範圍');
+  for (const [key, label] of [['shield', '盾・風壁破城'], ['heal', '癒・花嵐迴斬'], ['blade', '鋒・星狐天墜']] as const) {
+    const m = T.link.moves[key];
+    const mf = f.addFolder(label);
+    m.hits.forEach((h, i) => mf.add(h, 'damage', 0, 300, 1).name(h.final ? '最後一擊傷害' : `第 ${i + 1} 段傷害`));
+    if (m.heal > 0) mf.add(m, 'heal', 0, 100, 1).name('回復量');
+    mf.close();
+  }
+  f.close();
+}
+{
+  const f = gui.addFolder('音效');
+  f.add(T.audio, 'enabled').name('開啟');
+  f.add(T.audio, 'volume', 0, 1, 0.05).name('音量');
+  f.close();
+}
+const actions = {
+  addDummy: () => {
+    const a = Math.random() * Math.PI * 2;
+    spawnDummy(Math.cos(a) * 5, Math.sin(a) * 5, false);
+  },
+  removeDummies: () => {
+    while (world.enemies.length > 1) removeDummy(world.enemies[world.enemies.length - 1]);
+  },
+  reset: () => resetAll(),
+  fillResonance: () => {
+    player.resonance = 100;
+  },
+  resetTuning: () => {
+    assignDeep(T, DEFAULTS);
+    gui.controllersRecursive().forEach((c) => c.updateDisplay());
+  },
+  exportTuning: () => {
+    const json = JSON.stringify(T, null, 2);
+    void navigator.clipboard?.writeText(json).then(
+      () => hud.banner('數值已複製到剪貼簿', 'info'),
+      () => console.log(json),
+    );
+  },
+};
+gui.add(actions, 'addDummy').name('＋ 新增木樁（不攻擊）');
+gui.add(actions, 'removeDummies').name('移除額外木樁');
+gui.add(actions, 'fillResonance').name('共鳴補滿（測試用）');
+gui.add(actions, 'reset').name('重置場地（R）');
+gui.add(actions, 'resetTuning').name('數值還原預設');
+gui.add(actions, 'exportTuning').name('匯出數值 JSON');
+
+function lumiStatus(): string {
+  const cd = lumi.switchCd > 0 ? `切換冷卻 ${lumi.switchCd.toFixed(1)}s` : '可切換';
+  switch (lumi.form.id) {
+    case 'shield':
+      return `${lumi.blockReady ? '格擋就緒' : `格擋充能 ${lumi.blockT.toFixed(1)}s`} · ${cd}`;
+    case 'heal':
+      return `每 ${T.lumi.heal.interval}s 回復 ${T.lumi.heal.amount} · ${cd}`;
+    case 'blade':
+      return `${player.inCombat ? '追擊中' : '待命（戰鬥中才出手）'} · ${cd}`;
+  }
+}
+
+// ───────────── 主迴圈 ─────────────
+let lastT = performance.now();
+const camTarget = new THREE.Vector3().copy(player.pos);
+const lookAt = new THREE.Vector3();
+const debugEl = document.getElementById('debug-toggle') as HTMLInputElement | null;
+const inputs = (id: string): PlayerInput => (id === LOCAL_ID ? localInput : NO_INPUT);
+let localInput: PlayerInput = NO_INPUT;
+
+function frame(): void {
+  requestAnimationFrame(frame);
+  const now = performance.now();
+  const realDt = Math.min((now - lastT) / 1000, 0.1);
+  lastT = now;
+
+  input.poll();
+  if (input.consumeReset()) resetAll();
+
+  // 邏輯：固定 60Hz；子彈時間透過縮短餵進去的時間達成
+  const simDt = time.scale(realDt);
+  const alpha = loop.advance(simDt, (dt) => {
+    localInput = input.sample();
+    world.step(dt, inputs);
+  });
+  syncWeaponSel();
+
+  // 畫面：每幀插值
+  playerView.update(alpha, simDt);
+  lumiView.update(alpha, simDt);
+  for (const v of dummyViews.values()) v.update(simDt);
+  fx.update(simDt);
+  arena.update(simDt);
+
+  // 鏡頭跟隨 + 震屏（震屏用真實時間衰減）
+  camTarget.lerp(playerView.drawPos, 1 - Math.exp(-7 * realDt));
+  if (zoomHold > 0) zoomHold -= realDt;
+  else zoomTarget = 1;
+  zoom += (zoomTarget - zoom) * (1 - Math.exp(-(zoomTarget < zoom ? 10 : 4) * realDt));
+  camera.position.copy(camTarget).addScaledVector(CAM_OFFSET, zoom);
+  lookAt.copy(camTarget).y += 0.8;
+  camera.lookAt(lookAt);
+  if (shakeAmt > 0.001) {
+    camera.position.x += (Math.random() - 0.5) * shakeAmt;
+    camera.position.y += (Math.random() - 0.5) * shakeAmt * 0.6;
+    camera.position.z += (Math.random() - 0.5) * shakeAmt * 0.4;
+    shakeAmt *= Math.exp(-12 * realDt);
+  }
+  sun.position.copy(camTarget).add(SUN_OFFSET);
+  sun.target.position.copy(camTarget);
+
+  hud.setPlayer(player.hp, T.player.maxHp, player.resonance);
+  hud.setLumi(lumi.formIndex, lumi.switchCd / T.lumi.switchCooldown, lumiStatus());
+  if (debugEl?.checked) hud.setDebugState(`state: ${player.state}  hitstop: ${player.hitstop.toFixed(3)}${time.inSlowmo ? '  [slowmo]' : ''}`);
+  else hud.setDebugState('');
+  hud.update(realDt);
+
+  renderer.render(scene, camera);
+}
+frame();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// 開發模式除錯用：在主控台可存取 __game
+if (import.meta.env.DEV) {
+  (window as unknown as { __game: unknown }).__game = { world, player, lumi, input, T, time };
+}

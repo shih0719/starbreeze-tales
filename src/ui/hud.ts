@@ -1,0 +1,175 @@
+import * as THREE from 'three';
+
+// HUD 直接用 HTML/CSS 疊在畫布上。世界座標的元素（傷害數字、頭頂血條）每幀投影到螢幕。
+
+export type NumberKind = 'n' | 'h' | 'b' | 'p' | 'g';
+export type BannerKind = 'break' | 'perfect' | 'info' | 'link';
+
+export interface WorldBar {
+  readonly anchor: THREE.Vector3;
+  set(hp: number, stagger: number, broken: boolean): void;
+  dispose(): void;
+}
+
+interface FloatNum {
+  el: HTMLDivElement;
+  pos: THREE.Vector3;
+  life: number;
+  max: number;
+  dx: number;
+}
+
+const tmp = new THREE.Vector3();
+
+export class Hud {
+  private readonly world: HTMLElement;
+  private readonly hpFill: HTMLElement;
+  private readonly hpText: HTMLElement;
+  private readonly resFill: HTMLElement;
+  private readonly comboEl: HTMLElement;
+  private readonly comboNum: HTMLElement;
+  private readonly bannerEl: HTMLElement;
+  private readonly flashEl: HTMLElement;
+  private readonly stateEl: HTMLElement;
+  private nums: FloatNum[] = [];
+  private bars: { bar: WorldBar; el: HTMLElement }[] = [];
+  private combo = 0;
+  private comboT = 0;
+
+  constructor(private readonly camera: THREE.Camera) {
+    const $ = (id: string) => document.getElementById(id)!;
+    this.world = $('world-ui');
+    this.hpFill = $('hp-fill');
+    this.hpText = $('hp-text');
+    this.resFill = $('res-fill');
+    this.comboEl = $('combo');
+    this.comboNum = $('combo-num');
+    this.bannerEl = $('banner');
+    this.flashEl = $('flash');
+    this.stateEl = $('state');
+  }
+
+  private project(p: THREE.Vector3): { x: number; y: number } | null {
+    tmp.copy(p).project(this.camera);
+    if (tmp.z > 1) return null;
+    return { x: (tmp.x * 0.5 + 0.5) * window.innerWidth, y: (-tmp.y * 0.5 + 0.5) * window.innerHeight };
+  }
+
+  setPlayer(hp: number, max: number, resonance: number): void {
+    this.hpFill.style.width = `${(hp / max) * 100}%`;
+    this.hpText.textContent = `${Math.ceil(hp)} / ${max}`;
+    this.resFill.style.width = `${resonance}%`;
+    this.resFill.classList.toggle('full', resonance >= 100);
+  }
+
+  setWeapon(name: string, tag: string): void {
+    document.getElementById('weapon-name')!.textContent = name;
+    document.getElementById('weapon-tag')!.textContent = `攻速 ${tag}`;
+  }
+
+  /** 露米面板：目前型態、切換冷卻比例（0 = 可切換）、狀態文字 */
+  setLumi(formIndex: number, cdRatio: number, status: string): void {
+    const chips = document.querySelectorAll<HTMLElement>('#lumi-panel .chip');
+    chips.forEach((c, i) => c.classList.toggle('on', i === formIndex));
+    const cd = document.getElementById('lumi-cd')!;
+    cd.style.width = `${(1 - cdRatio) * 100}%`;
+    cd.classList.toggle('ready', cdRatio <= 0);
+    document.getElementById('lumi-status')!.textContent = status;
+  }
+
+  setDebugState(text: string): void {
+    this.stateEl.textContent = text;
+  }
+
+  popNumber(pos: THREE.Vector3, text: string, kind: NumberKind): void {
+    const el = document.createElement('div');
+    el.className = `dmg dmg-${kind}`;
+    el.textContent = text;
+    this.world.appendChild(el);
+    this.nums.push({ el, pos: pos.clone(), life: 0, max: kind === 'b' ? 1.0 : 0.8, dx: (Math.random() - 0.5) * 40 });
+  }
+
+  createBar(): WorldBar {
+    const el = document.createElement('div');
+    el.className = 'wbar';
+    el.innerHTML = '<div class="wbar-hp"><i></i></div><div class="wbar-st"><i></i></div>';
+    this.world.appendChild(el);
+    const hpI = el.querySelector('.wbar-hp i') as HTMLElement;
+    const stI = el.querySelector('.wbar-st i') as HTMLElement;
+    const bar: WorldBar = {
+      anchor: new THREE.Vector3(),
+      set: (hp, st, broken) => {
+        hpI.style.width = `${hp * 100}%`;
+        stI.style.width = `${st * 100}%`;
+        el.classList.toggle('broken', broken);
+      },
+      dispose: () => {
+        el.remove();
+        this.bars = this.bars.filter((b) => b.bar !== bar);
+      },
+    };
+    this.bars.push({ bar, el });
+    return bar;
+  }
+
+  banner(text: string, kind: BannerKind): void {
+    const el = this.bannerEl;
+    el.textContent = text;
+    el.className = '';
+    void el.offsetWidth; // 重新觸發 CSS 動畫
+    el.className = `show ${kind}`;
+  }
+
+  flash(kind: 'perfect' | 'break' | 'hurt' | 'link'): void {
+    const el = this.flashEl;
+    el.className = '';
+    void el.offsetWidth;
+    el.className = `on ${kind}`;
+  }
+
+  registerHit(): void {
+    this.combo++;
+    this.comboT = 2.0;
+    this.comboNum.textContent = String(this.combo);
+    this.comboEl.classList.add('show');
+    this.comboEl.classList.remove('bump');
+    void this.comboEl.offsetWidth;
+    this.comboEl.classList.add('bump');
+  }
+
+  resetCombo(): void {
+    this.combo = 0;
+    this.comboT = 0;
+    this.comboEl.classList.remove('show');
+  }
+
+  update(realDt: number): void {
+    if (this.comboT > 0) {
+      this.comboT -= realDt;
+      if (this.comboT <= 0) this.resetCombo();
+    }
+
+    for (let i = this.nums.length - 1; i >= 0; i--) {
+      const n = this.nums[i];
+      n.life += realDt;
+      const u = n.life / n.max;
+      if (u >= 1) {
+        n.el.remove();
+        this.nums.splice(i, 1);
+        continue;
+      }
+      const s = this.project(n.pos);
+      if (!s) continue;
+      const rise = 50 * (1 - Math.pow(1 - u, 2));
+      const pop = u < 0.12 ? 1 + (1 - u / 0.12) * 0.6 : 1;
+      n.el.style.transform = `translate(${s.x + n.dx}px, ${s.y - rise}px) translate(-50%, -50%) scale(${pop})`;
+      n.el.style.opacity = String(u > 0.6 ? 1 - (u - 0.6) / 0.4 : 1);
+    }
+
+    for (const { bar, el } of this.bars) {
+      const s = this.project(bar.anchor);
+      if (!s) continue;
+      el.style.transform = `translate(${s.x}px, ${s.y}px) translate(-50%, -100%)`;
+    }
+  }
+}

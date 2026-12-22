@@ -1,0 +1,88 @@
+import type { SwingKind } from '../tuning';
+
+// 戰鬥事件：邏輯層（sim）只發事件，畫面層（view）訂閱事件播特效/音效/HUD。
+// 之後多人連線時，這些事件就是要在網路上傳送的內容，所以只放可序列化的純資料。
+
+export interface EventMap {
+  /** 攻擊判定開始（刀光、揮砍音效） */
+  swing: {
+    actor: string;
+    x: number;
+    z: number;
+    facing: number;
+    swing: SwingKind;
+    range: number;
+    arcDeg: number;
+    shape: 'sector' | 'circle';
+    offset: number;
+    heavy: boolean;
+    speed: number;
+    active: number;
+  };
+  /** 攻擊命中敵人 */
+  hit: {
+    source: 'player' | 'lumi';
+    attacker: string;
+    target: number;
+    x: number;
+    z: number;
+    dirX: number;
+    dirZ: number;
+    damage: number;
+    broke: boolean;
+    wasBroken: boolean;
+    heavy: boolean;
+    shake: number;
+    /** 擊退力度（畫面用：木樁晃動幅度） */
+    knockback: number;
+  };
+  /** 敵人進入星碎 */
+  break: { target: number; x: number; z: number };
+  /** 敵人被擊破 */
+  kill: { target: number; x: number; z: number };
+  chargeLevel: { actor: string; x: number; z: number; level: number };
+  dodge: { actor: string };
+  perfectDodge: { actor: string; x: number; z: number };
+  hurt: { actor: string; x: number; z: number; damage: number; down: boolean };
+  /** 露米盾之型完整格擋 */
+  blocked: { actor: string; x: number; z: number };
+  heal: { actor: string; x: number; z: number; amount: number };
+  weaponChanged: { actor: string; weapon: number; x: number; z: number };
+  lumiForm: { owner: string; form: number; x: number; y: number; z: number };
+  lumiSwitchDenied: { owner: string; remaining: number };
+  lumiHit: { owner: string; x: number; y: number; z: number; facing: number; broke: boolean };
+  blockReady: { owner: string; x: number; z: number };
+  /** 聯攜技發動 */
+  linkStart: { actor: string; form: number; name: string; x: number; z: number; duration: number };
+  /** 聯攜技的一次判定 */
+  linkHit: { actor: string; form: number; x: number; z: number; radius: number; final: boolean };
+  linkEnd: { actor: string; form: number };
+  /** 無法發動：共鳴不足 / 附近沒有星碎中的敵人 */
+  linkDenied: { actor: string; reason: 'resonance' | 'noBreak' };
+  telegraph: { enemy: number; x: number; z: number; radius: number };
+  enemyStrike: { enemy: number; x: number; z: number; radius: number };
+}
+
+export type EventName = keyof EventMap;
+type Handler<K extends EventName> = (e: EventMap[K]) => void;
+
+export class EventBus {
+  private handlers = new Map<EventName, Handler<any>[]>();
+
+  /** 訂閱事件，回傳取消訂閱的函式 */
+  on<K extends EventName>(name: K, fn: Handler<K>): () => void {
+    let list = this.handlers.get(name);
+    if (!list) this.handlers.set(name, (list = []));
+    list.push(fn);
+    return () => {
+      const i = list!.indexOf(fn);
+      if (i >= 0) list!.splice(i, 1);
+    };
+  }
+
+  emit<K extends EventName>(name: K, e: EventMap[K]): void {
+    const list = this.handlers.get(name);
+    if (!list) return;
+    for (const fn of [...list]) fn(e);
+  }
+}

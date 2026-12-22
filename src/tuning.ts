@@ -1,0 +1,296 @@
+// 所有手感數值集中在這裡，lil-gui 會直接修改這個物件（即時生效）。
+
+export type SwingKind = 'hR' | 'hL' | 'v';
+
+export interface AttackSpec {
+  name: string;
+  /** 前搖（秒） */
+  startup: number;
+  /** 判定持續（秒） */
+  active: number;
+  /** 後搖（秒） */
+  recovery: number;
+  damage: number;
+  /** 破防值 */
+  stagger: number;
+  /** 扇形半徑，或圓形判定半徑 */
+  range: number;
+  /** 扇形角度（度） */
+  arcDeg: number;
+  /** 出招時向前位移距離 */
+  lunge: number;
+  /** 命中頓幀（秒） */
+  hitstop: number;
+  /** 命中震屏強度 */
+  shake: number;
+  /** 對目標的擊退/晃動力度 */
+  knockback: number;
+  swing: SwingKind;
+  shape: 'sector' | 'circle';
+  /** 圓形判定中心在角色前方的距離 */
+  offset: number;
+}
+
+export const makeAttack = (p: Partial<AttackSpec> & Pick<AttackSpec, 'name'>): AttackSpec => ({
+  startup: 0.1,
+  active: 0.08,
+  recovery: 0.25,
+  damage: 10,
+  stagger: 8,
+  range: 2.1,
+  arcDeg: 120,
+  lunge: 0.5,
+  hitstop: 0.05,
+  shake: 0.1,
+  knockback: 0.3,
+  swing: 'hR',
+  shape: 'sector',
+  offset: 0,
+  ...p,
+});
+
+export type WeaponId = 'greatsword' | 'hammer' | 'longsword' | 'dagger';
+
+/** 武器：同一套招式，以倍率改變節奏與數值 */
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  /** 攻速標籤（顯示用） */
+  tag: string;
+  /** 攻擊速度倍率：>1 越快（前搖/判定/後搖皆除以此值） */
+  speed: number;
+  damage: number;
+  stagger: number;
+  range: number;
+  arc: number;
+  lunge: number;
+  hitstop: number;
+  shake: number;
+  /** 蓄力時間倍率：>1 越慢 */
+  charge: number;
+  /** 對星碎目標的額外傷害倍率（與星碎倍率相乘） */
+  breakBonus: number;
+  /** 每次命中星碎目標，延長星碎時間（秒） */
+  breakExtend: number;
+}
+
+export type LinkMotion = 'dash' | 'spin' | 'plunge';
+
+/** 聯攜技的一次判定（以緹婭為中心、朝向前方 offset 的圓形範圍，命中範圍內所有敵人） */
+export interface LinkHitDef {
+  /** 發動後第幾秒判定 */
+  at: number;
+  damage: number;
+  /** 對未星碎敵人的破防值 */
+  stagger: number;
+  radius: number;
+  offset: number;
+  hitstop: number;
+  shake: number;
+  /** 最後一擊（演出更大） */
+  final: boolean;
+}
+
+export interface LinkDef {
+  name: string;
+  duration: number;
+  motion: LinkMotion;
+  /** dash：衝刺距離；plunge：最多飛向目標的距離 */
+  distance: number;
+  /** 整招總回復量（平均分配到每次判定） */
+  heal: number;
+  hits: LinkHitDef[];
+}
+
+const linkHit = (p: Partial<LinkHitDef> & Pick<LinkHitDef, 'at' | 'damage'>): LinkHitDef => ({
+  stagger: 30,
+  radius: 2.5,
+  offset: 0,
+  hitstop: 0.06,
+  shake: 0.25,
+  final: false,
+  ...p,
+});
+
+export const T = {
+  weapons: [
+    { id: 'greatsword', name: '轉風刃', tag: '標準', speed: 1.0, damage: 1.0, stagger: 1.0, range: 1.0, arc: 1.0, lunge: 1.0, hitstop: 1.0, shake: 1.0, charge: 1.0, breakBonus: 1.0, breakExtend: 0 },
+    { id: 'hammer', name: '磨坊巨錘', tag: '慢', speed: 0.65, damage: 1.6, stagger: 1.8, range: 1.1, arc: 1.0, lunge: 0.8, hitstop: 1.4, shake: 1.5, charge: 1.2, breakBonus: 1.0, breakExtend: 0 },
+    { id: 'longsword', name: '晴空長劍', tag: '快', speed: 1.25, damage: 0.8, stagger: 0.8, range: 1.05, arc: 0.95, lunge: 1.0, hitstop: 0.8, shake: 0.8, charge: 0.85, breakBonus: 1.15, breakExtend: 0.05 },
+    { id: 'dagger', name: '燕尾短匕', tag: '極快', speed: 1.8, damage: 0.55, stagger: 0.5, range: 0.7, arc: 0.9, lunge: 1.2, hitstop: 0.5, shake: 0.5, charge: 0.7, breakBonus: 1.6, breakExtend: 0.15 },
+  ] as WeaponDef[],
+
+  moveSpeed: 6.5,
+  turnSpeed: 20,
+  softLockRange: 4.5,
+  /** 軟鎖定：輸入方向與目標方向夾角小於此值（度）時自動轉向目標 */
+  softLockAngle: 70,
+  /** 鎖定目標時，前衝最多額外補多少距離 */
+  lungeAssist: 1.5,
+
+  dodge: {
+    distance: 4.2,
+    duration: 0.28,
+    iframes: 0.25,
+    /** 在閃避開始後這段時間內被打中 = 完美閃避 */
+    perfectWindow: 0.16,
+    cooldown: 0.12,
+    slowmo: 0.45,
+    slowmoScale: 0.25,
+    perfectResonance: 25,
+  },
+
+  combo: {
+    /** 輸入緩衝（真實秒數） */
+    bufferWindow: 0.3,
+    /** 攻擊結束後多久內再按可以接續下一段 */
+    resetTime: 0.45,
+    /** 後搖進行到多少比例後，移動輸入可以取消後搖 */
+    moveCancelAt: 0.6,
+  },
+
+  light: [
+    makeAttack({ name: '一段・橫斬', startup: 0.1, active: 0.08, recovery: 0.22, damage: 12, stagger: 8, range: 2.1, arcDeg: 130, lunge: 0.5, hitstop: 0.05, shake: 0.08, knockback: 0.25, swing: 'hR' }),
+    makeAttack({ name: '二段・回斬', startup: 0.09, active: 0.08, recovery: 0.24, damage: 14, stagger: 10, range: 2.1, arcDeg: 140, lunge: 0.5, hitstop: 0.055, shake: 0.1, knockback: 0.3, swing: 'hL' }),
+    makeAttack({ name: '三段・落葉劈', startup: 0.18, active: 0.1, recovery: 0.42, damage: 22, stagger: 18, range: 2.5, arcDeg: 90, lunge: 0.9, hitstop: 0.09, shake: 0.22, knockback: 0.7, swing: 'v' }),
+  ],
+
+  heavy: {
+    chargeLv1: 0.45,
+    chargeLv2: 1.0,
+    moveSpeedMul: 0.3,
+    levels: [
+      makeAttack({ name: '重擊 Lv0', startup: 0.12, active: 0.1, recovery: 0.4, damage: 20, stagger: 20, range: 2.4, arcDeg: 100, lunge: 0.3, hitstop: 0.08, shake: 0.2, knockback: 0.6, swing: 'v' }),
+      makeAttack({ name: '重擊 Lv1', startup: 0.1, active: 0.1, recovery: 0.45, damage: 34, stagger: 32, range: 2.6, arcDeg: 110, lunge: 0.6, hitstop: 0.11, shake: 0.35, knockback: 0.9, swing: 'v' }),
+      makeAttack({ name: '重擊 Lv2・崩風', startup: 0.1, active: 0.12, recovery: 0.55, damage: 55, stagger: 65, range: 2.8, arcDeg: 360, lunge: 0.4, hitstop: 0.16, shake: 0.6, knockback: 1.2, swing: 'v', shape: 'circle', offset: 1.4 }),
+    ],
+  },
+
+  /** 全域倍率：方便一次調整整體打擊感 */
+  hitstopScale: 1,
+  shakeScale: 1,
+
+  player: {
+    maxHp: 100,
+    hurtTime: 0.35,
+    hurtKnock: 6,
+    /** 命中或被命中後維持「戰鬥中」的秒數（鋒之型只在戰鬥中出手） */
+    combatWindow: 5,
+  },
+
+  stagger: {
+    max: 100,
+    breakDuration: 5,
+    breakDamageMul: 1.5,
+    /** 單次星碎最多可被延長的秒數 */
+    maxExtend: 2,
+    /** 多久沒被打後破防條開始回復 */
+    decayDelay: 2.5,
+    decayRate: 15,
+  },
+
+  dummy: {
+    maxHp: 600,
+    attackEnabled: true,
+    attackInterval: 3.2,
+    telegraph: 1.0,
+    attackRadius: 3.2,
+    attackDamage: 15,
+    /** 選擇目標的範圍 */
+    aggroRange: 14,
+  },
+
+  lumi: {
+    /** 型態切換冷卻（秒） */
+    switchCooldown: 8,
+    shield: {
+      /** 被動減傷比例 */
+      reduction: 0.3,
+      /** 完整格擋後的充能時間 */
+      blockRecharge: 10,
+      /** 嘲諷有效範圍：此範圍內的敵人優先以盾之型玩家為目標 */
+      tauntRange: 10,
+    },
+    heal: {
+      interval: 2,
+      amount: 6,
+    },
+    blade: {
+      interval: 1.2,
+      damage: 5,
+      stagger: 7,
+      /** 以緹婭為中心的索敵範圍 */
+      range: 7,
+      dashSpeed: 20,
+    },
+  },
+
+
+  link: {
+    /** 發動消耗的共鳴值 */
+    cost: 100,
+    /** 每點攻擊傷害累積的共鳴值 */
+    resonancePerDamage: 0.4,
+    /** 露米鋒之型每次追擊累積的共鳴值 */
+    resonancePerLumiHit: 2,
+    /** 搜尋星碎敵人的範圍 */
+    range: 6,
+    /** 依露米型態：盾 / 癒 / 鋒 */
+    moves: {
+      shield: {
+        name: '風壁破城',
+        duration: 1.1,
+        motion: 'dash',
+        distance: 4,
+        heal: 0,
+        hits: [
+          linkHit({ at: 0.35, damage: 35, radius: 2.0, offset: 1.0, hitstop: 0.08, shake: 0.3 }),
+          linkHit({ at: 0.8, damage: 70, radius: 3.2, offset: 1.4, hitstop: 0.18, shake: 0.7, final: true }),
+        ],
+      },
+      heal: {
+        name: '花嵐迴斬',
+        duration: 1.3,
+        motion: 'spin',
+        distance: 0,
+        heal: 30,
+        hits: [
+          ...[0.15, 0.3, 0.45, 0.6, 0.75, 0.9].map((at) => linkHit({ at, damage: 14, radius: 3.2, hitstop: 0.03, shake: 0.12 })),
+          linkHit({ at: 1.05, damage: 30, radius: 3.6, hitstop: 0.14, shake: 0.5, final: true }),
+        ],
+      },
+      blade: {
+        name: '星狐天墜',
+        duration: 1.2,
+        motion: 'plunge',
+        distance: 6,
+        heal: 0,
+        hits: [linkHit({ at: 0.85, damage: 110, radius: 2.8, hitstop: 0.22, shake: 0.9, final: true })],
+      },
+    } as Record<'shield' | 'heal' | 'blade', LinkDef>,
+  },
+
+  debug: {
+    showHitboxes: false,
+    timeScale: 1,
+  },
+
+  audio: {
+    enabled: true,
+    volume: 0.5,
+  },
+};
+
+export type Tuning = typeof T;
+
+/** 預設值快照，用於「重置數值」 */
+export const DEFAULTS: Tuning = JSON.parse(JSON.stringify(T));
+
+/** 遞迴地把 src 的值寫回 dst（保留物件參照，讓 GUI 與 StaggerMeter 持續有效） */
+export function assignDeep(dst: any, src: any): void {
+  for (const k of Object.keys(src)) {
+    const v = src[k];
+    if (v && typeof v === 'object' && dst[k] && typeof dst[k] === 'object') assignDeep(dst[k], v);
+    else dst[k] = v;
+  }
+}
