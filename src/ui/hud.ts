@@ -204,6 +204,15 @@ export class Hud {
     return tag;
   }
 
+  /** 下方的提示；ratio 為 null 時不顯示進度條。text 可能含隊友名字，只用 textContent */
+  setPrompt(text: string, ratio: number | null = null): void {
+    const el = document.getElementById('prompt')!;
+    el.classList.toggle('show', text !== '');
+    el.querySelector('span')!.textContent = text;
+    el.classList.toggle('timed', ratio !== null);
+    el.querySelector('i')!.style.width = `${(ratio ?? 0) * 100}%`;
+  }
+
   banner(text: string, kind: BannerKind): void {
     const el = this.bannerEl;
     el.textContent = text;

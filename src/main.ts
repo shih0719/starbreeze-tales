@@ -18,7 +18,7 @@ import { DummySim } from './sim/dummy';
 import { MobSim } from './sim/mob';
 import { BossSim } from './sim/boss';
 import { STAGE } from './sim/trial';
-import { HUB } from './sim/trialMap';
+import { HUB, ROOM_A, ROOM_B, ROOM_BOSS, inCircle } from './sim/trialMap';
 import type { WhirlwindSim } from './sim/whirlwind';
 import type { FireZoneSim } from './sim/effects';
 import type { EnemySim, MobKind } from './sim/enemy';
@@ -35,6 +35,8 @@ import { TrialView } from './view/trialView';
 import { attachPresentation } from './view/presentation';
 import { MATE_ID, mateInput } from './sim/mate';
 import { buildArena } from './world/arena';
+import { Lobby } from './ui/lobby';
+import { BackgroundTicker } from './core/ticker';
 
 // ───────────── 渲染基礎 ─────────────
 const app = document.getElementById('app')!;
@@ -83,14 +85,13 @@ let zoomHold = 0;
 /** 玩家瞬間移動後，鏡頭直接跳過去 */
 let snapCamera = false;
 
-const LOCAL_ID = 'p1';
 const world = new SimWorld((Math.random() * 2 ** 32) >>> 0);
-const player = world.addPlayer(LOCAL_ID);
+const player = world.addPlayer('p1');
 const lumi = world.lumiOf(player);
 
 const arena = buildArena(scene);
 const trialView = new TrialView(scene, world.trial);
-const party = new PartyView(scene, world, fx, hud, () => LOCAL_ID, () => '練習夥伴');
+const party = new PartyView(scene, world, fx, hud, () => player.id, (id) => lobby.nameOf(id) ?? '練習夥伴');
 const enemyViews = new Map<EnemySim, EnemyView>();
 const projectileViews = new Map<ProjectileSim, ProjectileView>();
 const whirlwindViews = new Map<WhirlwindSim, WhirlwindView>();
@@ -105,8 +106,8 @@ attachPresentation({
   shake: (a) => {
     shakeAmt = Math.max(shakeAmt, a * T.shakeScale);
   },
-  localId: () => LOCAL_ID,
-  singlePlayer: () => true,
+  localId: () => player.id,
+  singlePlayer: () => !coop(),
   cameraZoom: (scale, seconds) => {
     zoomTarget = scale;
     zoomHold = seconds;
@@ -132,9 +133,55 @@ function createEnemyView(e: EnemySim): EnemyView {
   throw new Error(`沒有對應的畫面：${e.kind}`);
 }
 
+// ───────────── 連線 ─────────────
+const lobby = new Lobby(world, {
+  blocked: () => (world.trial.active ? '請先離開試煉，再開房間或加入房間' : null),
+  prepare: () => world.removePlayer(MATE_ID),
+  changed: () => {
+    // 雙方數值必須相同，連線中不能調整
+    if (lobby.session) gui.hide();
+    else gui.show();
+    ticker.enable(lobby.session !== null);
+    closePanels();
+    time.reset();
+  },
+  notice: (text) => hud.banner(text, 'info'),
+  startTrial: () => {
+    if (!world.trial.active) world.trial.start();
+  },
+});
+const ticker = new BackgroundTicker(() => frame());
+
+/** 正在和其他人一起玩（房間裡只有自己時不算） */
+function coop(): boolean {
+  return lobby.session?.playing ?? false;
+}
+
+function isGuest(): boolean {
+  return world.role === 'guest';
+}
+
+/** 只有房主能決定的事 */
+function hostOnly(): boolean {
+  if (isGuest()) hud.banner('由房主決定', 'info');
+  return isGuest();
+}
+
+/** 關閉選單與營地；營地關閉時可能會再打開選單，所以選單要關兩次 */
+function closePanels(): void {
+  menu.close();
+  camp.close();
+  menu.close();
+}
+
+window.addEventListener('beforeunload', (e) => {
+  // 房主關掉分頁，房間就結束了
+  if (coop() && !isGuest()) e.preventDefault();
+});
+
 /** 雜兵戰進行中就結束並回到木樁，否則從第一波開始 */
 function toggleWaves(): void {
-  if (world.trial.active) return;
+  if (world.trial.active || hostOnly()) return;
   if (world.waves.active) {
     world.waves.stop();
     hud.banner('結束雜兵戰', 'info');
@@ -145,7 +192,7 @@ function toggleWaves(): void {
 }
 
 function toggleBoss(): void {
-  if (world.trial.active) return;
+  if (world.trial.active || hostOnly()) return;
   if (world.boss) {
     world.startTraining();
     hud.banner('結束 Boss 戰', 'info');
@@ -168,15 +215,16 @@ function save(): void {
 /** 把目前的配置套到角色身上並存檔 */
 function applyLoadout(): void {
   player.setLoadout(profile.loadout);
+  lobby.session?.setLoadout(profile.loadout);
   save();
 }
 
 const camp = new Camp(profile, applyLoadout);
 world.bus.on('weaponChanged', (e) => {
-  if (e.actor === LOCAL_ID) save();
+  if (e.actor === player.id) save();
 });
 world.bus.on('lumiForm', (e) => {
-  if (e.owner === LOCAL_ID) save();
+  if (e.owner === player.id) save();
 });
 
 /** 這次試煉帶回的獎勵換到幾點配點（結算畫面用） */
@@ -192,7 +240,21 @@ const RETRY = { label: '重試這一區', run: () => world.trial.retry() };
 const RESTART = { label: '從頭開始', run: () => world.trial.start() };
 const LEAVE = { label: '離開試煉', run: () => resetAll() };
 
+const LEAVE_ROOM = { label: '離開房間', run: () => lobby.session?.leave() };
+
 function pauseTrial(): void {
+  if (isGuest()) {
+    menu.show({ title: '選單', body: '連線時遊戲不會暫停。重試與離開試煉由房主決定。', items: [{ label: '繼續', run: () => {} }, LEAVE_ROOM] });
+    return;
+  }
+  if (coop()) {
+    menu.show({
+      title: '選單',
+      body: '連線時遊戲不會暫停。重試會讓兩個人一起回到這一區的起點。',
+      items: [{ label: '繼續', run: () => {} }, RETRY, RESTART, { label: '全隊離開試煉', run: () => resetAll() }],
+    });
+    return;
+  }
   menu.show({
     title: '暫停',
     body: '重試會回到這一區的起點，時間不會重算。',
@@ -202,7 +264,8 @@ function pauseTrial(): void {
 
 function showResult(): void {
   const r = world.trial.result!;
-  const record = profile.record(r.time, r.stars.filter(Boolean).length);
+  // 最佳成績只記單人，兩人通關比較快，不能放在一起比
+  const record = !coop() && profile.record(r.time, r.stars.filter(Boolean).length);
   save();
   const news = [record ? '刷新最佳成績！' : '', gainedPoints > 0 ? `獲得 ${gainedPoints} 點配點` : '', CREST_IDS.some((c) => !profile.unlocked(c)) ? '齒輪核心可以在營地解鎖新的紋章' : ''].filter(Boolean);
   const labels = ['通關', '沒有重試', `${formatTime(T.trial.parTime)} 內`];
@@ -211,7 +274,7 @@ function showResult(): void {
     body: `<div class="stars">${labels.map((l, i) => `<div class="star${r.stars[i] ? ' on' : ''}"><b>★</b>${l}</div>`).join('')}</div>
       <dl><dt>時間</dt><dd>${formatTime(r.time)}</dd><dt>重試次數</dt><dd>${r.retries}</dd>
       <dt>星塵（含星等獎勵 ${r.bonus}）</dt><dd>✦ ${r.dust}</dd><dt>卡隆的齒輪核心</dt><dd>× ${r.gears}</dd></dl>${news.map((n) => `<div class="news">${n}</div>`).join('')}`,
-    items: [
+    items: isGuest() ? [{ label: '等房主決定下一步', run: () => {} }, { label: '到營地調整配置', run: () => camp.show(showResult) }, LEAVE_ROOM] : [
       { label: '到營地調整配置', run: () => camp.show(showResult) },
       { label: '再挑戰一次', run: () => world.trial.start() },
       { label: '回到訓練場', run: () => resetAll() },
@@ -220,6 +283,14 @@ function showResult(): void {
 }
 
 function showFail(): void {
+  if (isGuest()) {
+    menu.show({
+      title: '全員倒下了',
+      body: '等房主決定重試或離開。可以先換一套配置。',
+      items: [{ label: '等待房主', run: () => {} }, { label: '調整配置', run: () => camp.show(showFail) }, LEAVE_ROOM],
+    });
+    return;
+  }
   menu.show({
     title: '倒下了',
     body: '從這一區的起點重來，HP 會回滿。也可以先換一套配置。',
@@ -230,6 +301,7 @@ function showFail(): void {
 world.bus.on('trialFail', showFail);
 world.bus.on('trialClear', showResult);
 world.bus.on('warp', () => {
+  if (isGuest()) closePanels();
   fx.clear();
   time.reset();
   hud.resetCombo();
@@ -246,6 +318,8 @@ function trialGoal(): string {
     case 'boss':
       return `擊敗 ${T.boss.name}`;
     case 'explore':
+      if (world.players.some((p) => !p.alive)) return '先扶起隊友';
+      if (world.players.length > 1 && inCircle(player.pos, tr.stage === STAGE.entrance ? ROOM_A : tr.stage === STAGE.boss ? ROOM_BOSS : ROOM_B, -3)) return '等隊友一起進來';
       if (tr.stage === STAGE.entrance) return '往前走，過橋';
       if (tr.stage === STAGE.boss) return '前往 Boss 門';
       return tr.stage === STAGE.lamps ? '前往星燈之間' : '踩風向機關，轉動浮橋往北走';
@@ -254,6 +328,21 @@ function trialGoal(): string {
     default:
       return '';
   }
+}
+
+/** 倒地與救援的提示 */
+function updatePrompt(): void {
+  const mate = world.players.find((p) => p !== player);
+  const playing = world.trial.active && world.trial.phase !== 'failed' && world.trial.phase !== 'result';
+  if (!mate || !playing) return hud.setPrompt('');
+  const done = (t: number) => Math.min(1, t / T.coop.rescueTime);
+  const name = lobby.nameOf(mate.id) ?? '隊友';
+  if (player.state === 'rescue') hud.setPrompt(`正在扶起 ${name}，受傷會中斷`, done(player.t));
+  else if (player.state === 'down') {
+    if (mate.state === 'rescue') hud.setPrompt(`${name} 正在扶起你`, done(mate.t));
+    else hud.setPrompt(mate.alive ? `倒下了・等 ${name} 來扶起` : '全員倒下了');
+  } else if (mate.state === 'down') hud.setPrompt(player.fallenMate ? `按住 H 扶起 ${name}` : `${name} 倒下了，靠近後按住 H 扶起`);
+  else hud.setPrompt('');
 }
 
 function resetAll(): void {
@@ -521,13 +610,11 @@ const actions = {
   toggleWaves,
   toggleBoss,
   reset: () => {
-    menu.close();
-    camp.close();
-    menu.close();
+    closePanels();
     resetAll();
   },
   toggleMate: () => {
-    if (world.trial.active) return;
+    if (world.trial.active || lobby.session) return;
     if (world.players.some((p) => p.id === MATE_ID)) return world.removePlayer(MATE_ID);
     const mate = world.addPlayer(MATE_ID);
     mate.setLoadout(profile.loadout);
@@ -583,18 +670,22 @@ let lastT = performance.now();
 const camTarget = new THREE.Vector3().copy(player.pos);
 const lookAt = new THREE.Vector3();
 const debugEl = document.getElementById('debug-toggle') as HTMLInputElement | null;
-const inputs = (id: string): PlayerInput => (id === LOCAL_ID ? localInput : id === MATE_ID ? mateInput(world, id) : NO_INPUT);
+const inputs = (id: string): PlayerInput => (id === player.id ? localInput : id === MATE_ID ? mateInput(world, id) : NO_INPUT);
 let localInput: PlayerInput = NO_INPUT;
 
+function loopFrame(): void {
+  requestAnimationFrame(loopFrame);
+  frame();
+}
+
 function frame(): void {
-  requestAnimationFrame(frame);
   const now = performance.now();
   const realDt = Math.min((now - lastT) / 1000, 0.1);
   lastT = now;
 
   input.poll();
-  // 選單開著時，邏輯暫停，按鍵只操作選單
-  const paused = menu.open || camp.open;
+  // 選單開著時，邏輯暫停，按鍵只操作選單。連線時不能暫停，只是角色不動
+  const paused = menu.open || camp.open || lobby.open;
   if (camp.open) camp.update(input.sampleMenu());
   else if (menu.open) menu.update(realDt, input.sampleMenu());
   if (input.consumeCamp() && !paused) {
@@ -604,27 +695,41 @@ function frame(): void {
       camp.show();
     }
   }
+  if (input.consumeLobby() && !paused) lobby.show();
   const trialKey = input.consumeTrial();
-  if (trialKey && !paused) {
+  if (trialKey && !paused && !lobby.open) {
     const ph = world.trial.phase;
     if (ph === 'off') {
-      if (trialKey !== 'Escape') world.trial.start();
-    } else if (ph === 'explore' || ph === 'fight' || ph === 'boss') pauseTrial();
+      if (trialKey !== 'Escape' && !hostOnly()) world.trial.start();
+    } else if (isGuest() || ph === 'explore' || ph === 'fight' || ph === 'boss') pauseTrial();
   }
   // 試煉中按 R 只開暫停選單，避免誤觸丟掉進度
   if (input.consumeReset() && !paused) {
-    if (!world.trial.active) resetAll();
-    else if (!menu.open && world.trial.phase !== 'loot' && world.trial.phase !== 'down') pauseTrial();
+    if (!world.trial.active) {
+      if (!hostOnly()) resetAll();
+    } else if (!menu.open && world.trial.phase !== 'loot' && world.trial.phase !== 'down') pauseTrial();
   }
   if (input.consumeWaves() && !paused) toggleWaves();
   if (input.consumeBoss() && !paused) toggleBoss();
 
   // 邏輯：固定 60Hz；子彈時間透過縮短餵進去的時間達成
-  const simDt = paused || menu.open || camp.open ? 0 : time.scale(realDt);
-  const alpha = loop.advance(simDt, (dt) => {
-    localInput = input.sample();
+  const session = lobby.session;
+  const covered = paused || menu.open || camp.open || lobby.open;
+  const frozen = covered && !coop();
+  if (covered) input.sampleMenu(); // 丟掉選單開著時的按鍵
+  // 房間裡只有自己而且暫停時，仍要推進連線（等待回應的倒數等）
+  const simDt = frozen && !session ? 0 : time.scale(realDt);
+  const step = loop.advance(simDt, (dt) => {
+    session?.beforeStep(dt);
+    if (frozen && !coop()) return;
+    localInput = covered ? NO_INPUT : input.sample();
     world.step(dt, inputs);
+    session?.afterStep();
   });
+  // 只推進連線而世界停住時，畫面固定在最後的位置
+  const alpha = frozen && session ? 1 : step;
+  updatePrompt();
+  lobby.update();
   syncWeaponSel();
 
   // 畫面：每幀插值
@@ -644,7 +749,7 @@ function frame(): void {
 
   // 鏡頭跟隨 + 震屏（震屏用真實時間衰減）
   if (snapCamera) camTarget.copy(player.pos);
-  else camTarget.lerp(party.drawPos(LOCAL_ID), 1 - Math.exp(-7 * realDt));
+  else camTarget.lerp(party.drawPos(player.id), 1 - Math.exp(-7 * realDt));
   snapCamera = false;
   if (zoomHold > 0) zoomHold -= realDt;
   else {
@@ -687,9 +792,9 @@ function frame(): void {
   else hud.setDebugState('');
   hud.update(realDt);
 
-  renderer.render(scene, camera);
+  if (!document.hidden) renderer.render(scene, camera);
 }
-frame();
+loopFrame();
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -699,5 +804,5 @@ window.addEventListener('resize', () => {
 
 // 開發模式除錯用：在主控台可存取 __game
 if (import.meta.env.DEV) {
-  (window as unknown as { __game: unknown }).__game = { world, player, lumi, input, T, time, profile, camp, menu };
+  (window as unknown as { __game: unknown }).__game = { world, player, lumi, input, T, time, profile, camp, menu, lobby };
 }

@@ -255,6 +255,56 @@
       }
       #menu-buttons button.on { background: #ffe9a8; border-color: #3b3150; box-shadow: 0 3px 0 rgba(59, 49, 80, 0.3); }
 
+      /* 救援提示 */
+      #prompt {
+        position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); display: none; min-width: 240px; text-align: center;
+        background: rgba(255, 255, 255, 0.86); border: 3px solid #3b3150; border-radius: 14px; padding: 7px 18px; font-size: 16px; font-weight: 800;
+      }
+      #prompt.show { display: block; }
+      #prompt .bar { display: none; }
+      #prompt.timed .bar { display: block; }
+      #prompt i { background: linear-gradient(#8ff0a0, #4fcf6f); transition: none; }
+
+      /* 連線大廳 */
+      #net {
+        position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); pointer-events: auto; cursor: pointer; white-space: nowrap;
+        font: inherit; font-size: 13px; font-weight: 800; color: #3b3150; background: rgba(255, 255, 255, 0.82); border: 3px solid #3b3150; border-radius: 12px; padding: 5px 14px;
+        font-variant-numeric: tabular-nums;
+      }
+      #net.bad { background: #ffd9c4; }
+      #lobby { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(59, 49, 80, 0.45); pointer-events: auto; }
+      #lobby.show { display: flex; }
+      #lobby [hidden] { display: none !important; }
+      #lobby .card {
+        position: relative; width: min(420px, 92vw); background: #fffdf8; border: 4px solid #3b3150; border-radius: 22px; padding: 20px 26px 22px;
+        box-shadow: 0 8px 0 rgba(59, 49, 80, 0.35);
+      }
+      #lobby h2 { font-size: 24px; font-weight: 900; margin: 0 0 4px; }
+      #lobby label { display: block; font-size: 13px; font-weight: 800; color: #6a5f88; margin-top: 12px; }
+      #lobby input {
+        width: 100%; font: inherit; font-size: 16px; font-weight: 700; color: #3b3150; background: #fff; margin-top: 4px;
+        border: 3px solid #c9c2dc; border-radius: 12px; padding: 8px 12px; user-select: text;
+      }
+      #lobby input:focus-visible, #lobby button:focus-visible { outline: 3px solid #ff8be0; outline-offset: 1px; }
+      #lobby .row { display: flex; gap: 8px; align-items: stretch; margin-top: 4px; }
+      #lobby .row input { margin: 0; flex: 1; min-width: 0; text-transform: uppercase; }
+      #lobby button {
+        font: inherit; font-size: 15px; font-weight: 800; color: #3b3150; background: #f4f1fa; border: 3px solid #c9c2dc; border-radius: 12px; padding: 9px 16px; cursor: pointer;
+      }
+      #lobby button.main { background: #ffe9a8; border-color: #3b3150; }
+      #lobby button:disabled { opacity: 0.45; cursor: default; }
+      #lobby .wide { width: 100%; margin-top: 12px; }
+      #lobby #lobby-close { position: absolute; right: 16px; top: 16px; padding: 4px 11px; }
+      #lobby-message { min-height: 21px; margin: 14px 0 0; font-size: 14px; font-weight: 700; line-height: 1.5; color: #6a5f88; }
+      #lobby-message.bad { color: #c22b45; }
+      #lobby-room { font-size: 34px; font-weight: 900; letter-spacing: 6px; user-select: text; }
+      #lobby-members { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+      #lobby-members li { font-weight: 800; border: 3px solid #c9c2dc; border-left-width: 12px; border-radius: 10px; padding: 6px 12px; overflow: hidden; text-overflow: ellipsis; }
+      #lobby-members .p1 { border-left-color: #4fb3ff; }
+      #lobby-members .p2 { border-left-color: #5fd38a; }
+      #lobby-members .empty { color: #7a6f96; border-style: dashed; font-weight: 600; }
+      #lobby-local { font-size: 12px; font-weight: 600; color: #6a5f88; line-height: 1.5; margin: 8px 0 0; }
+
       /* 操作說明 */
       #help {
         position: absolute; left: 20px; bottom: 18px; font-size: 13px; line-height: 1.7;
@@ -317,11 +367,14 @@
         <div><b>聯攜技</b><kbd>V</kbd> / 中鍵 / <kbd>RT</kbd>（共鳴滿＋敵人星碎中）</div>
         <div><b>武技紋章</b><kbd>U</kbd> <kbd>I</kbd> / 滑鼠側鍵 / <kbd>LT</kbd> <kbd>B</kbd></div>
         <div><b>閃避</b><kbd>Space</kbd> / <kbd>Shift</kbd> / <kbd>A</kbd></div>
+        <div><b>扶起隊友</b>按住 <kbd>H</kbd> / <kbd>Y</kbd></div>
         <div><b>營地</b><kbd>Tab</kbd> / 十字鍵下：換紋章、附魔、配點</div>
         <div><b>訓練</b><kbd>T</kbd> 雜兵戰、<kbd>B</kbd> Boss 戰（<kbd>Back</kbd> / <kbd>L3</kbd>）</div>
         <div><b>試煉</b><kbd>G</kbd> / <kbd>R3</kbd> 進入；試煉中為暫停（或 <kbd>Esc</kbd>）</div>
         <div><b>重置</b><kbd>R</kbd>　<label><input type="checkbox" id="debug-toggle" /> 顯示狀態</label></div>
       </div>
+      <div id="prompt" role="status"><span></span><div class="bar thin"><i></i></div></div>
+      <button type="button" id="net" tabindex="-1"></button>
       <div id="camp" role="dialog" aria-modal="true" aria-labelledby="camp-title">
         <div class="card">
           <h2 id="camp-title">營地</h2>
@@ -341,6 +394,29 @@
       </div>
       <div id="menu" role="dialog" aria-modal="true" aria-labelledby="menu-title">
         <div class="card"><h2 id="menu-title"></h2><div id="menu-body"></div><div id="menu-buttons"></div></div>
+      </div>
+      <div id="lobby" role="dialog" aria-modal="true" aria-labelledby="lobby-title">
+        <div class="card">
+          <h2 id="lobby-title">兩人連線</h2>
+          <button type="button" id="lobby-close" aria-label="關閉">✕</button>
+          <div id="lobby-out">
+            <label>你的名字<input id="lobby-name" autocomplete="off" placeholder="旅人" /></label>
+            <button type="button" id="lobby-host" class="main wide">開房間</button>
+            <label for="lobby-code">朋友的房號或邀請連結</label>
+            <div class="row"><input id="lobby-code" autocomplete="off" spellcheck="false" placeholder="例如 K7M2QX" /><button type="button" id="lobby-join">加入</button></div>
+          </div>
+          <div id="lobby-in">
+            <label>房號</label>
+            <div id="lobby-room"></div>
+            <button type="button" id="lobby-copy">複製邀請連結</button>
+            <p id="lobby-local">這個網址只能在這台電腦上開啟。要讓朋友從連結加入，遊戲要先放到公開網址；朋友自己執行遊戲時可以輸入房號。</p>
+            <ul id="lobby-members"></ul>
+            <button type="button" id="lobby-trial" class="main wide">開始試煉</button>
+            <button type="button" id="lobby-leave" class="wide">離開房間</button>
+          </div>
+          <p id="lobby-message" role="status"></p>
+          <button type="button" id="lobby-cancel" class="wide">取消</button>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
