@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { T } from '../tuning';
 import { dist } from '../combat/shapes';
+import { blendPos, blendT, type Blend, type PickupSnap } from './snap';
 import type { SimWorld } from './world';
 
 // 獎勵掉落物：先向外彈開，再自動飛向最近的玩家。
@@ -12,6 +13,7 @@ export class PickupSim {
   readonly prevPos: THREE.Vector3;
   removed = false;
   t = 0;
+  id: number;
 
   constructor(
     private readonly world: SimWorld,
@@ -22,8 +24,19 @@ export class PickupSim {
     private readonly dirX: number,
     private readonly dirZ: number,
   ) {
+    this.id = world.nextObjectId();
     this.pos = new THREE.Vector3(x, 0, z);
     this.prevPos = this.pos.clone();
+  }
+
+  snap(): PickupSnap {
+    return { id: this.id, kind: this.kind, x: this.pos.x, z: this.pos.z, t: this.t };
+  }
+
+  load(b: Blend<PickupSnap>): void {
+    this.prevPos.copy(this.pos);
+    blendPos(b, this.pos);
+    this.t = blendT(b);
   }
 
   /** 回傳 true = 這一步被撿到 */

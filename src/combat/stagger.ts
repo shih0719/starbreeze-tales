@@ -63,6 +63,17 @@ export class StaggerMeter {
     }
   }
 
+  /** 再累積 amount 是否會打破（訪客端預測用，不改變狀態） */
+  wouldBreak(amount: number): boolean {
+    return !this.broken && amount > 0 && this.value + amount >= this.cfg.max;
+  }
+
+  /** 套用房主傳來的狀態 */
+  load(value: number, broken: boolean): void {
+    this.value = value;
+    this.broken = broken;
+  }
+
   reset(): void {
     this.value = 0;
     this.broken = false;

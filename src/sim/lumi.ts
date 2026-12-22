@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { T, makeAttack, type AttackSpec } from '../tuning';
 import type { Hittable } from '../core/types';
 import { dist, facingVec } from '../combat/shapes';
+import { blendNum, blendPos, type Blend, type LumiSnap } from './snap';
 import type { PlayerInput, SimWorld } from './world';
 import type { PlayerSim } from './player';
 
@@ -157,6 +158,23 @@ export class LumiSim {
     else if (this.form.id === 'blade') this.updateBlade(dt);
 
     this.updateMotion(dt);
+  }
+
+  snap(): LumiSnap {
+    return { form: this.formIndex, x: this.pos.x, y: this.pos.y, z: this.pos.z, ready: this.blockReady, mode: this.mode, linking: this.linking };
+  }
+
+  /** 套用隊友電腦傳來的狀態 */
+  load(b: Blend<LumiSnap>): void {
+    const { now } = b;
+    this.prevPos.copy(this.pos);
+    blendPos(b, this.pos);
+    this.pos.y = blendNum(b, (s) => s.y);
+    this.formIndex = now.form;
+    this.blockReady = now.ready;
+    this.mode = now.mode;
+    this.linking = now.linking;
+    this.owner.taunting = this.form.id === 'shield';
   }
 
   private updateHeal(dt: number): void {

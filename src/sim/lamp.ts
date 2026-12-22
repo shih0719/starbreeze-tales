@@ -35,7 +35,12 @@ export class LampSim implements Hittable {
     return !this.fixed;
   }
 
-  receiveHit(_h: HitInfo): HitResult {
+  receiveHit(h: HitInfo): HitResult {
+    if (this.world.role === 'guest') {
+      // 由房主點亮，畫面等快照更新
+      this.world.outbox.push({ k: 'hit', target: this.id, damage: 0, stagger: 0, hitstop: 0, knockback: 0, dirX: h.dirX, dirZ: h.dirZ, heavy: h.heavy, breakBonus: 1, breakExtend: 0 });
+      return { damage: 0, broke: false, wasBroken: false };
+    }
     this.burn = T.trial.lampBurn;
     this.world.bus.emit('lampLit', { index: this.index, x: this.pos.x, z: this.pos.z });
     return { damage: 0, broke: false, wasBroken: false };

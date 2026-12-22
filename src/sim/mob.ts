@@ -6,6 +6,7 @@ import { selectTarget } from './targeting';
 import { EnemySim, type MobKind } from './enemy';
 import type { PlayerSim } from './player';
 import { clampCircle } from './trialMap';
+import { blendT, type Blend, type MobSnap } from './snap';
 import type { SimWorld } from './world';
 
 // 雜兵的邏輯層。三種雜兵共用同一套狀態機，差別在走位距離與出手方式：
@@ -91,6 +92,10 @@ export class MobSim extends EnemySim {
   /** 出手中與打不退的苔岩像比較拉不動 */
   override pullToward(to: Vec2, amount: number): void {
     if (this.state === 'attack' || this.state === 'spawn') return;
+    if (this.world.role === 'guest') {
+      this.world.outbox.push({ k: 'pull', target: this.id, x: to.x, z: to.z, amount });
+      return;
+    }
     const d = dist(this.pos, to) || 1;
     const k = (amount * Math.min(1, Math.max(0.25, this.def.knockbackTaken))) / d;
     this.pos.x += (to.x - this.pos.x) * k;
@@ -204,6 +209,7 @@ export class MobSim extends EnemySim {
 
   private strike(): void {
     const d = this.def;
+    this.atkSeq++;
     this.cd = d.cooldown * (0.8 + 0.4 * this.world.rand());
     const f = facingVec(this.facing);
     switch (this.mob) {
@@ -223,9 +229,7 @@ export class MobSim extends EnemySim {
       case 'brute': {
         const c = this.slamCenter;
         this.world.bus.emit('enemyStrike', { enemy: this.id, x: c.x, z: c.z, radius: d.attackRadius });
-        for (const p of this.world.players) {
-          if (p.alive && circleHit(c, d.attackRadius, p.pos, p.radius)) p.receiveEnemyHit(d.damage, this.pos);
-        }
+        this.world.attackArea({ x: c.x, z: c.z, facing: this.facing, range: d.attackRadius, arcDeg: null, damage: d.damage, fromX: this.pos.x, fromZ: this.pos.z });
         this.enter('recover');
         break;
       }
@@ -238,19 +242,43 @@ export class MobSim extends EnemySim {
     const step = (d.dashDist / d.dashTime) * dt;
     this.pos.x += f.x * step;
     this.pos.z += f.z * step;
-    for (const p of this.world.players) {
+    this.judgeContact();
+    if (this.state === 'attack' && this.t >= d.dashTime) this.enter('recover');
+  }
+
+  override judgeContact(): void {
+    if (this.state !== 'attack') return;
+    const d = this.def;
+    for (const p of this.world.victims) {
       // 每次衝撞對同一玩家只判定一次；閃掉就是閃掉了
       if (!p.alive || this.hitSet.has(p.id) || !circleHit(this.pos, d.attackRadius, p.pos, p.radius)) continue;
       this.hitSet.add(p.id);
-      if (p.receiveEnemyHit(d.damage, this.pos) === 'blocked') {
-        // 撞上露米的盾：彈開並暈眩
-        this.knockVel.set(-f.x, 0, -f.z).multiplyScalar(T.mobs.knockback * 0.6);
-        this.stun(T.mobs.blockStun);
-        this.world.bus.emit('enemyDizzy', { enemy: this.id, x: this.pos.x, z: this.pos.z });
-        return;
-      }
+      if (p.receiveEnemyHit(d.damage, this.pos) !== 'blocked') continue;
+      if (this.world.role === 'guest') this.world.outbox.push({ k: 'met', what: 'enemy', id: this.id, atk: this.atkSeq });
+      else this.contactBlocked(this.atkSeq);
+      return;
     }
-    if (this.t >= d.dashTime) this.enter('recover');
+  }
+
+  /** 撞上露米的盾：彈開並暈眩。隊友的回報會晚一點到，所以衝完後的空檔也算 */
+  override contactBlocked(atk: number): void {
+    if (this.mob !== 'charger' || atk !== this.atkSeq || (this.state !== 'attack' && this.state !== 'recover')) return;
+    const f = facingVec(this.facing);
+    this.knockVel.set(-f.x, 0, -f.z).multiplyScalar(T.mobs.knockback * 0.6);
+    this.stun(T.mobs.blockStun);
+    this.world.bus.emit('enemyDizzy', { enemy: this.id, x: this.pos.x, z: this.pos.z });
+  }
+
+  snap(): MobSnap {
+    return { ...this.snapCommon(), kind: this.mob, state: this.state, t: this.t, stun: this.stunFor };
+  }
+
+  load(b: Blend<MobSnap>, dt: number): void {
+    if (b.now.atk !== this.atkSeq) this.hitSet.clear();
+    this.loadCommon(b, dt);
+    this.state = b.now.state;
+    this.t = blendT(b);
+    this.stunFor = b.now.stun;
   }
 
   clampToArena(): void {

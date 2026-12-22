@@ -3,7 +3,8 @@ import { T } from '../tuning';
 import type { HitInfo, HitResult, Hittable } from '../core/types';
 import { StaggerMeter, type StaggerConfig } from '../combat/stagger';
 import { resolveDamage } from '../combat/damage';
-import type { Vec2 } from '../combat/shapes';
+import { angleDiff, type Vec2 } from '../combat/shapes';
+import { blendPos, type Blend, type EnemyCommon, type EnemySnap } from './snap';
 import type { SimWorld } from './world';
 
 // 所有敵人（木樁、雜兵、之後的 Boss）共用的部分：血量、破防、頓幀、受擊與死亡流程。
@@ -12,7 +13,8 @@ export type MobKind = 'charger' | 'shooter' | 'brute';
 export type EnemyKind = 'dummy' | 'boss' | MobKind;
 
 export abstract class EnemySim implements Hittable {
-  readonly id: number;
+  /** 訪客端會改成房主的編號 */
+  id: number;
   readonly pos: THREE.Vector3;
   /** 上一個邏輯步的位置／朝向（畫面插值用） */
   readonly prevPos: THREE.Vector3;
@@ -26,6 +28,8 @@ export abstract class EnemySim implements Hittable {
   targetId: string | null = null;
   /** 緩速剩餘時間（冰附魔） */
   chillT = 0;
+  /** 第幾次出手；訪客回報「我擋下了」時用來對照是哪一次 */
+  atkSeq = 0;
   /** true 時由世界在這個邏輯步結束後移除 */
   removed = false;
 
@@ -68,6 +72,7 @@ export abstract class EnemySim implements Hittable {
   }
 
   chill(seconds: number): void {
+    if (this.world.role === 'guest') this.world.outbox.push({ k: 'chill', target: this.id, secs: seconds });
     if (this.alive) this.chillT = Math.max(this.chillT, seconds);
   }
 
@@ -75,10 +80,34 @@ export abstract class EnemySim implements Hittable {
   pullToward(_to: Vec2, _amount: number): void {}
 
   holdBreak(seconds: number): void {
-    this.stagger.hold(seconds);
+    if (this.world.role === 'guest') this.world.outbox.push({ k: 'hold', target: this.id, secs: seconds });
+    else this.stagger.hold(seconds);
+  }
+
+  /** 衝撞這類持續移動的攻擊：判定有沒有碰到這台電腦負責的玩家 */
+  judgeContact(): void {}
+
+  /** 衝撞被玩家擋下。atk：是第幾次出手 */
+  contactBlocked(_atk: number): void {}
+
+  /**
+   * 訪客端打中敵人：請房主結算，並立刻回傳預測結果，讓頓幀與傷害數字不必等網路。
+   * 預測可能與房主不同，所以星碎與擊破的演出仍以房主的事件為準。
+   */
+  protected requestHit(h: HitInfo, staggerMul = 1): HitResult {
+    const { damage, stagger, hitstop, knockback } = h.spec;
+    this.world.outbox.push({
+      k: 'hit', target: this.id, damage, stagger, hitstop, knockback, dirX: h.dirX, dirZ: h.dirZ, heavy: h.heavy, breakBonus: h.breakBonus, breakExtend: h.breakExtend,
+    });
+    const wasBroken = this.stagger.broken;
+    const r = resolveDamage(h.spec, wasBroken, T.stagger.breakDamageMul, h.breakBonus);
+    const broke = this.stagger.wouldBreak(r.stagger * staggerMul);
+    this.hitstop = Math.max(this.hitstop, hitstop * (broke ? 2.2 : 1) * T.hitstopScale);
+    return { damage: r.damage, broke, wasBroken };
   }
 
   receiveHit(h: HitInfo): HitResult {
+    if (this.world.role === 'guest') return this.requestHit(h);
     const wasBroken = this.stagger.broken;
     const r = resolveDamage(h.spec, wasBroken, T.stagger.breakDamageMul, h.breakBonus);
     if (wasBroken) this.stagger.extend(h.breakExtend, T.stagger.maxExtend);
@@ -99,6 +128,31 @@ export abstract class EnemySim implements Hittable {
       this.onHit(h, broke);
     }
     return { damage: r.damage, broke, wasBroken };
+  }
+
+  abstract snap(): EnemySnap;
+
+  protected snapCommon(): Omit<EnemyCommon, 't'> {
+    return {
+      id: this.id, x: this.pos.x, z: this.pos.z, facing: this.facing, hp: this.hp, bar: this.stagger.value, broken: this.stagger.broken,
+      hitstop: this.hitstop, chill: this.chillT, target: this.targetId, atk: this.atkSeq,
+    };
+  }
+
+  /** 訪客端：套用房主的狀態。每個邏輯步呼叫一次 */
+  protected loadCommon(b: Blend<EnemyCommon>, dt: number): void {
+    const { now, next, u } = b;
+    this.prevPos.copy(this.pos);
+    this.prevFacing = this.facing;
+    blendPos(b, this.pos);
+    this.facing = now.facing + (next ? angleDiff(next.facing, now.facing) * u : 0);
+    this.hp = now.hp;
+    this.stagger.load(now.bar, now.broken);
+    // 自己剛打中時已經先預測了頓幀，不要被還沒更新的快照蓋掉
+    this.hitstop = Math.max(now.hitstop, this.hitstop - dt, 0);
+    this.chillT = now.chill;
+    this.targetId = now.target;
+    this.atkSeq = now.atk;
   }
 
   /**

@@ -52,16 +52,22 @@ export class FireZoneSim {
     this.tickT += dt;
     if (this.tickT >= f.tick) {
       this.tickT -= f.tick;
-      areaDamage(this.world, this.owner, this.pos, this.radius, this.damage, f.stagger);
+      // 隊友的燃燒地帶只有畫面，傷害由隊友自己的電腦計算
+      if (!this.owner.remote) areaDamage(this.world, this.owner, this.pos, this.radius, this.damage, f.stagger);
     }
     if (this.t >= f.life) this.removed = true;
   }
 }
 
 export function addFireZone(world: SimWorld, owner: PlayerSim, at: Vec2, radius: number, damage: number): void {
+  placeFireZone(world, owner, at, radius, damage);
+  world.bus.emit('ignite', { actor: owner.id, x: at.x, z: at.z, radius });
+}
+
+/** 只放置燃燒地帶，不發事件（顯示隊友的燃燒地帶時直接呼叫） */
+export function placeFireZone(world: SimWorld, owner: PlayerSim, at: Vec2, radius: number, damage: number): void {
   const own = world.zones.filter((z) => z.owner === owner && !z.removed);
   // 超過上限時，最舊的先熄滅
   for (let i = 0; i <= own.length - T.enchants.fire.maxZones; i++) own[i].removed = true;
   world.zones.push(new FireZoneSim(world, owner, at, radius, damage));
-  world.bus.emit('ignite', { actor: owner.id, x: at.x, z: at.z, radius });
 }

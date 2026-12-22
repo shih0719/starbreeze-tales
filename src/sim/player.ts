@@ -8,6 +8,8 @@ import { CrestCtl } from './crest';
 import { addFireZone, areaDamage, lightning } from './effects';
 import type { PlayerInput, SimWorld } from './world';
 import type { Targetable } from './targeting';
+import { LUMI_FORMS } from './lumi';
+import { blendNum, blendPos, blendT, type Blend, type PlayerSnap } from './snap';
 
 // 緹婭的邏輯層。狀態機：idle / move / attack / charge / heavy / dodge / hurt / link / skill / down
 // 不碰畫面：所有表現都透過 world.bus 的事件交給 view 層。
@@ -54,6 +56,8 @@ export class PlayerSim implements Targetable {
   /** 目前狀態已經過的時間 */
   t = 0;
   weaponIndex = 0;
+  /** 由其他電腦操作的隊友：這裡只套用傳來的狀態，不模擬也不判定 */
+  remote = false;
   /** 自己的頓幀剩餘時間（只凍結自己，不凍結世界） */
   hitstop = 0;
   /** 是否正在嘲諷（露米盾之型），敵人選目標時優先 */
@@ -71,6 +75,8 @@ export class PlayerSim implements Targetable {
 
   private _spec: AttackSpec | null = null;
   private comboIndex = 0;
+  /** 第幾次揮擊（連線時讓隊友的畫面知道出了新的一招） */
+  private swingNo = 0;
   private nextCombo = 0;
   private comboTimer = 0;
   private hitSet = new Set<number>();
@@ -93,7 +99,8 @@ export class PlayerSim implements Targetable {
 
   constructor(
     private readonly world: SimWorld,
-    readonly id: string,
+    /** 加入別人的房間時會改成房主分配的位置 */
+    public id: string,
   ) {
     this.crest = new CrestCtl(this, world);
     this.reset();
@@ -373,6 +380,7 @@ export class PlayerSim implements Targetable {
 
   private startSwing(spec: AttackSpec, heavy: boolean, mv: MoveInput): void {
     this._spec = spec;
+    this.swingNo++;
     this.isHeavy = heavy;
     this.hitSet.clear();
     this.activated = false;
@@ -730,7 +738,7 @@ export class PlayerSim implements Targetable {
   }
 
   /** 敵人攻擊命中判定時呼叫。多人時由「被攻擊的玩家自己的電腦」判定 */
-  receiveEnemyHit(damage: number, from: THREE.Vector3): EnemyHitResult {
+  receiveEnemyHit(damage: number, from: Vec2): EnemyHitResult {
     if (this.state === 'link' || !this.alive) return 'dodged';
     if (this.state === 'dodge' && this.t < T.dodge.iframes) {
       // 同一次閃避躲過多個攻擊時，完美閃避只觸發一次
@@ -771,6 +779,47 @@ export class PlayerSim implements Targetable {
     }
     this.world.bus.emit('hurt', { actor: this.id, x: this.pos.x, z: this.pos.z, damage: dmg, down, revived });
     return 'hit';
+  }
+
+  // ───────────────────────── 連線 ─────────────────────────
+
+  snap(): PlayerSnap {
+    return {
+      id: this.id, x: this.pos.x, z: this.pos.z, facing: this.facing, state: this.state, t: this.t, hp: this.hp, weapon: this.weaponIndex,
+      swing: this.swingNo, combo: this.comboIndex, chargeLv: this.chargeLv, chargeT: this.chargeT, crest: this.crest.def?.id ?? null, countered: this.crest.countered,
+      linkForm: this.linkForm, elev: this.elev, invuln: this.hurtInvulnT, perfect: this.perfectThisDodge, thunder: this.thunderT, lumi: this.world.lumiOf(this).snap(),
+    };
+  }
+
+  /** 套用隊友電腦傳來的狀態（只有 remote 的玩家使用）。每個邏輯步呼叫一次 */
+  load(b: Blend<PlayerSnap>): void {
+    const { now, next, u } = b;
+    this.prevPos.copy(this.pos);
+    this.prevFacing = this.facing;
+    blendPos(b, this.pos);
+    this.facing = now.facing + (next ? angleDiff(next.facing, now.facing) * u : 0);
+    this.weaponIndex = now.weapon;
+    this.chargeLv = now.chargeLv;
+    this.chargeT = blendNum(b, (s) => s.chargeT);
+    this.hp = now.hp;
+    this.state = now.state;
+    this.t = blendT(b);
+    this.isHeavy = now.state === 'heavy';
+    // 揮擊的動作資料由招式編號重建，每一招都要是新的物件，畫面才知道要重新擺姿勢
+    if (now.swing !== this.swingNo || !this._spec) {
+      this._spec = applyWeapon(this.isHeavy ? T.heavy.levels[now.chargeLv] : T.light[now.combo], this.weapon);
+    }
+    this.swingNo = now.swing;
+    this.comboIndex = now.combo;
+    this.crest.def = now.crest ? T.crests[now.crest] : null;
+    this.crest.countered = now.countered;
+    this.linkForm = now.linkForm;
+    this.linkDef = T.link.moves[LUMI_FORMS[now.linkForm].id];
+    this.elev = blendNum(b, (s) => s.elev);
+    this.hurtInvulnT = now.invuln;
+    this.perfectThisDodge = now.perfect;
+    this.thunderT = now.thunder;
+    this.world.lumiOf(this).load({ ...b, now: now.lumi, next: next?.lumi ?? null });
   }
 
   private resolveCollisions(): void {

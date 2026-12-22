@@ -52,6 +52,7 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
   shock: obj({ ...actor, ...at, radius: len }),
   telegraph: obj({ ...enemy, ...at, radius: len }),
   enemyStrike: obj({ ...enemy, ...at, radius: len }),
+  enemyAttack: obj({ ...at, facing: angle, range: len, arcDeg: nullable(num(0, 360)), damage: num(0, 1000), fromX: pos, fromZ: pos }),
   mobSpawn: obj({ ...enemy, kind: mobKind, ...at }),
   enemyDizzy: obj({ ...enemy, ...at }),
   mobDash: obj({ ...enemy, ...at, facing: angle }),

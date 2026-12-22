@@ -11,7 +11,9 @@ import { WaveDirector, spawnPoint } from './waves';
 import { TrialSim } from './trial';
 import { clampCircle, type Circle } from './trialMap';
 import type { EnemySim, MobKind } from './enemy';
-import { angleTo, type Vec2 } from '../combat/shapes';
+import { angleTo, circleHit, sectorHit, type Vec2 } from '../combat/shapes';
+import type { Act, SimRole } from './snap';
+import type { EventMap } from './events';
 import type { Hittable } from '../core/types';
 
 // 邏輯世界：只有狀態與規則，不依賴畫面。以固定步長（60Hz）更新。
@@ -60,6 +62,9 @@ const TRAINING: Circle = { x: 0, z: 0, r: ARENA_RADIUS };
 
 export class SimWorld {
   readonly bus = new EventBus();
+  role: SimRole = 'solo';
+  /** 訪客端：等著送給房主結算的動作 */
+  readonly outbox: Act[] = [];
   readonly players: PlayerSim[] = [];
   readonly lumis: LumiSim[] = [];
   readonly enemies: EnemySim[] = [];
@@ -77,6 +82,7 @@ export class SimWorld {
   private enemySeq = 0;
   readonly trial = new TrialSim(this);
   private projectileSeq = 0;
+  private objectSeq = 0;
   private seed: number;
 
   constructor(seed = 1) {
@@ -94,6 +100,31 @@ export class SimWorld {
 
   nextEnemyId(): number {
     return ++this.enemySeq;
+  }
+
+  /** 旋風與掉落物的編號 */
+  nextObjectId(): number {
+    return ++this.objectSeq;
+  }
+
+  /** 由這台電腦判定有沒有被打中的玩家。連線時隊友由他自己的電腦判定 */
+  get victims(): readonly PlayerSim[] {
+    return this.players.filter((p) => !p.remote);
+  }
+
+  /** 敵人的範圍攻擊落下 */
+  attackArea(a: EventMap['enemyAttack']): void {
+    this.judgeArea(a);
+    this.bus.emit('enemyAttack', a);
+  }
+
+  judgeArea(a: EventMap['enemyAttack']): void {
+    const from = { x: a.fromX, z: a.fromZ };
+    for (const p of this.victims) {
+      if (!p.alive) continue;
+      const hit = a.arcDeg === null ? circleHit(a, a.range, p.pos, p.radius) : sectorHit(a, a.facing, a.range, a.arcDeg, p.pos, p.radius);
+      if (hit) p.receiveEnemyHit(a.damage, from);
+    }
   }
 
   /** 正在預警或出手的雜兵數量 */
@@ -222,8 +253,9 @@ export class SimWorld {
   /** 推進一個邏輯步；inputs 依玩家 id 提供輸入 */
   step(dt: number, inputs: (playerId: string) => PlayerInput): void {
     this.time += dt;
-    for (const p of this.players) p.update(dt, inputs(p.id));
-    for (const l of this.lumis) l.update(dt, inputs(l.owner.id));
+    for (const p of this.players) if (!p.remote) p.update(dt, inputs(p.id));
+    for (const l of this.lumis) if (!l.owner.remote) l.update(dt, inputs(l.owner.id));
+    if (this.role === 'guest') return this.stepGuest(dt);
     for (const e of this.enemies) e.update(dt);
     this.separateEnemies();
     for (const p of this.projectiles) p.update(dt);
@@ -239,6 +271,17 @@ export class SimWorld {
     }
     this.waves.update(dt);
     this.trial.update(dt);
+  }
+
+  /** 訪客端：敵人與場地照房主的快照，只判定自己有沒有被移動中的攻擊碰到 */
+  private stepGuest(dt: number): void {
+    for (const e of this.enemies) e.judgeContact();
+    for (const p of this.projectiles) p.judge();
+    for (const h of this.hazards) h.judge();
+    for (const z of this.zones) z.update(dt);
+    sweep(this.projectiles);
+    sweep(this.hazards);
+    sweep(this.zones);
   }
 
   /** 敵人之間互相推開，避免疊在一起 */

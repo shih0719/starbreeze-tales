@@ -81,6 +81,8 @@ export interface EventMap {
   shock: { actor: string; x: number; z: number; radius: number };
   telegraph: { enemy: number; x: number; z: number; radius: number };
   enemyStrike: { enemy: number; x: number; z: number; radius: number };
+  /** 敵人的範圍攻擊落下；arcDeg 為 null 是圓形。連線時由每位玩家自己的電腦判定有沒有被打中 */
+  enemyAttack: { x: number; z: number; facing: number; range: number; arcDeg: number | null; damage: number; fromX: number; fromZ: number };
   mobSpawn: { enemy: number; kind: MobKind; x: number; z: number };
   /** 衝撞被格擋，敵人暈眩 */
   enemyDizzy: { enemy: number; x: number; z: number };
@@ -127,6 +129,8 @@ type Handler<K extends EventName> = (e: EventMap[K]) => void;
 
 export class EventBus {
   private handlers = new Map<EventName, Handler<any>[]>();
+  /** 所有事件都會先交給它（連線時用來轉送）；沒有連線時為 null */
+  tap: (<K extends EventName>(name: K, e: EventMap[K]) => void) | null = null;
 
   /** 訂閱事件，回傳取消訂閱的函式 */
   on<K extends EventName>(name: K, fn: Handler<K>): () => void {
@@ -140,6 +144,7 @@ export class EventBus {
   }
 
   emit<K extends EventName>(name: K, e: EventMap[K]): void {
+    this.tap?.(name, e);
     const list = this.handlers.get(name);
     if (!list) return;
     for (const fn of [...list]) fn(e);

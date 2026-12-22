@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { circleHit, type Vec2 } from '../combat/shapes';
 import { inCircle } from './trialMap';
+import { blendPos, type Blend, type ShotSnap } from './snap';
 import type { SimWorld } from './world';
 
 // 敵方投射物：直線飛行，命中或被格擋就消失，被閃過則繼續飛。
@@ -34,8 +35,13 @@ export class ProjectileSim {
     this.t += dt;
     this.pos.x += this.dir.x * this.speed * dt;
     this.pos.z += this.dir.z * this.speed * dt;
+    this.judge();
+    if (this.t >= LIFE || !inCircle(this.pos, this.world.area, 1)) this.removed = true;
+  }
 
-    for (const p of this.world.players) {
+  /** 有沒有碰到這台電腦負責的玩家 */
+  judge(): void {
+    for (const p of this.world.victims) {
       if (!p.alive || this.judged.has(p.id) || !circleHit(this.pos, this.radius, p.pos, p.radius)) continue;
       this.judged.add(p.id);
       // 擊退方向沿著飛行方向
@@ -43,10 +49,19 @@ export class ProjectileSim {
       const r = p.receiveEnemyHit(this.damage, this.from);
       if (r === 'hit' || r === 'blocked') {
         this.removed = true;
+        if (this.world.role === 'guest') this.world.outbox.push({ k: 'met', what: 'shot', id: this.id, atk: 0 });
         this.world.bus.emit('projectileHit', { x: this.pos.x, z: this.pos.z });
         return;
       }
     }
-    if (this.t >= LIFE || !inCircle(this.pos, this.world.area, 1)) this.removed = true;
+  }
+
+  snap(): ShotSnap {
+    return { id: this.id, x: this.pos.x, z: this.pos.z, dx: this.dir.x, dz: this.dir.z, r: this.radius, damage: this.damage };
+  }
+
+  load(b: Blend<ShotSnap>): void {
+    this.prevPos.copy(this.pos);
+    blendPos(b, this.pos);
   }
 }
