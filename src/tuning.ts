@@ -133,6 +133,12 @@ export interface MobDef {
   stagger: { max: number; breakDuration: number; decayDelay: number; decayRate: number };
 }
 
+/** 一起出現的一群雜兵 */
+export interface MobGroup {
+  kind: 'charger' | 'shooter' | 'brute';
+  count: number;
+}
+
 const linkHit = (p: Partial<LinkHitDef> & Pick<LinkHitDef, 'at' | 'damage'>): LinkHitDef => ({
   stagger: 30,
   radius: 2.5,
@@ -307,7 +313,38 @@ export const T = {
       [{ kind: 'charger', count: 3 }],
       [{ kind: 'charger', count: 2 }, { kind: 'shooter', count: 2 }],
       [{ kind: 'brute', count: 1 }, { kind: 'charger', count: 2 }, { kind: 'shooter', count: 1 }],
-    ] as { kind: 'charger' | 'shooter' | 'brute'; count: number }[][],
+    ] as MobGroup[][],
+  },
+
+  trial: {
+    name: '風車殘響之間',
+    /** 第三顆星的時間門檻（秒） */
+    parTime: 240,
+    /** 浮橋轉 90 度的時間 */
+    turnTime: 1.1,
+    /** 星燈點亮後幾秒熄滅 */
+    lampBurn: 12,
+    /** 每波敵人出現前的間隔 */
+    restTime: 1.2,
+    /** 倒下後多久跳出重試選單 */
+    downTime: 1.6,
+    /** 打倒 Boss 到結算的最短時間 */
+    lootTime: 3.2,
+    /** 風鈴花回復量 */
+    flowerHeal: 60,
+    /** 掉落物彈開後，停多久才飛向玩家 */
+    pickupHold: 0.55,
+    dust: { charger: 3, shooter: 3, brute: 8, boss: 30 },
+    /** 每顆星追加的星塵 */
+    starBonus: 10,
+    roomA: [
+      [{ kind: 'charger', count: 2 }],
+      [{ kind: 'charger', count: 2 }, { kind: 'shooter', count: 1 }],
+    ] as MobGroup[][],
+    roomB: [
+      [{ kind: 'shooter', count: 2 }, { kind: 'charger', count: 1 }],
+      [{ kind: 'brute', count: 1 }, { kind: 'charger', count: 2 }],
+    ] as MobGroup[][],
   },
 
   lumi: {

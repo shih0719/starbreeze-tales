@@ -5,6 +5,7 @@ import type { PlayerSim } from '../sim/player';
 import { LUMI_FORMS } from '../sim/lumi';
 import type { EventBus } from '../sim/events';
 import { toon, toonMesh } from '../render/toon';
+import { loadToonModel } from '../render/model';
 import { COLOR, type Fx } from '../render/fx';
 
 // 緹婭的畫面層：讀取 PlayerSim 的狀態來擺姿勢，訂閱事件做閃光。不修改任何邏輯狀態。
@@ -15,13 +16,15 @@ interface Pose {
 }
 
 // 武器支點旋轉（Euler YXZ）。武器沿支點的 +Z 延伸；x>0 往下壓、x<0 往上舉；y>0 往角色左側。
-const REST: Pose = { x: 2.4, y: 0.5 };
+const REST: Pose = { x: 2.65, y: 0.5 };
 const CHARGE_POSE: Pose = { x: -2.3, y: 0.1 };
 const SWING_POSES: Record<AttackSpec['swing'], { wind: Pose; end: Pose }> = {
   hR: { wind: { x: 0.25, y: -2.1 }, end: { x: 0.4, y: 2.0 } },
   hL: { wind: { x: 0.25, y: 2.1 }, end: { x: 0.4, y: -2.0 } },
   v: { wind: { x: -2.1, y: 0 }, end: { x: 1.2, y: 0 } },
 };
+
+const MODEL_URL = `${import.meta.env.BASE_URL}models/tia.glb`;
 
 const easeOut = (u: number) => 1 - Math.pow(1 - u, 3);
 const easeInOut = (u: number) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
@@ -33,6 +36,9 @@ export class PlayerView {
   readonly drawPos = new THREE.Vector3();
 
   private readonly body = new THREE.Group();
+  /** 模型載入前（或載入失敗時）的幾何替身 */
+  private readonly placeholder = new THREE.Group();
+  private disposed = false;
   private readonly pivot = new THREE.Group();
   private readonly tail: THREE.Mesh;
   private readonly chargeRing: THREE.Mesh;
@@ -79,7 +85,8 @@ export class PlayerView {
     );
     hair.position.y = 1.43;
     hair.rotation.x = -0.25;
-    this.body.add(torso, scarf, head, hair);
+    this.placeholder.add(torso, scarf, head, hair);
+    this.body.add(this.placeholder);
 
     for (const s of [-1, 1]) {
       const ear = toonMesh(new THREE.ConeGeometry(0.11, 0.32, 4), m(hairCol), { outline: 1.1 });
@@ -88,20 +95,21 @@ export class PlayerView {
       const inner = toonMesh(new THREE.ConeGeometry(0.06, 0.2, 4), m(0xffb3c7), { outline: false, shadow: false });
       inner.position.set(0, -0.03, 0.04);
       ear.add(inner);
-      this.body.add(ear);
+      this.placeholder.add(ear);
 
       const eye = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.02), new THREE.MeshBasicMaterial({ color: 0x2a2440 }));
       eye.position.set(s * 0.1, 1.4, 0.29);
-      this.body.add(eye);
+      this.placeholder.add(eye);
     }
 
     this.tail = toonMesh(new THREE.ConeGeometry(0.15, 0.62, 10), m(hairCol), { outline: 1.08 });
     this.tail.position.set(0, 0.72, -0.56);
     this.tail.rotation.x = -1.16;
-    this.body.add(this.tail);
+    this.placeholder.add(this.tail);
+    void this.loadModel();
 
     this.pivot.rotation.order = 'YXZ';
-    this.pivot.position.set(-0.36, 1.02, 0.05);
+    this.pivot.position.set(-0.25, 0.83, -0.1); // 模型右手掌的位置
     this.buildWeapons(m);
     this.body.add(this.pivot);
 
@@ -131,6 +139,19 @@ export class PlayerView {
         if (e.actor === sim.id) this.flash(0xff5a6a, 0.2);
       }),
     );
+  }
+
+  /** 用 GLB 模型換掉幾何替身。模型沒有骨架，動作仍由整個 body 的傾斜與壓扁表現 */
+  private async loadModel(): Promise<void> {
+    try {
+      const { root, mats } = await loadToonModel(MODEL_URL);
+      if (this.disposed) return;
+      this.mats.push(...mats);
+      this.body.add(root);
+      this.placeholder.removeFromParent();
+    } catch (err) {
+      console.warn('緹婭模型載入失敗，沿用幾何替身', err);
+    }
   }
 
   private buildWeapons(m: (c: number) => THREE.MeshToonMaterial): void {
@@ -249,6 +270,10 @@ export class PlayerView {
         approach(REST, 10);
         lean = -0.35;
         break;
+      case 'down':
+        approach({ x: 1.6, y: 1.2 }, 8);
+        lean = -1.45;
+        break;
       case 'link': {
         const def = sim.link!;
         const t = sim.t;
@@ -308,7 +333,7 @@ export class PlayerView {
     }
 
     // 受傷後的無敵時間以閃爍表示
-    this.body.visible = sim.hurtInvulnT <= 0 || sim.state === 'hurt' || Math.floor(this.time * 16) % 2 === 0;
+    this.body.visible = sim.hurtInvulnT <= 0 || sim.state === 'hurt' || sim.state === 'down' || Math.floor(this.time * 16) % 2 === 0;
 
     if (this.flashT > 0) this.flashT -= dt;
     const k = Math.min(1, Math.max(0, this.flashT) / 0.15);
@@ -316,6 +341,7 @@ export class PlayerView {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const u of this.unsubs) u();
     this.group.removeFromParent();
   }

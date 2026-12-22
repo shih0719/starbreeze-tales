@@ -21,6 +21,10 @@ interface FloatNum {
 
 const tmp = new THREE.Vector3();
 
+export function formatTime(s: number): string {
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+}
+
 export class Hud {
   private readonly world: HTMLElement;
   private readonly hpFill: HTMLElement;
@@ -95,6 +99,20 @@ export class Hud {
     document.getElementById('boss-hp')!.style.width = `${b.hp * 100}%`;
     document.getElementById('boss-st')!.style.width = `${b.stagger * 100}%`;
     document.getElementById('boss-hint')!.textContent = b.broken ? '星碎！全力輸出' : b.coreOpen ? '核心外露：攻擊背後' : '破防要打背後的核心';
+  }
+
+  /** 右下角的試煉資訊；null = 隱藏 */
+  setTrial(t: { goal: string; time: number; dust: number } | null): void {
+    const el = document.getElementById('trial')!;
+    el.classList.toggle('show', t !== null);
+    if (!t) return;
+    const put = (id: string, s: string) => {
+      const n = document.getElementById(id)!;
+      if (n.textContent !== s) n.textContent = s;
+    };
+    put('trial-goal', t.goal);
+    put('trial-time', formatTime(t.time));
+    put('trial-dust', String(t.dust));
   }
 
   setDebugState(text: string): void {

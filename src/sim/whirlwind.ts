@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { T } from '../tuning';
 import { angleDiff, angleTo, circleHit, facingVec } from '../combat/shapes';
-import { ARENA_RADIUS } from './player';
+import { clampCircle } from './trialMap';
 import { selectTarget } from './targeting';
 import type { SimWorld } from './world';
 
@@ -51,8 +51,7 @@ export class WhirlwindSim {
     const f = facingVec(this.heading);
     this.pos.x += f.x * g.speed * dt;
     this.pos.z += f.z * g.speed * dt;
-    const r = Math.hypot(this.pos.x, this.pos.z);
-    if (r > ARENA_RADIUS) this.pos.multiplyScalar(ARENA_RADIUS / r);
+    clampCircle(this.pos, this.world.area);
 
     if (!this.armed) return;
     for (const p of this.world.players) {

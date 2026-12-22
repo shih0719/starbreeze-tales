@@ -25,6 +25,9 @@ export interface PresentationDeps {
   cameraZoom: (scale: number, seconds: number) => void;
 }
 
+/** 通過房間時的橫幅，依新的進度 */
+const ROOM_CLEAR_TEXT = ['', '風向機關啟動了', '', 'Boss 門開啟了'];
+
 const v = new THREE.Vector3();
 const at = (x: number, y: number, z: number) => v.set(x, y, z);
 
@@ -124,7 +127,7 @@ export function attachPresentation(d: PresentationDeps): () => void {
       hud.resetCombo();
       sfx.hurt();
       d.shake(0.3);
-      if (e.down) hud.banner('倒下了…已自動復原', 'info');
+      if (e.down) hud.banner(e.revived ? '倒下了…已自動復原' : '倒下了…', 'info');
     }),
 
     bus.on('blocked', (e) => {
@@ -283,6 +286,46 @@ export function attachPresentation(d: PresentationDeps): () => void {
       hud.banner(e.last ? '全數擊破！' : `第 ${e.index + 1} 波完成`, e.last ? 'perfect' : 'info');
       sfx.perfect();
     }),
+  );
+
+  unsubs.push(
+    bus.on('trialStart', () => {
+      hud.banner(T.trial.name, 'link');
+      sfx.linkStart(1);
+    }),
+    bus.on('roomLock', (e) => {
+      fx.shockwave(e, e.r, COLOR.perfect, 0.6);
+      sfx.gale();
+    }),
+    bus.on('roomClear', (e) => {
+      hud.banner(ROOM_CLEAR_TEXT[e.stage] ?? '', 'perfect');
+      sfx.perfect();
+    }),
+    bus.on('windPlate', (e) => {
+      fx.shockwave(e, 2.2, COLOR.perfect, 0.45);
+      sfx.gale();
+      sfx.charge(1);
+      d.shake(0.12);
+    }),
+    bus.on('lampLit', (e) => {
+      fx.shockwave(e, 2.2, COLOR.charge1, 0.4);
+      fx.spark(at(e.x, 1.9, e.z), COLOR.charge1, 16, 6);
+      sfx.lamp(e.index);
+    }),
+    bus.on('lampOut', () => sfx.lampOut()),
+    bus.on('lampsDone', (e) => {
+      hud.banner('星光震盪！', 'link');
+      hud.flash('link');
+      for (const k of [0.4, 0.7, 1]) fx.shockwave(e, e.r * k, COLOR.star, 0.4 + k * 0.4);
+      sfx.linkFinal();
+      d.shake(0.5);
+    }),
+    bus.on('pickup', (e) => {
+      fx.spark(at(e.x, 1.0, e.z), e.kind === 'gear' ? COLOR.perfect : COLOR.charge1, e.kind === 'gear' ? 16 : 5, 4);
+      sfx.pickup(e.kind === 'gear');
+      if (e.kind === 'gear') hud.banner('獲得 卡隆的齒輪核心', 'perfect');
+    }),
+    bus.on('trialClear', () => sfx.linkStart(2)),
   );
 
   return () => unsubs.forEach((u) => u());

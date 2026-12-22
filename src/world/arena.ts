@@ -1,21 +1,18 @@
 import * as THREE from 'three';
 import { toon, toonMesh } from '../render/toon';
+import { buildCloud, buildWindmill, rng } from './scenery';
 
 // 訓練場：石砌圓形場地 + 外圍森林、遠方風車與浮空島（氛圍用，無碰撞）。
 
-function rng(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
 export interface Arena {
+  /** 整個訓練場，進入試煉時隱藏 */
+  readonly group: THREE.Group;
   update(dt: number): void;
 }
 
-export function buildArena(scene: THREE.Scene): Arena {
+export function buildArena(parent: THREE.Scene): Arena {
+  const scene = new THREE.Group();
+  parent.add(scene);
   const rand = rng(7);
   const floaters: THREE.Mesh[] = [];
 
@@ -81,23 +78,7 @@ export function buildArena(scene: THREE.Scene): Arena {
   }
 
   // 遠方風車
-  const windmill = new THREE.Group();
-  const tower = toonMesh(new THREE.CylinderGeometry(1.3, 2.1, 9, 10), toon(0xfff3de));
-  tower.position.y = 4.5;
-  const roof = toonMesh(new THREE.ConeGeometry(1.8, 2.4, 10), toon(0xff7b6b));
-  roof.position.y = 10.2;
-  const blades = new THREE.Group();
-  blades.position.set(0, 8.4, 1.9);
-  const sailMat = toon(0xfffaf0);
-  for (let i = 0; i < 4; i++) {
-    const arm = new THREE.Group();
-    arm.rotation.z = (i / 4) * Math.PI * 2;
-    const sail = toonMesh(new THREE.BoxGeometry(1.1, 5.2, 0.1), sailMat);
-    sail.position.y = 3.0;
-    arm.add(sail);
-    blades.add(arm);
-  }
-  windmill.add(tower, roof, blades);
+  const { group: windmill, blades } = buildWindmill();
   windmill.position.set(-16, 0, -34);
   windmill.rotation.y = 0.35;
   scene.add(windmill);
@@ -132,18 +113,14 @@ export function buildArena(scene: THREE.Scene): Arena {
   // 雲
   const cloudMat = toon(0xffffff, { emissive: 0x404858 });
   for (let i = 0; i < 9; i++) {
-    const c = new THREE.Group();
-    for (let j = 0; j < 4; j++) {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(1.5 + rand() * 1.5, 12, 10), cloudMat);
-      b.position.set(j * 2 - 3, rand(), rand() - 0.5);
-      c.add(b);
-    }
+    const c = buildCloud(rand, cloudMat);
     c.position.set((rand() - 0.5) * 140, 20 + rand() * 12, -40 - rand() * 50);
     scene.add(c);
   }
 
   let t = 0;
   return {
+    group: scene,
     update(dt) {
       t += dt;
       blades.rotation.z -= dt * 0.6;

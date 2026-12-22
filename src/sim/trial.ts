@@ -1,0 +1,337 @@
+import { T, makeAttack } from '../tuning';
+import { angleDiff, type Vec2 } from '../combat/shapes';
+import { LampSim } from './lamp';
+import { PickupSim, type PickupKind } from './pickup';
+import { spawnGroups } from './waves';
+import {
+  CHECKPOINTS, FLOWERS, HUB_START, LAMPS, PLATES, ROOM_A, ROOM_B, ROOM_BOSS,
+  carryByHub, clampCircle, confineToMap, inCircle, onHub, type Circle,
+} from './trialMap';
+import type { SimWorld } from './world';
+
+// 試煉「風車殘響之間」的流程：
+//   入口 → 第一戰 → 風向機關轉動浮橋 → 星燈之間 → Boss → 撿取獎勵 → 結算
+// 倒下後從目前區域的起點重試，總時間繼續累計。
+
+export type TrialPhase = 'off' | 'explore' | 'fight' | 'boss' | 'loot' | 'down' | 'failed' | 'result';
+
+/** 進度，同時也是重試的出生點編號 */
+export const STAGE = { entrance: 0, wind: 1, lamps: 2, boss: 3 } as const;
+
+export interface TrialResult {
+  time: number;
+  retries: number;
+  /** 通關 / 沒有重試 / 時間內完成 */
+  stars: [boolean, boolean, boolean];
+  dust: number;
+  /** 星等加成的星塵，已包含在 dust 內 */
+  bonus: number;
+  gears: number;
+}
+
+export class TrialSim {
+  phase: TrialPhase = 'off';
+  stage = 0;
+  /** 遊玩時間（不含倒下與選單） */
+  time = 0;
+  retries = 0;
+  dust = 0;
+  gears = 0;
+  result: TrialResult | null = null;
+
+  hubAngle = HUB_START;
+  prevHubAngle = HUB_START;
+  private hubFrom = HUB_START;
+  private hubTo = HUB_START;
+  private hubT = 0;
+  readonly plateDown = PLATES.map(() => false);
+  readonly flowerUsed = FLOWERS.map(() => false);
+  readonly lamps: LampSim[];
+  readonly pickups: PickupSim[] = [];
+  /** 戰鬥中把玩家關在這個範圍 */
+  lock: Circle | null = null;
+
+  private t = 0;
+  private wave = 0;
+  private resting = false;
+  private savedDust = 0;
+
+  constructor(private readonly world: SimWorld) {
+    this.lamps = LAMPS.map((p, i) => new LampSim(world, i, p.x, p.z));
+    world.bus.on('kill', (e) => {
+      if (this.phase === 'fight' && e.kind !== 'dummy') this.drop('dust', T.trial.dust[e.kind], 1, e);
+      else if (this.phase === 'boss' && e.kind === 'boss') {
+        this.drop('dust', T.trial.dust.boss, 2, e);
+        this.drop('gear', 1, 1, e);
+        this.enter('loot');
+      }
+    });
+  }
+
+  get active(): boolean {
+    return this.phase !== 'off';
+  }
+
+  get turning(): boolean {
+    return this.hubFrom !== this.hubTo;
+  }
+
+  /** 風向機關可以踩：第一戰結束後才會啟動 */
+  get platesActive(): boolean {
+    return this.stage >= STAGE.wind && this.phase === 'explore';
+  }
+
+  get gateOpen(): boolean {
+    return this.stage >= STAGE.boss;
+  }
+
+  get litLamps(): number {
+    return this.lamps.filter((l) => l.lit).length;
+  }
+
+  /** 星燈只在星燈之間的戰鬥中可以點 */
+  get activeLamps(): readonly LampSim[] {
+    return this.phase === 'fight' && this.stage === STAGE.lamps ? this.lamps : [];
+  }
+
+  flowerReady(i: number): boolean {
+    return !this.flowerUsed[i] && (i === 0 || this.gateOpen);
+  }
+
+  private enter(p: TrialPhase): void {
+    this.phase = p;
+    this.t = 0;
+  }
+
+  // ───────────────────────── 開始 / 重試 / 離開 ─────────────────────────
+
+  start(): void {
+    this.world.waves.phase = 'off';
+    this.stage = STAGE.entrance;
+    this.time = this.retries = this.dust = this.gears = this.savedDust = 0;
+    this.result = null;
+    this.hubAngle = this.prevHubAngle = this.hubFrom = this.hubTo = HUB_START;
+    this.hubT = 0;
+    this.flowerUsed.fill(false);
+    for (const l of this.lamps) l.reset();
+    this.respawn();
+    this.world.bus.emit('trialStart', {});
+  }
+
+  /** 從目前區域的起點重來 */
+  retry(): void {
+    if (!this.active || this.phase === 'result' || this.phase === 'loot') return;
+    this.retries++;
+    this.dust = this.savedDust;
+    if (this.stage === STAGE.lamps) for (const l of this.lamps) l.reset();
+    this.respawn();
+  }
+
+  private respawn(): void {
+    this.world.clearEnemies();
+    this.pickups.length = 0;
+    this.plateDown.fill(false);
+    this.lock = null;
+    this.enter('explore');
+    const c = CHECKPOINTS[this.stage];
+    this.world.placePlayers(c.x, c.z);
+  }
+
+  /** 只清掉試煉自己的狀態，場地由 SimWorld 復原 */
+  stop(): void {
+    this.enter('off');
+    this.lock = null;
+    this.pickups.length = 0;
+  }
+
+  // ───────────────────────── 場地 ─────────────────────────
+
+  /** 把玩家限制在可走的範圍內 */
+  confine(p: Vec2): void {
+    if (this.lock) clampCircle(p, this.lock);
+    else confineToMap(p, this.hubAngle, this.gateOpen);
+  }
+
+  private updateHub(dt: number): void {
+    this.prevHubAngle = this.hubAngle;
+    if (!this.turning) return;
+    this.hubT = Math.min(1, this.hubT + dt / T.trial.turnTime);
+    const u = this.hubT;
+    const next = this.hubFrom + (this.hubTo - this.hubFrom) * u * u * (3 - 2 * u);
+    for (const p of this.world.players) {
+      if (!onHub(p.pos, this.hubAngle)) continue;
+      carryByHub(p.pos, this.hubAngle, next);
+      p.facing += next - this.hubAngle;
+    }
+    this.hubAngle = next;
+    if (u >= 1) {
+      this.hubAngle = this.hubTo = angleDiff(this.hubTo, 0);
+      this.prevHubAngle = this.hubFrom = this.hubTo;
+    }
+  }
+
+  private updatePlates(): void {
+    PLATES.forEach((c, i) => {
+      const down = this.platesActive && this.world.players.some((p) => p.alive && inCircle(p.pos, c));
+      // 轉動途中踩上去不算，要等停下來再踩一次
+      if (down && !this.plateDown[i] && !this.turning) {
+        this.hubFrom = this.hubAngle;
+        this.hubTo = this.hubAngle + Math.PI / 2;
+        this.hubT = 0;
+        this.world.bus.emit('windPlate', { index: i, x: c.x, z: c.z });
+      }
+      this.plateDown[i] = down;
+    });
+  }
+
+  private updateFlowers(): void {
+    FLOWERS.forEach((c, i) => {
+      if (!this.flowerReady(i)) return;
+      for (const p of this.world.players) {
+        if (!p.alive || p.hp >= T.player.maxHp || !inCircle(p.pos, c, p.radius)) continue;
+        this.flowerUsed[i] = true;
+        this.world.bus.emit('heal', { actor: p.id, x: p.pos.x, z: p.pos.z, amount: p.heal(T.trial.flowerHeal) });
+        return;
+      }
+    });
+  }
+
+  // ───────────────────────── 獎勵 ─────────────────────────
+
+  private drop(kind: PickupKind, total: number, each: number, at: Vec2): void {
+    for (let left = total; left > 0; left -= each) {
+      const a = this.world.rand() * Math.PI * 2;
+      const k = 0.4 + this.world.rand() * 0.6;
+      this.pickups.push(new PickupSim(this.world, kind, Math.min(each, left), at.x, at.z, Math.cos(a) * k, Math.sin(a) * k));
+    }
+  }
+
+  private updatePickups(dt: number): void {
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const p = this.pickups[i];
+      if (p.update(dt)) {
+        if (p.kind === 'dust') this.dust += p.amount;
+        else this.gears += p.amount;
+        this.world.bus.emit('pickup', { kind: p.kind, amount: p.amount, x: p.pos.x, z: p.pos.z });
+      }
+      if (p.removed) this.pickups.splice(i, 1);
+    }
+  }
+
+  private finish(): void {
+    const stars: TrialResult['stars'] = [true, this.retries === 0, this.time <= T.trial.parTime];
+    const bonus = stars.filter(Boolean).length * T.trial.starBonus;
+    this.dust += bonus;
+    this.result = { time: this.time, retries: this.retries, stars, dust: this.dust, bonus, gears: this.gears };
+    this.enter('result');
+    this.world.bus.emit('trialClear', { time: this.time, stars: stars.filter(Boolean).length });
+  }
+
+  // ───────────────────────── 流程 ─────────────────────────
+
+  /** 所有還站著的玩家都進入房間內側 */
+  private entered(room: Circle, margin: number): boolean {
+    const ps = this.world.players.filter((p) => p.alive);
+    return ps.length > 0 && ps.every((p) => inCircle(p.pos, room, -margin));
+  }
+
+  private closeRoom(room: Circle): void {
+    this.lock = room;
+    this.world.area = room;
+    this.wave = 0;
+    this.resting = true;
+    this.world.bus.emit('roomLock', { x: room.x, z: room.z, r: room.r });
+  }
+
+  private advance(stage: number): void {
+    this.lock = null;
+    this.stage = stage;
+    // 還在飛的星塵也算這一區拿到的
+    this.savedDust = this.dust + this.pickups.reduce((n, p) => n + (p.kind === 'dust' ? p.amount : 0), 0);
+    this.enter('explore');
+    this.world.bus.emit('roomClear', { stage });
+  }
+
+  private updateExplore(): void {
+    if (this.stage === STAGE.entrance) {
+      if (!this.entered(ROOM_A, 2)) return;
+      this.enter('fight');
+      this.closeRoom(ROOM_A);
+    } else if (this.stage === STAGE.wind || this.stage === STAGE.lamps) {
+      if (!this.entered(ROOM_B, 2)) return;
+      this.stage = STAGE.lamps;
+      this.enter('fight');
+      this.closeRoom(ROOM_B);
+    } else if (this.entered(ROOM_BOSS, 3)) {
+      this.closeRoom(ROOM_BOSS);
+      this.world.spawnBoss();
+      this.enter('boss');
+    }
+  }
+
+  private updateFight(dt: number): void {
+    const lampRoom = this.stage === STAGE.lamps;
+    if (lampRoom) this.updateLamps(dt);
+    const waves = lampRoom ? T.trial.roomB : T.trial.roomA;
+    if (this.resting) {
+      if (this.t < T.trial.restTime) return;
+      this.resting = false;
+      spawnGroups(this.world, waves[this.wave]);
+      return;
+    }
+    if (this.world.enemies.some((e) => e.alive)) return;
+    if (this.wave < waves.length - 1) {
+      this.wave++;
+      this.resting = true;
+      this.t = 0;
+    } else if (!lampRoom || this.lamps.every((l) => l.fixed)) this.advance(this.stage + 1);
+  }
+
+  private updateLamps(dt: number): void {
+    if (this.lamps[0].fixed) return;
+    for (const l of this.lamps) l.update(dt);
+    if (!this.lamps.every((l) => l.lit)) return;
+    for (const l of this.lamps) l.fixed = true;
+    this.world.bus.emit('lampsDone', { x: ROOM_B.x, z: ROOM_B.z, r: ROOM_B.r });
+    // 星光震盪：場上的敵人全部星碎
+    const spec = makeAttack({ name: '星光震盪', damage: 0, stagger: 9999, hitstop: 0, knockback: 0 });
+    for (const e of this.world.enemies) {
+      if (e.alive && !e.broken) e.receiveHit({ spec, dirX: 0, dirZ: 0, heavy: false, breakBonus: 1, breakExtend: 0 });
+    }
+  }
+
+  update(dt: number): void {
+    if (this.phase === 'off' || this.phase === 'failed' || this.phase === 'result') return;
+    this.t += dt;
+    this.updateHub(dt);
+    this.updatePlates();
+    this.updateFlowers();
+    this.updatePickups(dt);
+
+    const playing = this.phase === 'explore' || this.phase === 'fight' || this.phase === 'boss';
+    if (playing) {
+      this.time += dt;
+      if (this.world.players.every((p) => !p.alive)) {
+        this.enter('down');
+        return;
+      }
+    }
+    switch (this.phase) {
+      case 'explore':
+        this.updateExplore();
+        break;
+      case 'fight':
+        this.updateFight(dt);
+        break;
+      case 'loot':
+        if (this.t >= T.trial.lootTime && this.pickups.length === 0) this.finish();
+        break;
+      case 'down':
+        if (this.t >= T.trial.downTime) {
+          this.enter('failed');
+          this.world.bus.emit('trialFail', { stage: this.stage });
+        }
+        break;
+    }
+  }
+}

@@ -28,6 +28,8 @@ export interface Hittable {
   readonly alive: boolean;
   /** 是否處於星碎狀態 */
   readonly broken: boolean;
+  /** 場景機關（星燈）：會被打中，但不算戰鬥，露米也不會追擊 */
+  readonly prop?: boolean;
   receiveHit(h: HitInfo): HitResult;
   /** 暫停星碎倒數 */
   holdBreak(seconds: number): void;

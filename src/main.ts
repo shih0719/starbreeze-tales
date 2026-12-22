@@ -6,11 +6,14 @@ import { TimeCtl } from './core/time';
 import { FixedStep } from './core/loop';
 import { Sfx } from './core/sfx';
 import { Fx } from './render/fx';
-import { Hud } from './ui/hud';
+import { Hud, formatTime } from './ui/hud';
+import { Menu } from './ui/menu';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './sim/world';
 import { DummySim } from './sim/dummy';
 import { MobSim } from './sim/mob';
 import { BossSim } from './sim/boss';
+import { STAGE } from './sim/trial';
+import { HUB } from './sim/trialMap';
 import type { WhirlwindSim } from './sim/whirlwind';
 import type { EnemySim, MobKind } from './sim/enemy';
 import type { ProjectileSim } from './sim/projectile';
@@ -22,6 +25,7 @@ import { BossView } from './view/bossView';
 import { WhirlwindView } from './view/whirlwindView';
 import { ProjectileView } from './view/projectileView';
 import { LumiView } from './view/lumiView';
+import { TrialView } from './view/trialView';
 import { attachPresentation } from './view/presentation';
 import { buildArena } from './world/arena';
 
@@ -62,12 +66,15 @@ const time = new TimeCtl();
 const loop = new FixedStep(SIM_DT);
 const sfx = new Sfx();
 const hud = new Hud(camera);
+const menu = new Menu();
 const fx = new Fx(scene);
 let shakeAmt = 0;
 /** 鏡頭拉近：目前倍率、目標倍率、維持秒數 */
 let zoom = 1;
 let zoomTarget = 1;
 let zoomHold = 0;
+/** 玩家瞬間移動後，鏡頭直接跳過去 */
+let snapCamera = false;
 
 const LOCAL_ID = 'p1';
 const world = new SimWorld((Math.random() * 2 ** 32) >>> 0);
@@ -75,6 +82,7 @@ const player = world.addPlayer(LOCAL_ID);
 const lumi = world.lumiOf(player);
 
 const arena = buildArena(scene);
+const trialView = new TrialView(scene, world.trial);
 const playerView = new PlayerView(scene, player, world.bus, fx);
 const lumiView = new LumiView(scene, lumi, playerView, fx);
 const enemyViews = new Map<EnemySim, EnemyView>();
@@ -119,6 +127,7 @@ function createEnemyView(e: EnemySim): EnemyView {
 
 /** 雜兵戰進行中就結束並回到木樁，否則從第一波開始 */
 function toggleWaves(): void {
+  if (world.trial.active) return;
   if (world.waves.active) {
     world.waves.stop();
     hud.banner('結束雜兵戰', 'info');
@@ -129,10 +138,65 @@ function toggleWaves(): void {
 }
 
 function toggleBoss(): void {
+  if (world.trial.active) return;
   if (world.boss) {
     world.startTraining();
     hud.banner('結束 Boss 戰', 'info');
   } else world.startBoss();
+}
+
+// ───────────── 試煉 ─────────────
+const RETRY = { label: '重試這一區', run: () => world.trial.retry() };
+const RESTART = { label: '從頭開始', run: () => world.trial.start() };
+const LEAVE = { label: '離開試煉', run: () => resetAll() };
+
+function pauseTrial(): void {
+  menu.show({
+    title: '暫停',
+    body: '重試會回到這一區的起點，時間不會重算。',
+    items: [{ label: '繼續', run: () => {} }, RETRY, RESTART, LEAVE],
+  });
+}
+
+function showResult(): void {
+  const r = world.trial.result!;
+  const labels = ['通關', '沒有重試', `${formatTime(T.trial.parTime)} 內`];
+  menu.show({
+    title: '試煉通過！',
+    body: `<div class="stars">${labels.map((l, i) => `<div class="star${r.stars[i] ? ' on' : ''}"><b>★</b>${l}</div>`).join('')}</div>
+      <dl><dt>時間</dt><dd>${formatTime(r.time)}</dd><dt>重試次數</dt><dd>${r.retries}</dd>
+      <dt>星塵（含星等獎勵 ${r.bonus}）</dt><dd>✦ ${r.dust}</dd><dt>卡隆的齒輪核心</dt><dd>× ${r.gears}</dd></dl>`,
+    items: [{ label: '再挑戰一次', run: () => world.trial.start() }, { label: '回到訓練場', run: () => resetAll() }],
+  });
+}
+
+world.bus.on('trialFail', () => menu.show({ title: '倒下了', body: '從這一區的起點重來，HP 會回滿。', items: [RETRY, RESTART, LEAVE] }));
+world.bus.on('trialClear', showResult);
+world.bus.on('warp', () => {
+  fx.clear();
+  time.reset();
+  hud.resetCombo();
+  snapCamera = true;
+});
+
+/** 目前的目標（右下角） */
+function trialGoal(): string {
+  const tr = world.trial;
+  const left = world.enemies.filter((e) => e.alive).length;
+  switch (tr.phase) {
+    case 'fight':
+      return tr.stage === STAGE.lamps && !tr.lamps[0].fixed ? `同時點亮三座星燈 ${tr.litLamps} / 3` : left > 0 ? `擊退敵人・剩餘 ${left}` : '敵人要來了';
+    case 'boss':
+      return `擊敗 ${T.boss.name}`;
+    case 'explore':
+      if (tr.stage === STAGE.entrance) return '往前走，過橋';
+      if (tr.stage === STAGE.boss) return '前往 Boss 門';
+      return tr.stage === STAGE.lamps ? '前往星燈之間' : '踩風向機關，轉動浮橋往北走';
+    case 'loot':
+      return '收集獎勵';
+    default:
+      return '';
+  }
 }
 
 function resetAll(): void {
@@ -140,9 +204,8 @@ function resetAll(): void {
   loop.reset();
   fx.clear();
   hud.resetCombo();
-  player.reset();
-  lumi.reset();
   world.startTraining();
+  world.placePlayers(0, 4);
 }
 
 resetAll();
@@ -270,6 +333,14 @@ const addAttackFolder = (parent: GUI, spec: (typeof T.light)[number]) => {
   f.close();
 }
 {
+  const f = gui.addFolder('試煉');
+  f.add(T.trial, 'lampBurn', 3, 40, 1).name('星燈持續秒數');
+  f.add(T.trial, 'turnTime', 0.3, 3, 0.1).name('浮橋轉動時間');
+  f.add(T.trial, 'flowerHeal', 0, 100, 5).name('風鈴花回復量');
+  f.add(T.trial, 'parTime', 60, 900, 10).name('第三顆星秒數');
+  f.close();
+}
+{
   const f = gui.addFolder('武器倍率');
   const sel = { weapon: player.weapon.id as string };
   const ids = Object.fromEntries(T.weapons.map((w) => [`${w.name}（${w.tag}）`, w.id]));
@@ -331,16 +402,23 @@ const addAttackFolder = (parent: GUI, spec: (typeof T.light)[number]) => {
   f.close();
 }
 const actions = {
+  startTrial: () => {
+    if (!world.trial.active) world.trial.start();
+  },
   addDummy: () => {
     const a = Math.random() * Math.PI * 2;
     world.addDummy(Math.cos(a) * 5, Math.sin(a) * 5, false);
   },
   removeExtras: () => {
+    if (world.trial.active) return;
     for (const e of world.enemies.slice(1)) world.removeEnemy(e);
   },
   toggleWaves,
   toggleBoss,
-  reset: () => resetAll(),
+  reset: () => {
+    menu.close();
+    resetAll();
+  },
   fillResonance: () => {
     player.resonance = 100;
   },
@@ -356,6 +434,7 @@ const actions = {
     );
   },
 };
+gui.add(actions, 'startTrial').name('進入試煉（G）');
 gui.add(actions, 'toggleWaves').name('雜兵戰 開始／結束（T）');
 gui.add(actions, 'toggleBoss').name('Boss 戰 開始／結束（B）');
 for (const kind of ['charger', 'shooter', 'brute'] as MobKind[]) {
@@ -399,12 +478,26 @@ function frame(): void {
   lastT = now;
 
   input.poll();
-  if (input.consumeReset()) resetAll();
+  // 選單開著時，邏輯暫停，按鍵只操作選單
+  const paused = menu.open;
+  if (paused) menu.update(realDt, input.sampleMenu());
+  const trialKey = input.consumeTrial();
+  if (trialKey && !paused) {
+    const ph = world.trial.phase;
+    if (ph === 'off') {
+      if (trialKey !== 'Escape') world.trial.start();
+    } else if (ph === 'explore' || ph === 'fight' || ph === 'boss') pauseTrial();
+  }
+  // 試煉中按 R 只開暫停選單，避免誤觸丟掉進度
+  if (input.consumeReset() && !paused) {
+    if (!world.trial.active) resetAll();
+    else if (!menu.open && world.trial.phase !== 'loot' && world.trial.phase !== 'down') pauseTrial();
+  }
   if (input.consumeWaves()) toggleWaves();
   if (input.consumeBoss()) toggleBoss();
 
   // 邏輯：固定 60Hz；子彈時間透過縮短餵進去的時間達成
-  const simDt = time.scale(realDt);
+  const simDt = paused || menu.open ? 0 : time.scale(realDt);
   const alpha = loop.advance(simDt, (dt) => {
     localInput = input.sample();
     world.step(dt, inputs);
@@ -421,12 +514,21 @@ function frame(): void {
   for (const v of enemyViews.values()) v.update(alpha, simDt);
   for (const v of projectileViews.values()) v.update(alpha, simDt);
   fx.update(simDt);
+  arena.group.visible = !world.trial.active;
   arena.update(simDt);
+  trialView.update(alpha, simDt);
 
   // 鏡頭跟隨 + 震屏（震屏用真實時間衰減）
-  camTarget.lerp(playerView.drawPos, 1 - Math.exp(-7 * realDt));
+  if (snapCamera) camTarget.copy(player.pos);
+  else camTarget.lerp(playerView.drawPos, 1 - Math.exp(-7 * realDt));
+  snapCamera = false;
   if (zoomHold > 0) zoomHold -= realDt;
-  else zoomTarget = world.boss ? 1.2 : 1; // Boss 戰鏡頭拉遠，看得到整個預警範圍
+  else {
+    // Boss 戰鏡頭拉遠，看得到整個預警範圍；浮橋附近拉更遠，看得到橋通往哪裡
+    const tr = world.trial;
+    const nearHub = tr.phase === 'explore' && tr.stage === STAGE.wind && Math.hypot(player.pos.x - HUB.x, player.pos.z - HUB.z) < 18;
+    zoomTarget = nearHub ? 1.5 : world.boss ? 1.2 : 1;
+  }
   zoom += (zoomTarget - zoom) * (1 - Math.exp(-(zoomTarget < zoom ? 10 : 4) * realDt));
   camera.position.copy(camTarget).addScaledVector(CAM_OFFSET, zoom);
   lookAt.copy(camTarget).y += 0.8;
@@ -443,6 +545,8 @@ function frame(): void {
   hud.setPlayer(player.hp, T.player.maxHp, player.resonance);
   const w = world.waves;
   hud.setWave(w.active ? (w.phase === 'fight' ? `第 ${w.index + 1} / ${w.total} 波・剩餘 ${w.remaining}` : w.phase === 'rest' ? `第 ${w.index + 1} / ${w.total} 波 準備中` : '雜兵戰完成') : '');
+  const tr = world.trial;
+  hud.setTrial(tr.active && tr.phase !== 'result' ? { goal: trialGoal(), time: tr.time, dust: tr.dust } : null);
   const b = world.boss;
   hud.setBoss(b ? { name: T.boss.name, hp: b.hp / b.maxHp, stagger: b.stagger.ratio, broken: b.broken, coreOpen: b.coreOpen } : null);
   hud.setLumi(lumi.formIndex, lumi.switchCd / T.lumi.switchCooldown, lumiStatus());

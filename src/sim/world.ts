@@ -1,5 +1,5 @@
 import { EventBus } from './events';
-import { PlayerSim } from './player';
+import { ARENA_RADIUS, PlayerSim } from './player';
 import { LumiSim } from './lumi';
 import { DummySim } from './dummy';
 import { MobSim } from './mob';
@@ -7,6 +7,8 @@ import { BossSim } from './boss';
 import type { WhirlwindSim } from './whirlwind';
 import { ProjectileSim } from './projectile';
 import { WaveDirector, spawnPoint } from './waves';
+import { TrialSim } from './trial';
+import { clampCircle, type Circle } from './trialMap';
 import type { EnemySim, MobKind } from './enemy';
 import { angleTo, type Vec2 } from '../combat/shapes';
 import type { Hittable } from '../core/types';
@@ -47,6 +49,9 @@ export const NO_INPUT: Readonly<PlayerInput> = {
 
 export const SIM_DT = 1 / 60;
 
+/** 訓練場 */
+const TRAINING: Circle = { x: 0, z: 0, r: ARENA_RADIUS };
+
 export class SimWorld {
   readonly bus = new EventBus();
   readonly players: PlayerSim[] = [];
@@ -58,8 +63,11 @@ export class SimWorld {
   /** 進行中的 Boss；沒有則為 null */
   boss: BossSim | null = null;
   readonly waves = new WaveDirector(this);
+  /** 目前的戰鬥範圍：敵人不會離開，也決定出生位置 */
+  area: Circle = TRAINING;
   time = 0;
   private enemySeq = 0;
+  readonly trial = new TrialSim(this);
   private projectileSeq = 0;
   private seed: number;
 
@@ -87,7 +95,37 @@ export class SimWorld {
 
   /** 玩家攻擊可以命中的對象 */
   get targets(): readonly Hittable[] {
-    return this.enemies;
+    const lamps = this.trial.activeLamps;
+    return lamps.length ? [...this.enemies, ...lamps] : this.enemies;
+  }
+
+  /** 會擋路的東西 */
+  get obstacles(): readonly Hittable[] {
+    const es = this.enemies.filter((e) => e.alive);
+    return this.trial.active ? [...es, ...this.trial.lamps] : es;
+  }
+
+  /** 把玩家限制在可走的範圍內（就地修改） */
+  confine(p: Vec2): void {
+    if (this.trial.active) this.trial.confine(p);
+    else clampCircle(p, this.area);
+  }
+
+  /** 把所有玩家（與露米）放到指定位置並回滿狀態 */
+  placePlayers(x: number, z: number): void {
+    this.players.forEach((p, i) => {
+      p.reset(x + i, z);
+      this.lumiOf(p).reset();
+    });
+    this.bus.emit('warp', { x, z });
+  }
+
+  /** 離開試煉，玩家回到訓練場 */
+  leaveTrial(): void {
+    if (!this.trial.active) return;
+    this.trial.stop();
+    this.area = TRAINING;
+    this.placePlayers(0, 4);
   }
 
   addPlayer(id: string): PlayerSim {
@@ -133,18 +171,26 @@ export class SimWorld {
     this.boss = null;
   }
 
-  /** 回到木樁訓練（結束雜兵戰與 Boss 戰） */
+  /** 回到木樁訓練（結束雜兵戰、Boss 戰與試煉） */
   startTraining(): void {
+    this.leaveTrial();
     this.waves.phase = 'off';
     this.clearEnemies();
     this.addDummy(0, -2.5);
   }
 
   startBoss(): BossSim {
+    this.leaveTrial();
     this.waves.phase = 'off';
+    return this.spawnBoss();
+  }
+
+  /** 在目前的戰鬥範圍內叫出卡隆 */
+  spawnBoss(): BossSim {
     this.clearEnemies();
     const p = spawnPoint(this, 0, -1);
-    const boss = new BossSim(this, p.x * 0.7, p.z * 0.7);
+    const { x, z } = this.area;
+    const boss = new BossSim(this, x + (p.x - x) * 0.7, z + (p.z - z) * 0.7);
     boss.facing = boss.prevFacing = angleTo(boss.pos, this.players[0]?.pos ?? { x: 0, z: 0 });
     this.enemies.push(boss);
     this.boss = boss;
@@ -169,8 +215,12 @@ export class SimWorld {
     sweep(this.enemies);
     sweep(this.projectiles);
     sweep(this.hazards);
-    if (this.boss?.removed) this.startTraining();
+    if (this.boss?.removed) {
+      if (this.trial.active) this.boss = null;
+      else this.startTraining();
+    }
     this.waves.update(dt);
+    this.trial.update(dt);
   }
 
   /** 敵人之間互相推開，避免疊在一起 */

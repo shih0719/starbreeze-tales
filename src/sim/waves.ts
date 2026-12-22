@@ -1,5 +1,4 @@
-import { T } from '../tuning';
-import { ARENA_RADIUS } from './player';
+import { T, type MobGroup } from '../tuning';
 import type { MobKind } from './enemy';
 import type { SimWorld } from './world';
 
@@ -28,6 +27,7 @@ export class WaveDirector {
   }
 
   start(): void {
+    this.world.leaveTrial();
     this.world.clearEnemies();
     this.index = 0;
     this.phase = 'rest';
@@ -58,15 +58,19 @@ export class WaveDirector {
   private spawn(): void {
     this.phase = 'fight';
     this.t = 0;
-    const kinds = T.waves.list[this.index].flatMap((g) => Array<MobKind>(g.count).fill(g.kind));
-    // 圍成一圈出現，起始角度隨機
-    const base = this.world.rand() * Math.PI * 2;
-    kinds.forEach((kind, i) => {
-      const a = base + (i / kinds.length) * Math.PI * 2;
-      this.world.addMobAwayFromPlayers(kind, Math.cos(a), Math.sin(a));
-    });
+    spawnGroups(this.world, T.waves.list[this.index]);
     this.world.bus.emit('waveStart', { index: this.index, total: this.total });
   }
+}
+
+/** 一群雜兵圍成一圈出現，起始角度隨機 */
+export function spawnGroups(world: SimWorld, groups: readonly MobGroup[]): void {
+  const kinds = groups.flatMap((g) => Array<MobKind>(g.count).fill(g.kind));
+  const base = world.rand() * Math.PI * 2;
+  kinds.forEach((kind, i) => {
+    const a = base + (i / kinds.length) * Math.PI * 2;
+    world.addMobAwayFromPlayers(kind, Math.cos(a), Math.sin(a));
+  });
 }
 
 /** 從 (dx, dz) 方向上找一個離所有玩家夠遠的出生點；都不夠遠時取最遠的 */
@@ -77,8 +81,8 @@ export function spawnPoint(world: SimWorld, dx: number, dz: number): { x: number
   for (let i = 0; i < 8; i++) {
     // 由原方向開始往兩側找
     const a = a0 + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * 0.5;
-    const r = ARENA_RADIUS * 0.68;
-    const p = { x: Math.cos(a) * r, z: Math.sin(a) * r };
+    const r = world.area.r * 0.68;
+    const p = { x: world.area.x + Math.cos(a) * r, z: world.area.z + Math.sin(a) * r };
     const gap = Math.min(...world.players.map((pl) => Math.hypot(pl.pos.x - p.x, pl.pos.z - p.z)));
     if (gap >= T.waves.minSpawnGap) return p;
     if (gap > bestGap) {

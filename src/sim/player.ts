@@ -6,10 +6,10 @@ import { angleDiff, angleTo, circleHit, DEG, dist, facingVec, sectorHit } from '
 import type { PlayerInput, SimWorld } from './world';
 import type { Targetable } from './targeting';
 
-// 緹婭的邏輯層。狀態機：idle / move / attack / charge / heavy / dodge / hurt
+// 緹婭的邏輯層。狀態機：idle / move / attack / charge / heavy / dodge / hurt / link / down
 // 不碰畫面：所有表現都透過 world.bus 的事件交給 view 層。
 
-export type PlayerState = 'idle' | 'move' | 'attack' | 'charge' | 'heavy' | 'dodge' | 'hurt' | 'link';
+export type PlayerState = 'idle' | 'move' | 'attack' | 'charge' | 'heavy' | 'dodge' | 'hurt' | 'link' | 'down';
 export type EnemyHitResult = 'perfect' | 'dodged' | 'blocked' | 'hit';
 
 export const ARENA_RADIUS = 13.5;
@@ -208,6 +208,10 @@ export class PlayerSim implements Targetable {
         this.knockVel.multiplyScalar(Math.exp(-10 * ldt));
         if (this.t >= T.player.hurtTime) this.enter('idle');
         break;
+      case 'down':
+        this.pos.addScaledVector(this.knockVel, ldt);
+        this.knockVel.multiplyScalar(Math.exp(-10 * ldt));
+        break;
     }
 
     this.resolveCollisions();
@@ -249,14 +253,16 @@ export class PlayerSim implements Targetable {
 
   /** 軟鎖定：出招時自動轉向附近目標，回傳鎖定目標的距離 */
   private aim(mv: MoveInput): number | null {
-    let best: { a: number; d: number } | null = null;
+    let best: { a: number; d: number; w: number } | null = null;
     for (const tg of this.world.targets) {
       if (!tg.alive) continue;
       const d = dist(this.pos, tg.pos);
       if (d > T.softLockRange) continue;
       const a = angleTo(this.pos, tg.pos);
       if (mv.len > 0.1 && Math.abs(angleDiff(a, Math.atan2(mv.x, mv.z))) > T.softLockAngle * DEG) continue;
-      if (!best || d < best.d) best = { a, d };
+      // 機關與敵人都在附近時，優先瞄準敵人
+      const w = tg.prop ? d + 1.5 : d;
+      if (!best || w < best.w) best = { a, d, w };
     }
     if (best) this.facing = best.a;
     else if (mv.len > 0.1) this.facing = Math.atan2(mv.x, mv.z);
@@ -366,7 +372,7 @@ export class PlayerSim implements Targetable {
           : sectorHit(this.pos, this.facing, s.range, s.arcDeg, tg.pos, tg.radius);
       if (!hit) continue;
       this.hitSet.add(tg.id);
-      this.combatT = T.player.combatWindow;
+      if (!tg.prop) this.combatT = T.player.combatWindow;
 
       const dx = tg.pos.x - this.pos.x;
       const dz = tg.pos.z - this.pos.z;
@@ -383,6 +389,7 @@ export class PlayerSim implements Targetable {
 
       // 攻擊方自己的頓幀（目標的頓幀由目標自己處理）
       this.hitstop = Math.max(this.hitstop, s.hitstop * (res.broke ? 2.2 : 1) * T.hitstopScale);
+      if (tg.prop) continue;
       this.resonance = Math.min(100, this.resonance + s.damage * T.link.resonancePerDamage);
       this.world.bus.emit('hit', {
         source: 'player',
@@ -466,7 +473,7 @@ export class PlayerSim implements Targetable {
   // ───────────────────────── 聯攜技 ─────────────────────────
 
   private tryLink(): boolean {
-    if (this.bufLink <= 0 || this.state === 'hurt' || this.state === 'link') return false;
+    if (this.bufLink <= 0 || !this.alive || this.state === 'hurt' || this.state === 'link') return false;
     this.bufLink = 0;
     if (this.resonance < T.link.cost) {
       this.world.bus.emit('linkDenied', { actor: this.id, reason: 'resonance' });
@@ -564,6 +571,7 @@ export class PlayerSim implements Targetable {
       const dz = tg.pos.z - this.pos.z;
       const dl = Math.hypot(dx, dz) || 1;
       const res = tg.receiveHit({ spec, dirX: dx / dl, dirZ: dz / dl, heavy: h.final, breakBonus: 1, breakExtend: 0 });
+      if (tg.prop) continue;
       this.world.bus.emit('hit', {
         source: 'player',
         attacker: this.id,
@@ -598,7 +606,7 @@ export class PlayerSim implements Targetable {
 
   /** 敵人攻擊命中判定時呼叫。多人時由「被攻擊的玩家自己的電腦」判定 */
   receiveEnemyHit(damage: number, from: THREE.Vector3): EnemyHitResult {
-    if (this.state === 'link') return 'dodged';
+    if (this.state === 'link' || !this.alive) return 'dodged';
     if (this.state === 'dodge' && this.t < T.dodge.iframes) {
       // 同一次閃避躲過多個攻擊時，完美閃避只觸發一次
       if (this.t <= T.dodge.perfectWindow && !this.perfectThisDodge) {
@@ -613,20 +621,20 @@ export class PlayerSim implements Targetable {
     this.combatT = T.player.combatWindow;
     const dmg = this.damageFilter ? this.damageFilter(damage) : damage;
     if (dmg <= 0) return 'blocked';
-    this.hp -= dmg;
+    this.hp = Math.max(0, this.hp - dmg);
     this.hurtInvulnT = T.player.hurtInvuln;
     this.knockVel.set(this.pos.x - from.x, 0, this.pos.z - from.z).normalize().multiplyScalar(T.player.hurtKnock);
-    this.enter('hurt');
     const down = this.hp <= 0;
-    // M0/M1：倒下直接復原（之後副本會改成倒地與救援）
-    if (down) this.hp = T.player.maxHp;
-    this.world.bus.emit('hurt', { actor: this.id, x: this.pos.x, z: this.pos.z, damage: dmg, down });
+    // 試煉中倒下就爬不起來；訓練場直接復原
+    const revived = down && !this.world.trial.active;
+    if (revived) this.hp = T.player.maxHp;
+    this.enter(down && !revived ? 'down' : 'hurt');
+    this.world.bus.emit('hurt', { actor: this.id, x: this.pos.x, z: this.pos.z, damage: dmg, down, revived });
     return 'hit';
   }
 
   private resolveCollisions(): void {
-    for (const tg of this.world.targets) {
-      if (!tg.alive) continue;
+    for (const tg of this.world.obstacles) {
       const dx = this.pos.x - tg.pos.x;
       const dz = this.pos.z - tg.pos.z;
       const d = Math.hypot(dx, dz);
@@ -636,8 +644,7 @@ export class PlayerSim implements Targetable {
         this.pos.z = tg.pos.z + (dz / d) * min;
       }
     }
-    const r = Math.hypot(this.pos.x, this.pos.z);
-    if (r > ARENA_RADIUS) this.pos.multiplyScalar(ARENA_RADIUS / r);
+    this.world.confine(this.pos);
     this.pos.y = 0;
   }
 }

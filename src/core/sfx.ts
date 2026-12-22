@@ -174,6 +174,22 @@ export class Sfx {
     this.tone(1568, 0.7, 'sine', 0.12, 2093);
   }
 
+  /** 三座星燈音高不同 */
+  lamp(index: number): void {
+    const f = [784, 988, 1175][index] ?? 784;
+    this.tone(f, 0.6, 'sine', 0.2, f);
+    this.tone(f * 2, 0.5, 'triangle', 0.08, f * 2);
+  }
+
+  lampOut(): void {
+    this.tone(520, 0.35, 'triangle', 0.12, 220);
+  }
+
+  pickup(rare: boolean): void {
+    this.tone(1318, 0.12, 'sine', 0.1, 1760);
+    if (rare) this.tone(1760, 0.6, 'triangle', 0.16, 2637);
+  }
+
   hurt(): void {
     this.tone(260, 0.18, 'square', 0.15, 120);
   }

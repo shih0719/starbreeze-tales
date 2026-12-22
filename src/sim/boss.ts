@@ -3,7 +3,8 @@ import type { HitInfo, HitResult } from '../core/types';
 import { angleDiff, angleTo, circleHit, DEG, dist, facingVec, sectorHit } from '../combat/shapes';
 import { selectTarget } from './targeting';
 import { EnemySim } from './enemy';
-import { ARENA_RADIUS, type PlayerSim } from './player';
+import type { PlayerSim } from './player';
+import { clampCircle } from './trialMap';
 import { WhirlwindSim } from './whirlwind';
 import type { SimWorld } from './world';
 
@@ -147,9 +148,7 @@ export class BossSim extends EnemySim {
         break;
     }
 
-    const max = ARENA_RADIUS - this.radius;
-    const r = Math.hypot(this.pos.x, this.pos.z);
-    if (r > max) this.pos.multiplyScalar(max / r);
+    clampCircle(this.pos, this.world.area, this.radius);
   }
 
   private turnToward(tg: PlayerSim, dt: number): void {

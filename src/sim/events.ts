@@ -44,7 +44,7 @@ export interface EventMap {
   chargeLevel: { actor: string; x: number; z: number; level: number };
   dodge: { actor: string };
   perfectDodge: { actor: string; x: number; z: number };
-  hurt: { actor: string; x: number; z: number; damage: number; down: boolean };
+  hurt: { actor: string; x: number; z: number; damage: number; down: boolean; /** 倒下後立刻復原（訓練場） */ revived: boolean };
   /** 露米盾之型完整格擋 */
   blocked: { actor: string; x: number; z: number };
   heal: { actor: string; x: number; z: number; amount: number };
@@ -83,6 +83,22 @@ export interface EventMap {
   whirlwindEnd: { x: number; z: number };
   waveStart: { index: number; total: number };
   waveClear: { index: number; total: number; last: boolean };
+  /** 玩家被移到別處，鏡頭要直接跟上 */
+  warp: { x: number; z: number };
+  trialStart: Record<string, never>;
+  /** 房間封鎖，戰鬥開始 */
+  roomLock: { x: number; z: number; r: number };
+  /** 房間通過；stage = 新的進度 */
+  roomClear: { stage: number };
+  /** 踩下風向機關，浮橋開始轉 */
+  windPlate: { index: number; x: number; z: number };
+  lampLit: { index: number; x: number; z: number };
+  lampOut: { index: number; x: number; z: number };
+  /** 三座星燈同時點亮 */
+  lampsDone: { x: number; z: number; r: number };
+  pickup: { kind: 'dust' | 'gear'; amount: number; x: number; z: number };
+  trialFail: { stage: number };
+  trialClear: { time: number; stars: number };
 }
 
 export type EventName = keyof EventMap;

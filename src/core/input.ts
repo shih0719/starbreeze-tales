@@ -10,6 +10,11 @@ const DODGE = ['Space', 'ShiftLeft', 'ShiftRight', 'KeyL', 'Pad0'];
 const RESET = ['KeyR', 'Pad9'];
 const WAVES = ['KeyT', 'Pad8'];
 const BOSS = ['KeyB', 'Pad10'];
+/** 訓練場：進入試煉；試煉中：開關暫停選單 */
+const TRIAL = ['KeyG', 'Escape', 'Pad11'];
+const MENU_PREV = ['ArrowUp', 'ArrowLeft', 'KeyW', 'KeyA', 'Pad12', 'Pad14'];
+const MENU_NEXT = ['ArrowDown', 'ArrowRight', 'KeyS', 'KeyD', 'Pad13', 'Pad15'];
+const MENU_OK = ['Enter', 'Space', 'Pad0'];
 const WEAPON_PREV = ['KeyQ', 'Pad4'];
 const WEAPON_NEXT = ['KeyE', 'Pad5'];
 const LUMI_FORMS = [
@@ -33,6 +38,7 @@ export class Input {
   private resetFlag = false;
   private wavesFlag = false;
   private bossFlag = false;
+  private trialKey: string | null = null;
   private padPrev: boolean[] = [];
   private padX = 0;
   private padZ = 0;
@@ -64,6 +70,7 @@ export class Input {
     if (RESET.includes(code)) this.resetFlag = true;
     if (WAVES.includes(code)) this.wavesFlag = true;
     if (BOSS.includes(code)) this.bossFlag = true;
+    if (TRIAL.includes(code)) this.trialKey = code;
   }
 
   private release(code: string): void {
@@ -114,6 +121,21 @@ export class Input {
     const r = this.bossFlag;
     this.bossFlag = false;
     return r;
+  }
+
+  /** 是否按過「試煉／暫停」；回傳按下的鍵 */
+  consumeTrial(): string | null {
+    const r = this.trialKey;
+    this.trialKey = null;
+    return r;
+  }
+
+  /** 選單開著時取代 sample()：讀取選單操作並清除「按下」狀態 */
+  sampleMenu(): { move: -1 | 0 | 1; ok: boolean } {
+    const move = this.anyPressed(MENU_PREV) ? -1 : this.anyPressed(MENU_NEXT) ? 1 : 0;
+    const ok = this.anyPressed(MENU_OK);
+    this.pressed.clear();
+    return { move, ok };
   }
 
   private anyPressed(codes: string[]): boolean {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { circleHit, type Vec2 } from '../combat/shapes';
-import { ARENA_RADIUS } from './player';
+import { inCircle } from './trialMap';
 import type { SimWorld } from './world';
 
 // 敵方投射物：直線飛行，命中或被格擋就消失，被閃過則繼續飛。
@@ -47,6 +47,6 @@ export class ProjectileSim {
         return;
       }
     }
-    if (this.t >= LIFE || Math.hypot(this.pos.x, this.pos.z) > ARENA_RADIUS + 1) this.removed = true;
+    if (this.t >= LIFE || !inCircle(this.pos, this.world.area, 1)) this.removed = true;
   }
 }

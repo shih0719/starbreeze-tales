@@ -4,7 +4,8 @@ import type { HitInfo } from '../core/types';
 import { angleDiff, angleTo, circleHit, dist, facingVec } from '../combat/shapes';
 import { selectTarget } from './targeting';
 import { EnemySim, type MobKind } from './enemy';
-import { ARENA_RADIUS, type PlayerSim } from './player';
+import type { PlayerSim } from './player';
+import { clampCircle } from './trialMap';
 import type { SimWorld } from './world';
 
 // 雜兵的邏輯層。三種雜兵共用同一套狀態機，差別在走位距離與出手方式：
@@ -41,7 +42,7 @@ export class MobSim extends EnemySim {
     this.strafe = world.rand() < 0.5 ? 1 : -1;
     // 首次出手時間錯開，避免同一波同時攻擊
     this.cd = this.def.cooldown * (0.2 + 0.6 * world.rand());
-    this.facing = this.prevFacing = angleTo(this.pos, { x: 0, z: 0 });
+    this.facing = this.prevFacing = angleTo(this.pos, world.area);
   }
 
   get def(): MobDef {
@@ -244,11 +245,6 @@ export class MobSim extends EnemySim {
   }
 
   clampToArena(): void {
-    const max = ARENA_RADIUS - this.radius;
-    const r = Math.hypot(this.pos.x, this.pos.z);
-    if (r > max) {
-      this.pos.x *= max / r;
-      this.pos.z *= max / r;
-    }
+    clampCircle(this.pos, this.world.area, this.radius);
   }
 }

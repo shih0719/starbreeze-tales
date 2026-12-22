@@ -156,7 +156,7 @@ export class LumiSim {
 
   private updateHeal(dt: number): void {
     const p = this.owner;
-    if (p.hp >= T.player.maxHp) {
+    if (!p.alive || p.hp >= T.player.maxHp) {
       this.healT = 0;
       return;
     }
@@ -171,7 +171,7 @@ export class LumiSim {
     let best: Hittable | null = null;
     let bd = Infinity;
     for (const tg of this.world.targets) {
-      if (!tg.alive) continue;
+      if (!tg.alive || tg.prop) continue;
       const d = dist(this.owner.pos, tg.pos);
       if (d <= T.lumi.blade.range && d < bd) {
         bd = d;
@@ -185,7 +185,7 @@ export class LumiSim {
     this.modeT += dt;
     if (this.mode === 'follow') {
       this.bladeT += dt;
-      if (this.bladeT < T.lumi.blade.interval || !this.owner.inCombat) return;
+      if (this.bladeT < T.lumi.blade.interval || !this.owner.inCombat || !this.owner.alive) return;
       const tg = this.findTarget();
       if (!tg) return;
       this.bladeT = 0;
