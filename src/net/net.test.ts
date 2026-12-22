@@ -5,6 +5,7 @@ import { NO_INPUT, SIM_DT, SimWorld } from '../sim/world';
 import type { EventMap, EventName } from '../sim/events';
 import { FakeNetwork } from './fakeLink';
 import { EVENT_CHECKS, eventCheck, guestMaySend, type NetEvent } from './events';
+import { newRoomCode, parseRoomCode } from './peerTransport';
 import { cleanName, decodeGuest, decodeHost, encode, helloVersion, PROTOCOL, tuningHash, type GuestMsg } from './protocol';
 
 const loadout = { ...EMPTY_LOADOUT, crests: ['smash', null] as ['smash', null], points: { edge: 5, grit: 0, star: 0 } };
@@ -185,5 +186,14 @@ describe('network events', () => {
     world.trial.start();
     play(60);
     expect(seen.size).toBeGreaterThan(30);
+  });
+});
+
+describe('room codes', () => {
+  it('accepts sloppy typing and rejects look-alike characters', () => {
+    const code = newRoomCode();
+    expect(parseRoomCode(code)).toBe(code);
+    expect(parseRoomCode(` ${code.slice(0, 3).toLowerCase()}-${code.slice(3)} `)).toBe(code);
+    for (const bad of ['', 'ABC', 'ABCDE0', 'ABCDEFG', '房號房號房號']) expect(parseRoomCode(bad), bad).toBeNull();
   });
 });

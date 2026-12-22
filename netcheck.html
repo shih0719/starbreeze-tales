@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>連線測試</title>
+    <style>
+      body { font: 16px/1.6 'Noto Sans TC', 'Microsoft JhengHei', system-ui, sans-serif; color: #3b3150; max-width: 560px; margin: 32px auto; padding: 0 16px; }
+      button, input { font: inherit; padding: 6px 14px; border: 2px solid #3b3150; border-radius: 10px; background: #fff; color: inherit; }
+      input { width: 8em; text-transform: uppercase; }
+      #code { font-size: 28px; font-weight: 800; letter-spacing: 4px; }
+      pre { white-space: pre-wrap; background: #f4f0fa; border-radius: 10px; padding: 12px; min-height: 8em; }
+    </style>
+  </head>
+  <body>
+    <h1>連線測試</h1>
+    <p>檢查兩台電腦能不能直接連線。一台按「建立房間」，另一台輸入房號加入，等 10 秒看結果。</p>
+    <p><button id="host">建立房間</button> <span id="code"></span></p>
+    <p><input id="room" maxlength="8" placeholder="房號" aria-label="房號" /> <button id="join">加入</button></p>
+    <pre id="log" role="status"></pre>
+    <script type="module" src="/src/net/netcheck.ts"></script>
+  </body>
+</html>
