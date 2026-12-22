@@ -6,6 +6,8 @@
 
 > 目前進度：**M3 養成迴圈**（訓練場、三波雜兵戰、Boss 戰、試煉「風車殘響之間」、紋章／附魔／配點與存檔）。試煉可以兩人連線（第一版）。地圖尚未實作。
 
+線上版：<https://shih0719.github.io/starbreeze-tales/>（推送到 `main` 後自動更新）
+
 ## 快速開始
 
 需要 Node.js 20 以上。
@@ -19,6 +21,7 @@ npm run dev      # 開發伺服器，預設 http://localhost:5173
 |---|---|
 | `npm run dev` | 啟動開發伺服器（熱更新） |
 | `npm run build` | 型別檢查並建置到 `dist/` |
+| `npm run preview` | 在本機檢查建置結果（網址含 `/starbreeze-tales/`） |
 | `npm run typecheck` | 只做型別檢查 |
 | `npm test` | 執行單元測試（Vitest） |
 
