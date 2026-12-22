@@ -11,6 +11,13 @@ export interface WorldBar {
   dispose(): void;
 }
 
+/** 隊友頭上的名牌：名字與血條 */
+export interface NameTag {
+  readonly anchor: THREE.Vector3;
+  set(name: string, hp: number): void;
+  dispose(): void;
+}
+
 interface FloatNum {
   el: HTMLDivElement;
   pos: THREE.Vector3;
@@ -36,7 +43,7 @@ export class Hud {
   private readonly flashEl: HTMLElement;
   private readonly stateEl: HTMLElement;
   private nums: FloatNum[] = [];
-  private bars: { bar: WorldBar; el: HTMLElement }[] = [];
+  private bars: { bar: { readonly anchor: THREE.Vector3 }; el: HTMLElement }[] = [];
   private combo = 0;
   private comboT = 0;
 
@@ -169,6 +176,32 @@ export class Hud {
     };
     this.bars.push({ bar, el });
     return bar;
+  }
+
+  createTag(color: number): NameTag {
+    const el = document.createElement('div');
+    el.className = 'tag';
+    const name = document.createElement('span');
+    const hp = document.createElement('i');
+    const bar = document.createElement('div');
+    bar.append(hp);
+    el.append(name, bar);
+    el.style.setProperty('--slot', `#${color.toString(16).padStart(6, '0')}`);
+    this.world.appendChild(el);
+    const tag: NameTag = {
+      anchor: new THREE.Vector3(),
+      // 名字來自其他玩家，只能用 textContent
+      set: (text, ratio) => {
+        if (name.textContent !== text) name.textContent = text;
+        hp.style.width = `${ratio * 100}%`;
+      },
+      dispose: () => {
+        el.remove();
+        this.bars = this.bars.filter((b) => b.bar !== tag);
+      },
+    };
+    this.bars.push({ bar: tag, el });
+    return tag;
   }
 
   banner(text: string, kind: BannerKind): void {

@@ -45,6 +45,15 @@
       .wbar-st i { background: #ffd166; }
       .wbar.broken .wbar-st i { background: #ff8be0; animation: glow 0.25s infinite alternate; }
 
+      /* 隊友名牌 */
+      .tag { position: absolute; left: 0; top: 0; width: 84px; text-align: center; }
+      .tag span {
+        font-size: 13px; font-weight: 800; color: #fff; white-space: nowrap;
+        -webkit-text-stroke: 3px #3b3150; paint-order: stroke fill;
+      }
+      .tag > div { height: 7px; border: 2px solid #3b3150; border-radius: 5px; background: #f2eef8; overflow: hidden; }
+      .tag i { display: block; height: 100%; background: var(--slot); }
+
       /* 傷害數字 */
       .dmg {
         position: absolute; left: 0; top: 0; font-weight: 900; font-size: 22px; color: #fff;

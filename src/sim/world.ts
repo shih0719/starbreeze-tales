@@ -145,6 +145,13 @@ export class SimWorld {
     return p;
   }
 
+  removePlayer(id: string): void {
+    const i = this.players.findIndex((p) => p.id === id);
+    if (i < 0) return;
+    this.players.splice(i, 1);
+    this.lumis.splice(i, 1);
+  }
+
   lumiOf(p: PlayerSim): LumiSim {
     return this.lumis.find((l) => l.owner === p)!;
   }

@@ -19,10 +19,10 @@ export interface PresentationDeps {
   sfx: Sfx;
   time: TimeCtl;
   shake: (amount: number) => void;
-  /** 本機操作的玩家 id */
-  localId: string;
+  /** 本機操作的玩家 id（加入別人的房間時會改變） */
+  localId: () => string;
   /** 單機時完美閃避會真的放慢邏輯時間；多人時只保留畫面效果 */
-  singlePlayer: boolean;
+  singlePlayer: () => boolean;
   /** 鏡頭拉近（1 = 原本距離），持續秒數 */
   cameraZoom: (scale: number, seconds: number) => void;
 }
@@ -40,16 +40,25 @@ const CREST_COLOR: Record<CrestId, number> = {
   windmill: COLOR.perfect,
 };
 
+/** 隊友動作音效的音量倍率 */
+const MATE_VOLUME = 0.35;
+
 const v = new THREE.Vector3();
 const at = (x: number, y: number, z: number) => v.set(x, y, z);
 
 export function attachPresentation(d: PresentationDeps): () => void {
   const { bus, fx, hud, sfx } = d;
-  const local = (id: string) => id === d.localId;
+  const local = (id: string) => id === d.localId();
+  /** 某位玩家造成的震屏：隊友的動作不震動自己的鏡頭 */
+  const shakeBy = (id: string, amount: number) => {
+    if (local(id)) d.shake(amount);
+  };
+  /** 某位玩家造成的音效：隊友的比較小聲 */
+  const soundBy = (id: string, play: () => void) => sfx.at(local(id) ? 1 : MATE_VOLUME, play);
 
   const unsubs = [
     bus.on('swing', (e) => {
-      sfx.swing(e.heavy, e.speed);
+      soundBy(e.actor, () => sfx.swing(e.heavy, e.speed));
       const life = Math.max(0.1, Math.min(0.26, 0.2 / e.speed));
       const fxv = { x: Math.sin(e.facing), z: Math.cos(e.facing) };
       if (e.shape === 'circle') {
@@ -57,7 +66,7 @@ export function attachPresentation(d: PresentationDeps): () => void {
         fx.shockwave(c, e.range, COLOR.charge2, 0.4);
         fx.shockwave(c, e.range * 0.6, COLOR.charge1, 0.3);
         fx.slash(e, e.facing, e.swing, 2.2, COLOR.charge1, life);
-        d.shake(0.25);
+        shakeBy(e.actor, 0.25);
         if (T.debug.showHitboxes) fx.debugCircle(c, e.range, e.active);
       } else {
         fx.slash(e, e.facing, e.swing, e.range, e.enchant ? ELEMENT[e.enchant] : e.heavy ? COLOR.charge1 : COLOR.physical, life);
@@ -69,8 +78,8 @@ export function attachPresentation(d: PresentationDeps): () => void {
       hud.popNumber(at(e.x, 2.3, e.z), e.crit ? `${e.damage}！` : String(e.damage), e.wasBroken ? 'b' : e.heavy ? 'h' : 'n');
       if (local(e.attacker) && e.source !== 'effect') hud.registerHit();
       if (e.source === 'player') {
-        sfx.hit(Math.min(1, e.damage / 50));
-        d.shake(e.shake);
+        soundBy(e.attacker, () => sfx.hit(Math.min(1, e.damage / 50)));
+        shakeBy(e.attacker, e.shake);
         fx.spark(at(e.x, 1.1, e.z), e.wasBroken ? COLOR.star : COLOR.physical, e.heavy ? 14 : 8, e.heavy ? 9 : 7);
       }
     }),
@@ -100,7 +109,7 @@ export function attachPresentation(d: PresentationDeps): () => void {
         for (const r of [3, 5, 8]) fx.shockwave(e, r, COLOR.charge1, 0.4 + r * 0.06);
         fx.spark(at(e.x, 1.8, e.z), COLOR.charge1, 50, 13);
         d.shake(1);
-        if (d.singlePlayer) d.time.addSlowmo(0.9, 0.25);
+        if (d.singlePlayer()) d.time.addSlowmo(0.9, 0.25);
         return;
       }
       if (e.kind !== 'dummy') {
@@ -116,17 +125,19 @@ export function attachPresentation(d: PresentationDeps): () => void {
 
     bus.on('chargeLevel', (e) => {
       const c = e.level === 2 ? COLOR.charge2 : COLOR.charge1;
-      sfx.charge(e.level);
+      if (local(e.actor)) sfx.charge(e.level);
       fx.shockwave(e, e.level === 2 ? 2.2 : 1.5, c, 0.25);
       fx.spark(at(e.x, 1.2, e.z), c, 10, 4);
     }),
 
-    bus.on('dodge', () => sfx.dodge()),
+    bus.on('dodge', (e) => {
+      if (local(e.actor)) sfx.dodge();
+    }),
 
     bus.on('perfectDodge', (e) => {
       fx.shockwave(e, 2.6, COLOR.perfect, 0.45);
       if (!local(e.actor)) return;
-      if (d.singlePlayer) d.time.addSlowmo(T.dodge.slowmo, T.dodge.slowmoScale);
+      if (d.singlePlayer()) d.time.addSlowmo(T.dodge.slowmo, T.dodge.slowmoScale);
       hud.banner('完美閃避', 'perfect');
       hud.flash('perfect');
       sfx.perfect();
@@ -147,8 +158,8 @@ export function attachPresentation(d: PresentationDeps): () => void {
       hud.popNumber(at(e.x, 1.9, e.z), '格擋', 'g');
       fx.shockwave(e, 1.8, c, 0.35);
       fx.spark(at(e.x, 1.0, e.z), c, 16, 6);
-      sfx.block();
-      if (local(e.actor)) d.shake(0.12);
+      soundBy(e.actor, () => sfx.block());
+      shakeBy(e.actor, 0.12);
     }),
 
     bus.on('heal', (e) => {
@@ -185,7 +196,7 @@ export function attachPresentation(d: PresentationDeps): () => void {
       const c = LUMI_FORMS[2].color;
       fx.spark(at(e.x, e.y, e.z), c, e.broke ? 18 : 7, 5);
       fx.slash(e, e.facing, 'hL', 1.0, c, 0.14);
-      sfx.lumiHit();
+      soundBy(e.owner, () => sfx.lumiHit());
     }),
 
     bus.on('blockReady', (e) => {
@@ -198,7 +209,7 @@ export function attachPresentation(d: PresentationDeps): () => void {
       fx.shockwave(e, 3.2, f.color, 0.45);
       fx.shockwave(e, 1.8, 0xffffff, 0.3);
       fx.spark(at(e.x, 1.2, e.z), f.color, 24, 6);
-      sfx.linkStart(e.form);
+      soundBy(e.actor, () => sfx.linkStart(e.form));
       if (!local(e.actor)) return;
       hud.banner(e.enchant ? `${e.name}・${LINK_VARIANT[e.enchant][e.form]}` : e.name, 'link');
       hud.flash('link');
@@ -215,13 +226,13 @@ export function attachPresentation(d: PresentationDeps): () => void {
       if (e.final) {
         fx.shockwave(e, e.radius * 1.4, 0xffffff, 0.4);
         fx.spark(at(e.x, 1.0, e.z), f.color, 30, 11);
-        sfx.linkFinal();
-        d.shake(0.8);
+        soundBy(e.actor, () => sfx.linkFinal());
+        shakeBy(e.actor, 0.8);
         if (local(e.actor)) hud.flash('link');
       } else {
         fx.spark(at(e.x, 1.0, e.z), f.color, 8, 6);
-        sfx.hit(0.4);
-        d.shake(0.15);
+        soundBy(e.actor, () => sfx.hit(0.4));
+        shakeBy(e.actor, 0.15);
       }
     }),
 
@@ -348,7 +359,7 @@ export function attachPresentation(d: PresentationDeps): () => void {
     bus.on('crestStart', (e) => {
       const c = CREST_COLOR[e.crest];
       fx.shockwave(e, 1.6, c, 0.3);
-      sfx.crest(e.crest === 'smash' || e.crest === 'guard');
+      soundBy(e.actor, () => sfx.crest(e.crest === 'smash' || e.crest === 'guard'));
       if (e.crest === 'dash' || e.crest === 'starRush') fx.slash(e, e.facing, 'hR', 2.0, c, 0.22);
       if (local(e.actor)) hud.banner(T.crests[e.crest].name, 'info');
     }),
@@ -357,20 +368,20 @@ export function attachPresentation(d: PresentationDeps): () => void {
       fx.shockwave(e, e.radius, c, e.final ? 0.4 : 0.2);
       if (e.crest === 'whirl' || e.crest === 'windmill') {
         fx.slash(e, Math.random() * Math.PI * 2, 'hR', e.radius, c, 0.18);
-        sfx.swing(e.final, 1.2);
+        soundBy(e.actor, () => sfx.swing(e.final, 1.2));
       } else {
         fx.shockwave(e, e.radius * 0.6, 0xffffff, 0.3);
         fx.spark(at(e.x, 0.6, e.z), c, 18, 8);
-        sfx.enemyStrike();
-        d.shake(0.3);
+        soundBy(e.actor, () => sfx.enemyStrike());
+        shakeBy(e.actor, 0.3);
       }
     }),
     bus.on('crestGuard', (e) => {
       hud.popNumber(at(e.x, 1.9, e.z), '擋下', 'g');
       fx.shockwave(e, 2.4, CREST_COLOR.guard, 0.4);
       fx.spark(at(e.x, 1.1, e.z), CREST_COLOR.guard, 22, 8);
-      sfx.guard();
-      if (local(e.actor)) d.shake(0.25);
+      soundBy(e.actor, () => sfx.guard());
+      shakeBy(e.actor, 0.25);
     }),
     bus.on('crestDenied', (e) => {
       if (!local(e.actor)) return;
@@ -380,19 +391,19 @@ export function attachPresentation(d: PresentationDeps): () => void {
     bus.on('ignite', (e) => {
       fx.shockwave(e, e.radius, ELEMENT.fire, 0.4);
       fx.spark(at(e.x, 0.4, e.z), ELEMENT.fire, 18, 6);
-      sfx.fire();
+      soundBy(e.actor, () => sfx.fire());
     }),
     bus.on('chilled', (e) => {
       fx.spark(at(e.x, 1.0, e.z), ELEMENT.ice, 12, 4);
-      sfx.ice();
+      soundBy(e.actor, () => sfx.ice());
     }),
     bus.on('thunderReady', (e) => fx.spark(at(e.x, 1.2, e.z), ELEMENT.thunder, 16, 5)),
     bus.on('lightning', (e) => {
       fx.bolt(e, ELEMENT.thunder);
       fx.shockwave(e, e.radius, ELEMENT.thunder, 0.35);
       fx.spark(at(e.x, 0.5, e.z), ELEMENT.thunder, 16, 9);
-      sfx.thunder();
-      d.shake(0.3);
+      soundBy(e.actor, () => sfx.thunder());
+      shakeBy(e.actor, 0.3);
     }),
     bus.on('shock', (e) => fx.shockwave(e, e.radius, COLOR.charge2, 0.45)),
   );

@@ -414,5 +414,10 @@ export class PlayerView {
     this.disposed = true;
     for (const u of this.unsubs) u();
     this.group.removeFromParent();
+    this.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      for (const m of [o.material].flat() as THREE.Material[]) m.dispose();
+    });
   }
 }

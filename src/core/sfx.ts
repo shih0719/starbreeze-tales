@@ -6,6 +6,8 @@ export class Sfx {
   private ac: AudioContext | null = null;
   private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
+  /** 正在播放的音效的音量倍率（隊友的動作比較小聲） */
+  private level = 1;
 
   /** 瀏覽器要求使用者互動後才能播放音訊 */
   unlock(): void {
@@ -19,6 +21,14 @@ export class Sfx {
       for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
     }
     if (this.ac.state === 'suspended') void this.ac.resume();
+  }
+
+  /** 以較小的音量播放 play 裡的音效 */
+  at(level: number, play: () => void): void {
+    const before = this.level;
+    this.level = level;
+    play();
+    this.level = before;
   }
 
   private ready(): AudioContext | null {
@@ -36,7 +46,7 @@ export class Sfx {
     o.frequency.setValueAtTime(freq, t);
     if (toFreq) o.frequency.exponentialRampToValueAtTime(toFreq, t + dur);
     const g = ac.createGain();
-    g.gain.setValueAtTime(gain, t);
+    g.gain.setValueAtTime(gain * this.level, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g).connect(this.master!);
     o.start(t);
@@ -54,7 +64,7 @@ export class Sfx {
     f.frequency.setValueAtTime(freq, t);
     if (toFreq) f.frequency.exponentialRampToValueAtTime(toFreq, t + dur);
     const g = ac.createGain();
-    g.gain.setValueAtTime(gain, t);
+    g.gain.setValueAtTime(gain * this.level, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(f).connect(g).connect(this.master!);
     src.start(t, Math.random() * 0.5);
@@ -161,8 +171,9 @@ export class Sfx {
   /** 聯攜技發動：上升的和弦 */
   linkStart(form: number): void {
     const root = [392, 440, 523][form] ?? 440;
+    const { level } = this;
     [1, 1.25, 1.5, 2].forEach((m, i) => {
-      setTimeout(() => this.tone(root * m, 0.35, 'triangle', 0.14, root * m * 1.01), i * 55);
+      setTimeout(() => this.at(level, () => this.tone(root * m, 0.35, 'triangle', 0.14, root * m * 1.01)), i * 55);
     });
     this.noise(0.5, 0.2, 'bandpass', 800, 4000);
   }

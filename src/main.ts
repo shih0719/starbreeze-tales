@@ -23,7 +23,7 @@ import type { WhirlwindSim } from './sim/whirlwind';
 import type { FireZoneSim } from './sim/effects';
 import type { EnemySim, MobKind } from './sim/enemy';
 import type { ProjectileSim } from './sim/projectile';
-import { PlayerView } from './view/playerView';
+import { PartyView } from './view/partyView';
 import type { EnemyView } from './view/enemyView';
 import { DummyView } from './view/dummyView';
 import { MobView } from './view/mobView';
@@ -31,9 +31,9 @@ import { BossView } from './view/bossView';
 import { WhirlwindView } from './view/whirlwindView';
 import { ProjectileView } from './view/projectileView';
 import { ZoneView } from './view/zoneView';
-import { LumiView } from './view/lumiView';
 import { TrialView } from './view/trialView';
 import { attachPresentation } from './view/presentation';
+import { MATE_ID, mateInput } from './sim/mate';
 import { buildArena } from './world/arena';
 
 // ───────────── 渲染基礎 ─────────────
@@ -90,8 +90,7 @@ const lumi = world.lumiOf(player);
 
 const arena = buildArena(scene);
 const trialView = new TrialView(scene, world.trial);
-const playerView = new PlayerView(scene, player, world.bus, fx);
-const lumiView = new LumiView(scene, lumi, playerView, fx);
+const party = new PartyView(scene, world, fx, hud, () => LOCAL_ID, () => '練習夥伴');
 const enemyViews = new Map<EnemySim, EnemyView>();
 const projectileViews = new Map<ProjectileSim, ProjectileView>();
 const whirlwindViews = new Map<WhirlwindSim, WhirlwindView>();
@@ -106,8 +105,8 @@ attachPresentation({
   shake: (a) => {
     shakeAmt = Math.max(shakeAmt, a * T.shakeScale);
   },
-  localId: LOCAL_ID,
-  singlePlayer: true,
+  localId: () => LOCAL_ID,
+  singlePlayer: () => true,
   cameraZoom: (scale, seconds) => {
     zoomTarget = scale;
     zoomHold = seconds;
@@ -173,8 +172,12 @@ function applyLoadout(): void {
 }
 
 const camp = new Camp(profile, applyLoadout);
-world.bus.on('weaponChanged', save);
-world.bus.on('lumiForm', save);
+world.bus.on('weaponChanged', (e) => {
+  if (e.actor === LOCAL_ID) save();
+});
+world.bus.on('lumiForm', (e) => {
+  if (e.owner === LOCAL_ID) save();
+});
 
 /** 這次試煉帶回的獎勵換到幾點配點（結算畫面用） */
 let gainedPoints = 0;
@@ -523,6 +526,13 @@ const actions = {
     menu.close();
     resetAll();
   },
+  toggleMate: () => {
+    if (world.trial.active) return;
+    if (world.players.some((p) => p.id === MATE_ID)) return world.removePlayer(MATE_ID);
+    const mate = world.addPlayer(MATE_ID);
+    mate.setLoadout(profile.loadout);
+    mate.reset(player.pos.x + 1.5, player.pos.z);
+  },
   fillResonance: () => {
     player.resonance = player.stats.maxResonance;
   },
@@ -550,6 +560,7 @@ for (const kind of ['charger', 'shooter', 'brute'] as MobKind[]) {
 }
 gui.add(actions, 'addDummy').name('＋ 新增木樁（不攻擊）');
 gui.add(actions, 'removeExtras').name('移除額外敵人');
+gui.add(actions, 'toggleMate').name('練習夥伴 加入／離開（測試用）');
 gui.add(actions, 'fillResonance').name('共鳴補滿（測試用）');
 gui.add(actions, 'reset').name('重置場地（R）');
 gui.add(actions, 'resetTuning').name('數值還原預設');
@@ -572,7 +583,7 @@ let lastT = performance.now();
 const camTarget = new THREE.Vector3().copy(player.pos);
 const lookAt = new THREE.Vector3();
 const debugEl = document.getElementById('debug-toggle') as HTMLInputElement | null;
-const inputs = (id: string): PlayerInput => (id === LOCAL_ID ? localInput : NO_INPUT);
+const inputs = (id: string): PlayerInput => (id === LOCAL_ID ? localInput : id === MATE_ID ? mateInput(world, id) : NO_INPUT);
 let localInput: PlayerInput = NO_INPUT;
 
 function frame(): void {
@@ -617,8 +628,7 @@ function frame(): void {
   syncWeaponSel();
 
   // 畫面：每幀插值
-  playerView.update(alpha, simDt);
-  lumiView.update(alpha, simDt);
+  party.update(alpha, simDt);
   syncViews(world.enemies, enemyViews, createEnemyView);
   syncViews(world.projectiles, projectileViews, (p) => new ProjectileView(scene, p));
   syncViews(world.hazards, whirlwindViews, (h) => new WhirlwindView(scene, h));
@@ -634,7 +644,7 @@ function frame(): void {
 
   // 鏡頭跟隨 + 震屏（震屏用真實時間衰減）
   if (snapCamera) camTarget.copy(player.pos);
-  else camTarget.lerp(playerView.drawPos, 1 - Math.exp(-7 * realDt));
+  else camTarget.lerp(party.drawPos(LOCAL_ID), 1 - Math.exp(-7 * realDt));
   snapCamera = false;
   if (zoomHold > 0) zoomHold -= realDt;
   else {
