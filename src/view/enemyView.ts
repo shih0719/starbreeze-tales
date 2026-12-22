@@ -104,7 +104,9 @@ export abstract class EnemyView {
     if (this.flashT > 0) this.flashT -= dt;
     const f = Math.max(0, this.flashT) / 0.12;
     const tint = sim.broken ? 0.25 + Math.sin(this.time * 10) * 0.1 : 0;
-    for (const mat of this.mats) mat.emissive.setRGB(f + tint, f + tint * 0.45, f + tint * 0.85);
+    // 緩速中帶冰青色
+    const ice = sim.chillT > 0 ? 0.32 * Math.min(1, sim.chillT / 0.4) : 0;
+    for (const mat of this.mats) mat.emissive.setRGB(f + tint, f + tint * 0.45 + ice * 0.75, f + tint * 0.85 + ice);
     this.bar.set(sim.hp / sim.maxHp, sim.stagger.ratio, sim.broken);
   }
 

@@ -105,7 +105,14 @@ export class TrialSim {
 
   // ───────────────────────── 開始 / 重試 / 離開 ─────────────────────────
 
+  /** 把已經通過的區域拿到的星塵帶回去（離開或從頭開始時） */
+  private bankSaved(): void {
+    if (this.savedDust > 0) this.world.bus.emit('trialBank', { dust: this.savedDust, gears: 0 });
+    this.savedDust = 0;
+  }
+
   start(): void {
+    this.bankSaved();
     this.world.waves.phase = 'off';
     this.stage = STAGE.entrance;
     this.time = this.retries = this.dust = this.gears = this.savedDust = 0;
@@ -139,6 +146,7 @@ export class TrialSim {
 
   /** 只清掉試煉自己的狀態，場地由 SimWorld 復原 */
   stop(): void {
+    this.bankSaved();
     this.enter('off');
     this.lock = null;
     this.pickups.length = 0;
@@ -188,7 +196,7 @@ export class TrialSim {
     FLOWERS.forEach((c, i) => {
       if (!this.flowerReady(i)) return;
       for (const p of this.world.players) {
-        if (!p.alive || p.hp >= T.player.maxHp || !inCircle(p.pos, c, p.radius)) continue;
+        if (!p.alive || p.hp >= p.maxHp || !inCircle(p.pos, c, p.radius)) continue;
         this.flowerUsed[i] = true;
         this.world.bus.emit('heal', { actor: p.id, x: p.pos.x, z: p.pos.z, amount: p.heal(T.trial.flowerHeal) });
         return;
@@ -224,6 +232,8 @@ export class TrialSim {
     this.dust += bonus;
     this.result = { time: this.time, retries: this.retries, stars, dust: this.dust, bonus, gears: this.gears };
     this.enter('result');
+    this.savedDust = 0;
+    this.world.bus.emit('trialBank', { dust: this.dust, gears: this.gears });
     this.world.bus.emit('trialClear', { time: this.time, stars: stars.filter(Boolean).length });
   }
 

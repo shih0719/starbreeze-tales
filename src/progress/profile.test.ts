@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { Profile, newSave, pointsFor, readSave } from './profile';
+import { loadSave, writeSave } from './save';
+import { deriveStats, pointsUsed } from './build';
+import { T } from '../tuning';
+
+const memory = (init: Record<string, string> = {}) => {
+  const m = new Map(Object.entries(init));
+  return { m, store: () => ({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }) as unknown as Storage };
+};
+
+describe('profile', () => {
+  it('starting presets are legal and different from each other', () => {
+    const p = new Profile();
+    for (let i = 0; i < 3; i++) {
+      p.selectPreset(i);
+      expect(p.pointsLeft).toBe(0);
+      for (const c of p.loadout.crests) expect(p.unlocked(c!)).toBe(true);
+    }
+    expect(new Set(p.data.presets.map((l) => JSON.stringify(l))).size).toBe(3);
+  });
+
+  it('dust turns into points up to the cap', () => {
+    expect(pointsFor(0)).toBe(5);
+    expect(pointsFor(39)).toBe(6);
+    expect(pointsFor(1e9)).toBe(T.growth.maxPoints);
+    const p = new Profile();
+    expect(p.addReward(45, 1)).toBe(2);
+    expect(p.dustToNext).toBe(15);
+    expect(p.data.gears).toBe(1);
+  });
+
+  it('points cannot go below zero, above the stat cap, or above what is owned', () => {
+    const p = new Profile();
+    expect(p.addPoint('grit', 1)).toBe(false);
+    expect(p.addPoint('grit', -1)).toBe(false);
+    p.addReward(1e6, 0);
+    while (p.addPoint('edge', 1));
+    while (p.addPoint('grit', 1));
+    while (p.addPoint('star', 1));
+    expect(p.loadout.points).toEqual({ edge: 10, grit: 10, star: 0 });
+    p.resetPoints();
+    expect(p.pointsLeft).toBe(20);
+  });
+
+  it('crests: unlocking costs a core, equipping never duplicates', () => {
+    const p = new Profile();
+    expect(p.equipCrest(0, 'guard')).toBe(false);
+    expect(p.unlockCrest('guard')).toBe(false);
+    p.addReward(0, 1);
+    expect(p.unlockCrest('guard')).toBe(true);
+    expect(p.unlockCrest('guard')).toBe(false);
+    expect(p.data.gears).toBe(0);
+    p.equipCrest(0, 'guard');
+    expect(p.loadout.crests).toEqual(['guard', 'dash']);
+    p.equipCrest(1, 'guard');
+    expect(p.loadout.crests).toEqual(['dash', 'guard']);
+  });
+
+  it('keeps the best result: more stars first, then faster', () => {
+    const p = new Profile();
+    expect(p.record(200, 2)).toBe(true);
+    expect(p.record(150, 1)).toBe(false);
+    expect(p.record(210, 2)).toBe(false);
+    expect(p.record(260, 3)).toBe(true);
+    expect(p.data.best).toEqual({ time: 260, stars: 3 });
+  });
+});
+
+describe('save', () => {
+  it('round-trips', () => {
+    const { store } = memory();
+    const p = new Profile();
+    p.addReward(130, 2);
+    p.unlockCrest('windmill');
+    p.selectPreset(2);
+    p.equipCrest(0, 'windmill');
+    p.addPoint('star', 1);
+    expect(writeSave(p.data, store)).toBe(true);
+    const r = loadSave(store);
+    expect(r.status).toBe('ok');
+    expect(r.data).toEqual(p.data);
+  });
+
+  it('starts fresh without a save, and survives storage that throws', () => {
+    expect(loadSave(memory().store).status).toBe('new');
+    const broken = () => {
+      throw new Error('denied');
+    };
+    expect(loadSave(broken).status).toBe('unavailable');
+    expect(writeSave(newSave(), broken)).toBe(false);
+  });
+
+  it('an unreadable save is backed up instead of lost', () => {
+    for (const text of ['{oops', 'null', '[]', '{"v":2}']) {
+      const { m, store } = memory({ 'starbreeze-tales.save': text });
+      const r = loadSave(store);
+      expect(r.status).toBe('broken');
+      expect(r.data).toEqual(newSave());
+      expect(m.get('starbreeze-tales.save.broken')).toBe(text);
+    }
+  });
+
+  it('cleans illegal values', () => {
+    const s = readSave({
+      v: 1, dust: 'x', gears: -3, crests: ['guard', 'nope'], active: 99, weapon: 1.7, lumi: NaN,
+      presets: [{ crests: ['starRush', 'guard'], enchant: 'poison', points: { edge: 99, grit: 3 } }, { crests: ['dash', 'dash'], enchant: 'ice', points: { star: 5 } }],
+    })!;
+    expect(s).toMatchObject({ dust: 0, gears: 0, crests: ['smash', 'whirl', 'dash', 'guard'], active: 2, weapon: 1, lumi: 0 });
+    expect(s.presets[0]).toEqual({ crests: [null, 'guard'], enchant: null, points: { edge: 0, grit: 0, star: 0 } });
+    expect(s.presets[1]).toEqual({ crests: ['dash', null], enchant: 'ice', points: { edge: 0, grit: 0, star: 5 } });
+    expect(s.presets).toHaveLength(3);
+    for (const l of s.presets) expect(pointsUsed(l)).toBeLessThanOrEqual(5);
+  });
+});
+
+it('no points means the original numbers', () => {
+  expect(deriveStats({ edge: 0, grit: 0, star: 0 })).toEqual({
+    damageMul: 1, staggerMul: 1, shock: false, crit: false, maxHp: 100, perfectBonus: 0, dodgeHeal: 0, tech: false,
+    cooldownMul: 1, resonanceMul: 1, lumiCut: 0, maxResonance: 100,
+  });
+});

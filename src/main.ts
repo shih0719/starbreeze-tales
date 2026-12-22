@@ -8,6 +8,11 @@ import { Sfx } from './core/sfx';
 import { Fx } from './render/fx';
 import { Hud, formatTime } from './ui/hud';
 import { Menu } from './ui/menu';
+import { Camp } from './ui/camp';
+import { Profile, newSave, pointsFor } from './progress/profile';
+import { loadSave, writeSave } from './progress/save';
+import { CREST_IDS } from './progress/build';
+import { CREST_ICON, ENCHANT_ICON, ENCHANT_NAME } from './progress/text';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './sim/world';
 import { DummySim } from './sim/dummy';
 import { MobSim } from './sim/mob';
@@ -15,6 +20,7 @@ import { BossSim } from './sim/boss';
 import { STAGE } from './sim/trial';
 import { HUB } from './sim/trialMap';
 import type { WhirlwindSim } from './sim/whirlwind';
+import type { FireZoneSim } from './sim/effects';
 import type { EnemySim, MobKind } from './sim/enemy';
 import type { ProjectileSim } from './sim/projectile';
 import { PlayerView } from './view/playerView';
@@ -24,6 +30,7 @@ import { MobView } from './view/mobView';
 import { BossView } from './view/bossView';
 import { WhirlwindView } from './view/whirlwindView';
 import { ProjectileView } from './view/projectileView';
+import { ZoneView } from './view/zoneView';
 import { LumiView } from './view/lumiView';
 import { TrialView } from './view/trialView';
 import { attachPresentation } from './view/presentation';
@@ -88,6 +95,7 @@ const lumiView = new LumiView(scene, lumi, playerView, fx);
 const enemyViews = new Map<EnemySim, EnemyView>();
 const projectileViews = new Map<ProjectileSim, ProjectileView>();
 const whirlwindViews = new Map<WhirlwindSim, WhirlwindView>();
+const zoneViews = new Map<FireZoneSim, ZoneView>();
 
 attachPresentation({
   bus: world.bus,
@@ -145,6 +153,37 @@ function toggleBoss(): void {
   } else world.startBoss();
 }
 
+// ───────────── 養成與存檔 ─────────────
+const loaded = loadSave();
+const profile = new Profile(loaded.data);
+let saveFailed = false;
+
+function save(): void {
+  profile.data.weapon = player.weaponIndex;
+  profile.data.lumi = lumi.formIndex;
+  if (writeSave(profile.data) || saveFailed) return;
+  saveFailed = true;
+  hud.banner('無法寫入存檔，進度不會保留', 'info');
+}
+
+/** 把目前的配置套到角色身上並存檔 */
+function applyLoadout(): void {
+  player.setLoadout(profile.loadout);
+  save();
+}
+
+const camp = new Camp(profile, applyLoadout);
+world.bus.on('weaponChanged', save);
+world.bus.on('lumiForm', save);
+
+/** 這次試煉帶回的獎勵換到幾點配點（結算畫面用） */
+let gainedPoints = 0;
+world.bus.on('trialBank', (e) => {
+  gainedPoints = profile.addReward(e.dust, e.gears);
+  save();
+  if (e.gears === 0) hud.banner(`帶回星塵 ✦ ${e.dust}`, 'info');
+});
+
 // ───────────── 試煉 ─────────────
 const RETRY = { label: '重試這一區', run: () => world.trial.retry() };
 const RESTART = { label: '從頭開始', run: () => world.trial.start() };
@@ -160,17 +199,32 @@ function pauseTrial(): void {
 
 function showResult(): void {
   const r = world.trial.result!;
+  const record = profile.record(r.time, r.stars.filter(Boolean).length);
+  save();
+  const news = [record ? '刷新最佳成績！' : '', gainedPoints > 0 ? `獲得 ${gainedPoints} 點配點` : '', CREST_IDS.some((c) => !profile.unlocked(c)) ? '齒輪核心可以在營地解鎖新的紋章' : ''].filter(Boolean);
   const labels = ['通關', '沒有重試', `${formatTime(T.trial.parTime)} 內`];
   menu.show({
     title: '試煉通過！',
     body: `<div class="stars">${labels.map((l, i) => `<div class="star${r.stars[i] ? ' on' : ''}"><b>★</b>${l}</div>`).join('')}</div>
       <dl><dt>時間</dt><dd>${formatTime(r.time)}</dd><dt>重試次數</dt><dd>${r.retries}</dd>
-      <dt>星塵（含星等獎勵 ${r.bonus}）</dt><dd>✦ ${r.dust}</dd><dt>卡隆的齒輪核心</dt><dd>× ${r.gears}</dd></dl>`,
-    items: [{ label: '再挑戰一次', run: () => world.trial.start() }, { label: '回到訓練場', run: () => resetAll() }],
+      <dt>星塵（含星等獎勵 ${r.bonus}）</dt><dd>✦ ${r.dust}</dd><dt>卡隆的齒輪核心</dt><dd>× ${r.gears}</dd></dl>${news.map((n) => `<div class="news">${n}</div>`).join('')}`,
+    items: [
+      { label: '到營地調整配置', run: () => camp.show(showResult) },
+      { label: '再挑戰一次', run: () => world.trial.start() },
+      { label: '回到訓練場', run: () => resetAll() },
+    ],
   });
 }
 
-world.bus.on('trialFail', () => menu.show({ title: '倒下了', body: '從這一區的起點重來，HP 會回滿。', items: [RETRY, RESTART, LEAVE] }));
+function showFail(): void {
+  menu.show({
+    title: '倒下了',
+    body: '從這一區的起點重來，HP 會回滿。也可以先換一套配置。',
+    items: [RETRY, { label: '調整配置', run: () => camp.show(showFail) }, RESTART, LEAVE],
+  });
+}
+
+world.bus.on('trialFail', showFail);
 world.bus.on('trialClear', showResult);
 world.bus.on('warp', () => {
   fx.clear();
@@ -208,7 +262,12 @@ function resetAll(): void {
   world.placePlayers(0, 4);
 }
 
+player.setLoadout(profile.loadout);
+player.setWeapon(profile.data.weapon, true);
+lumi.setForm(profile.data.lumi, true);
 resetAll();
+if (loaded.status === 'broken') hud.banner('存檔讀不出來，已另外備份並重新開始', 'info');
+else if (loaded.status === 'unavailable') hud.banner('瀏覽器不允許存檔，進度不會保留', 'info');
 hud.setWeapon(player.weapon.name, player.weapon.tag);
 
 // ───────────── 調整面板 ─────────────
@@ -401,6 +460,49 @@ const addAttackFolder = (parent: GUI, spec: (typeof T.light)[number]) => {
   f.add(T.audio, 'volume', 0, 1, 0.05).name('音量');
   f.close();
 }
+{
+  const f = gui.addFolder('養成');
+  for (const id of CREST_IDS) {
+    const c = T.crests[id];
+    const cf = f.addFolder(`紋章・${c.name}`);
+    cf.add(c, 'cooldown', 0, 30, 0.5).name('冷卻');
+    if (c.cost > 0) cf.add(c, 'cost', 0, 100, 5).name('消耗共鳴');
+    c.hits.forEach((h, i) => cf.add(h, 'damage', 0, 200, 1).name(c.hits.length > 1 ? `第 ${i + 1} 下傷害` : '傷害'));
+    cf.close();
+  }
+  const e = T.enchants;
+  f.add(e.fire, 'life', 1, 12, 0.5).name('火：燃燒秒數');
+  f.add(e.ice, 'time', 1, 12, 0.5).name('冰：緩速秒數');
+  f.add(e.ice, 'slow', 0.1, 1, 0.05).name('冰：動作速度倍率');
+  f.add(e.thunder, 'damage', 0, 200, 1).name('雷：落雷傷害');
+  f.add(e.thunder, 'window', 1, 15, 0.5).name('雷：蓄電秒數');
+  const test = {
+    unlock: () => {
+      const g = T.growth;
+      profile.data.dust = Math.max(profile.data.dust, (g.maxPoints - g.startPoints) * g.dustPerPoint);
+      profile.data.crests = [...CREST_IDS];
+      save();
+      hud.banner(`已解鎖全部紋章與 ${pointsFor(profile.data.dust)} 點`, 'info');
+    },
+    wipe: () => {
+      if (world.trial.active || menu.open || camp.open) return;
+      menu.show({
+        title: '清除存檔？',
+        body: '星塵、紋章、三組配置和最佳成績都會消失，無法復原。',
+        items: [
+          { label: '取消', run: () => {} },
+          { label: '清除', run: () => {
+            profile.data = newSave();
+            applyLoadout();
+          } },
+        ],
+      });
+    },
+  };
+  f.add(test, 'unlock').name('全部解鎖（測試用）');
+  f.add(test, 'wipe').name('清除存檔');
+  f.close();
+}
 const actions = {
   startTrial: () => {
     if (!world.trial.active) world.trial.start();
@@ -417,10 +519,12 @@ const actions = {
   toggleBoss,
   reset: () => {
     menu.close();
+    camp.close();
+    menu.close();
     resetAll();
   },
   fillResonance: () => {
-    player.resonance = 100;
+    player.resonance = player.stats.maxResonance;
   },
   resetTuning: () => {
     assignDeep(T, DEFAULTS);
@@ -479,8 +583,16 @@ function frame(): void {
 
   input.poll();
   // 選單開著時，邏輯暫停，按鍵只操作選單
-  const paused = menu.open;
-  if (paused) menu.update(realDt, input.sampleMenu());
+  const paused = menu.open || camp.open;
+  if (camp.open) camp.update(input.sampleMenu());
+  else if (menu.open) menu.update(realDt, input.sampleMenu());
+  if (input.consumeCamp() && !paused) {
+    if (world.trial.active) hud.banner('試煉中不能調整配置', 'info');
+    else {
+      input.sampleMenu(); // 清掉開啟用的 Tab，避免下一幀被當成「返回」
+      camp.show();
+    }
+  }
   const trialKey = input.consumeTrial();
   if (trialKey && !paused) {
     const ph = world.trial.phase;
@@ -493,11 +605,11 @@ function frame(): void {
     if (!world.trial.active) resetAll();
     else if (!menu.open && world.trial.phase !== 'loot' && world.trial.phase !== 'down') pauseTrial();
   }
-  if (input.consumeWaves()) toggleWaves();
-  if (input.consumeBoss()) toggleBoss();
+  if (input.consumeWaves() && !paused) toggleWaves();
+  if (input.consumeBoss() && !paused) toggleBoss();
 
   // 邏輯：固定 60Hz；子彈時間透過縮短餵進去的時間達成
-  const simDt = paused || menu.open ? 0 : time.scale(realDt);
+  const simDt = paused || menu.open || camp.open ? 0 : time.scale(realDt);
   const alpha = loop.advance(simDt, (dt) => {
     localInput = input.sample();
     world.step(dt, inputs);
@@ -510,6 +622,8 @@ function frame(): void {
   syncViews(world.enemies, enemyViews, createEnemyView);
   syncViews(world.projectiles, projectileViews, (p) => new ProjectileView(scene, p));
   syncViews(world.hazards, whirlwindViews, (h) => new WhirlwindView(scene, h));
+  syncViews(world.zones, zoneViews, (z) => new ZoneView(scene, z));
+  for (const v of zoneViews.values()) v.update();
   for (const v of whirlwindViews.values()) v.update(alpha, simDt);
   for (const v of enemyViews.values()) v.update(alpha, simDt);
   for (const v of projectileViews.values()) v.update(alpha, simDt);
@@ -542,14 +656,23 @@ function frame(): void {
   sun.position.copy(camTarget).add(SUN_OFFSET);
   sun.target.position.copy(camTarget);
 
-  hud.setPlayer(player.hp, T.player.maxHp, player.resonance);
+  hud.setPlayer(player.hp, player.maxHp, player.resonance, player.stats.maxResonance);
+  const en = player.loadout.enchant;
+  hud.setSkills(
+    player.loadout.crests.map((id) => {
+      if (!id) return { icon: '—', name: '未裝備', cd: 0, ratio: 0, usable: false };
+      const cd = player.crest.cooldown(id);
+      return { icon: CREST_ICON[id], name: T.crests[id].name, cd, ratio: cd / Math.max(0.01, player.crest.cooldownMax(id)), usable: player.resonance >= T.crests[id].cost };
+    }),
+    en ? { icon: ENCHANT_ICON[en], name: ENCHANT_NAME[en], id: en, charged: player.thunderT > 0 } : null,
+  );
   const w = world.waves;
   hud.setWave(w.active ? (w.phase === 'fight' ? `第 ${w.index + 1} / ${w.total} 波・剩餘 ${w.remaining}` : w.phase === 'rest' ? `第 ${w.index + 1} / ${w.total} 波 準備中` : '雜兵戰完成') : '');
   const tr = world.trial;
   hud.setTrial(tr.active && tr.phase !== 'result' ? { goal: trialGoal(), time: tr.time, dust: tr.dust } : null);
   const b = world.boss;
   hud.setBoss(b ? { name: T.boss.name, hp: b.hp / b.maxHp, stagger: b.stagger.ratio, broken: b.broken, coreOpen: b.coreOpen } : null);
-  hud.setLumi(lumi.formIndex, lumi.switchCd / T.lumi.switchCooldown, lumiStatus());
+  hud.setLumi(lumi.formIndex, lumi.switchCd / Math.max(0.01, lumi.switchMax), lumiStatus());
   if (debugEl?.checked) hud.setDebugState(`state: ${player.state}  hitstop: ${player.hitstop.toFixed(3)}${time.inSlowmo ? '  [slowmo]' : ''}`);
   else hud.setDebugState('');
   hud.update(realDt);
@@ -566,5 +689,5 @@ window.addEventListener('resize', () => {
 
 // 開發模式除錯用：在主控台可存取 __game
 if (import.meta.env.DEV) {
-  (window as unknown as { __game: unknown }).__game = { world, player, lumi, input, T, time };
+  (window as unknown as { __game: unknown }).__game = { world, player, lumi, input, T, time, profile, camp, menu };
 }

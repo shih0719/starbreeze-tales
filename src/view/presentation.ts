@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { T } from '../tuning';
 import type { EventBus } from '../sim/events';
 import { LUMI_FORMS } from '../sim/lumi';
-import { COLOR, type Fx } from '../render/fx';
+import { COLOR, ELEMENT, type Fx } from '../render/fx';
+import { LINK_VARIANT } from '../progress/text';
+import type { CrestId } from '../tuning';
 import type { Hud } from '../ui/hud';
 import type { Sfx } from '../core/sfx';
 import type { TimeCtl } from '../core/time';
@@ -28,6 +30,16 @@ export interface PresentationDeps {
 /** 通過房間時的橫幅，依新的進度 */
 const ROOM_CLEAR_TEXT = ['', '風向機關啟動了', '', 'Boss 門開啟了'];
 
+const DENIED_TEXT = { empty: '這一格沒有裝紋章', cooldown: '紋章冷卻中', resonance: '共鳴不足', noBreak: '附近沒有星碎中的敵人' };
+const CREST_COLOR: Record<CrestId, number> = {
+  smash: COLOR.charge1,
+  whirl: COLOR.physical,
+  dash: COLOR.charge1,
+  guard: LUMI_FORMS[0].color,
+  starRush: COLOR.star,
+  windmill: COLOR.perfect,
+};
+
 const v = new THREE.Vector3();
 const at = (x: number, y: number, z: number) => v.set(x, y, z);
 
@@ -48,14 +60,14 @@ export function attachPresentation(d: PresentationDeps): () => void {
         d.shake(0.25);
         if (T.debug.showHitboxes) fx.debugCircle(c, e.range, e.active);
       } else {
-        fx.slash(e, e.facing, e.swing, e.range, e.heavy ? COLOR.charge1 : COLOR.physical, life);
+        fx.slash(e, e.facing, e.swing, e.range, e.enchant ? ELEMENT[e.enchant] : e.heavy ? COLOR.charge1 : COLOR.physical, life);
         if (T.debug.showHitboxes) fx.debugSector(e, e.facing, e.range, e.arcDeg, e.active);
       }
     }),
 
     bus.on('hit', (e) => {
-      hud.popNumber(at(e.x, 2.3, e.z), String(e.damage), e.wasBroken ? 'b' : e.heavy ? 'h' : 'n');
-      if (local(e.attacker)) hud.registerHit();
+      hud.popNumber(at(e.x, 2.3, e.z), e.crit ? `${e.damage}！` : String(e.damage), e.wasBroken ? 'b' : e.heavy ? 'h' : 'n');
+      if (local(e.attacker) && e.source !== 'effect') hud.registerHit();
       if (e.source === 'player') {
         sfx.hit(Math.min(1, e.damage / 50));
         d.shake(e.shake);
@@ -188,7 +200,7 @@ export function attachPresentation(d: PresentationDeps): () => void {
       fx.spark(at(e.x, 1.2, e.z), f.color, 24, 6);
       sfx.linkStart(e.form);
       if (!local(e.actor)) return;
-      hud.banner(e.name, 'link');
+      hud.banner(e.enchant ? `${e.name}・${LINK_VARIANT[e.enchant][e.form]}` : e.name, 'link');
       hud.flash('link');
       d.cameraZoom(0.72, e.duration);
     }),
@@ -196,6 +208,10 @@ export function attachPresentation(d: PresentationDeps): () => void {
     bus.on('linkHit', (e) => {
       const f = LUMI_FORMS[e.form];
       fx.shockwave(e, e.radius, f.color, e.final ? 0.5 : 0.25);
+      if (e.enchant) {
+        fx.shockwave(e, e.radius * 0.75, ELEMENT[e.enchant], e.final ? 0.6 : 0.3);
+        fx.spark(at(e.x, 0.8, e.z), ELEMENT[e.enchant], e.final ? 26 : 6, e.final ? 9 : 5);
+      }
       if (e.final) {
         fx.shockwave(e, e.radius * 1.4, 0xffffff, 0.4);
         fx.spark(at(e.x, 1.0, e.z), f.color, 30, 11);
@@ -326,6 +342,59 @@ export function attachPresentation(d: PresentationDeps): () => void {
       if (e.kind === 'gear') hud.banner('獲得 卡隆的齒輪核心', 'perfect');
     }),
     bus.on('trialClear', () => sfx.linkStart(2)),
+  );
+
+  unsubs.push(
+    bus.on('crestStart', (e) => {
+      const c = CREST_COLOR[e.crest];
+      fx.shockwave(e, 1.6, c, 0.3);
+      sfx.crest(e.crest === 'smash' || e.crest === 'guard');
+      if (e.crest === 'dash' || e.crest === 'starRush') fx.slash(e, e.facing, 'hR', 2.0, c, 0.22);
+      if (local(e.actor)) hud.banner(T.crests[e.crest].name, 'info');
+    }),
+    bus.on('crestHit', (e) => {
+      const c = CREST_COLOR[e.crest];
+      fx.shockwave(e, e.radius, c, e.final ? 0.4 : 0.2);
+      if (e.crest === 'whirl' || e.crest === 'windmill') {
+        fx.slash(e, Math.random() * Math.PI * 2, 'hR', e.radius, c, 0.18);
+        sfx.swing(e.final, 1.2);
+      } else {
+        fx.shockwave(e, e.radius * 0.6, 0xffffff, 0.3);
+        fx.spark(at(e.x, 0.6, e.z), c, 18, 8);
+        sfx.enemyStrike();
+        d.shake(0.3);
+      }
+    }),
+    bus.on('crestGuard', (e) => {
+      hud.popNumber(at(e.x, 1.9, e.z), '擋下', 'g');
+      fx.shockwave(e, 2.4, CREST_COLOR.guard, 0.4);
+      fx.spark(at(e.x, 1.1, e.z), CREST_COLOR.guard, 22, 8);
+      sfx.guard();
+      if (local(e.actor)) d.shake(0.25);
+    }),
+    bus.on('crestDenied', (e) => {
+      if (!local(e.actor)) return;
+      hud.banner(DENIED_TEXT[e.reason], 'info');
+      sfx.denied();
+    }),
+    bus.on('ignite', (e) => {
+      fx.shockwave(e, e.radius, ELEMENT.fire, 0.4);
+      fx.spark(at(e.x, 0.4, e.z), ELEMENT.fire, 18, 6);
+      sfx.fire();
+    }),
+    bus.on('chilled', (e) => {
+      fx.spark(at(e.x, 1.0, e.z), ELEMENT.ice, 12, 4);
+      sfx.ice();
+    }),
+    bus.on('thunderReady', (e) => fx.spark(at(e.x, 1.2, e.z), ELEMENT.thunder, 16, 5)),
+    bus.on('lightning', (e) => {
+      fx.bolt(e, ELEMENT.thunder);
+      fx.shockwave(e, e.radius, ELEMENT.thunder, 0.35);
+      fx.spark(at(e.x, 0.5, e.z), ELEMENT.thunder, 16, 9);
+      sfx.thunder();
+      d.shake(0.3);
+    }),
+    bus.on('shock', (e) => fx.shockwave(e, e.radius, COLOR.charge2, 0.45)),
   );
 
   return () => unsubs.forEach((u) => u());

@@ -5,6 +5,7 @@ import { DummySim } from './dummy';
 import { MobSim } from './mob';
 import { BossSim } from './boss';
 import type { WhirlwindSim } from './whirlwind';
+import type { FireZoneSim } from './effects';
 import { ProjectileSim } from './projectile';
 import { WaveDirector, spawnPoint } from './waves';
 import { TrialSim } from './trial';
@@ -29,6 +30,9 @@ export interface PlayerInput {
   link: boolean;
   weaponSelect: number | null;
   weaponCycle: -1 | 0 | 1;
+  /** 武技紋章（兩個技能格） */
+  skill1: boolean;
+  skill2: boolean;
   lumiSelect: number | null;
   lumiCycle: boolean;
 }
@@ -41,6 +45,8 @@ export const NO_INPUT: Readonly<PlayerInput> = {
   heavyDown: false,
   dodge: false,
   link: false,
+  skill1: false,
+  skill2: false,
   weaponSelect: null,
   weaponCycle: 0,
   lumiSelect: null,
@@ -60,6 +66,8 @@ export class SimWorld {
   readonly projectiles: ProjectileSim[] = [];
   /** 場地上的持續性危險（卡隆的旋風） */
   readonly hazards: WhirlwindSim[] = [];
+  /** 火附魔的燃燒地帶（只傷敵人） */
+  readonly zones: FireZoneSim[] = [];
   /** 進行中的 Boss；沒有則為 null */
   boss: BossSim | null = null;
   readonly waves = new WaveDirector(this);
@@ -168,6 +176,7 @@ export class SimWorld {
     this.enemies.length = 0;
     this.projectiles.length = 0;
     this.hazards.length = 0;
+    this.zones.length = 0;
     this.boss = null;
   }
 
@@ -212,9 +221,11 @@ export class SimWorld {
     this.separateEnemies();
     for (const p of this.projectiles) p.update(dt);
     for (const h of this.hazards) h.update(dt);
+    for (const z of this.zones) z.update(dt);
     sweep(this.enemies);
     sweep(this.projectiles);
     sweep(this.hazards);
+    sweep(this.zones);
     if (this.boss?.removed) {
       if (this.trial.active) this.boss = null;
       else this.startTraining();

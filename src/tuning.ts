@@ -149,6 +149,69 @@ const linkHit = (p: Partial<LinkHitDef> & Pick<LinkHitDef, 'at' | 'damage'>): Li
   ...p,
 });
 
+// ───────────── 養成 ─────────────
+
+export type CrestId = 'smash' | 'whirl' | 'dash' | 'guard' | 'starRush' | 'windmill';
+export type EnchantId = 'fire' | 'ice' | 'thunder';
+export type StatId = 'edge' | 'grit' | 'star';
+
+/** 武技紋章的一次判定（以緹婭為中心、朝向前方 offset 的圓形範圍） */
+export interface CrestHitDef {
+  at: number;
+  damage: number;
+  stagger: number;
+  radius: number;
+  offset: number;
+  hitstop: number;
+  shake: number;
+  knockback: number;
+}
+
+/** 武技紋章；數值不受武器倍率影響，只受三維影響 */
+export interface CrestDef {
+  id: CrestId;
+  name: string;
+  cooldown: number;
+  /** 消耗的共鳴值 */
+  cost: number;
+  duration: number;
+  /** 第幾秒之後可以用閃避取消 */
+  cancelAt: number;
+  /** 施放中受傷不會被打斷 */
+  armor: boolean;
+  /** 施放中的移動速度倍率 */
+  moveMul: number;
+  /** 旋轉速度（弧度/秒） */
+  spin: number;
+  /** 疾踏：衝刺距離；星裂衝：搜尋星碎敵人的距離 */
+  dist: number;
+  moveTime: number;
+  /** 把周圍雜兵往身邊拉的範圍 */
+  pull: number;
+  hits: CrestHitDef[];
+}
+
+const crestHit = (p: Partial<CrestHitDef> & Pick<CrestHitDef, 'at' | 'damage' | 'stagger'>): CrestHitDef => ({
+  radius: 2.6,
+  offset: 0,
+  hitstop: 0.05,
+  shake: 0.15,
+  knockback: 0.3,
+  ...p,
+});
+
+const crest = (p: Partial<CrestDef> & Pick<CrestDef, 'id' | 'name' | 'cooldown' | 'duration' | 'hits'>): CrestDef => ({
+  cost: 0,
+  cancelAt: 0,
+  armor: false,
+  moveMul: 0,
+  spin: 0,
+  dist: 0,
+  moveTime: 0,
+  pull: 0,
+  ...p,
+});
+
 export const T = {
   weapons: [
     { id: 'greatsword', name: '轉風刃', tag: '標準', speed: 1.0, damage: 1.0, stagger: 1.0, range: 1.0, arc: 1.0, lunge: 1.0, hitstop: 1.0, shake: 1.0, charge: 1.0, breakBonus: 1.0, breakExtend: 0 },
@@ -415,6 +478,76 @@ export const T = {
         hits: [linkHit({ at: 0.85, damage: 110, radius: 2.8, hitstop: 0.22, shake: 0.9, final: true })],
       },
     } as Record<'shield' | 'heal' | 'blade', LinkDef>,
+  },
+
+  // ───────────── 養成 ─────────────
+
+  crests: {
+    smash: crest({
+      id: 'smash', name: '崩山', cooldown: 9, duration: 1.0, cancelAt: 0.72, armor: true,
+      hits: [crestHit({ at: 0.55, damage: 45, stagger: 90, radius: 2.4, offset: 1.5, hitstop: 0.15, shake: 0.6, knockback: 1.0 })],
+    }),
+    whirl: crest({
+      id: 'whirl', name: '迴風旋', cooldown: 8, duration: 1.05, cancelAt: 0.2, armor: true, moveMul: 0.35, spin: 18, pull: 6,
+      hits: [0.2, 0.36, 0.52, 0.68].map((at) => crestHit({ at, damage: 9, stagger: 8, radius: 2.9, hitstop: 0.02, shake: 0.08, knockback: 0.05 }))
+        .concat(crestHit({ at: 0.86, damage: 18, stagger: 16, radius: 3.1, hitstop: 0.08, shake: 0.3, knockback: 0.9 })),
+    }),
+    dash: crest({
+      id: 'dash', name: '疾踏', cooldown: 4.5, duration: 0.34, cancelAt: 0.24, dist: 5.2, moveTime: 0.22,
+      // 沿路碰到的敵人各判定一次
+      hits: [crestHit({ at: 0, damage: 26, stagger: 18, radius: 1.2, hitstop: 0.04, shake: 0.15, knockback: 0.3 })],
+    }),
+    guard: crest({
+      id: 'guard', name: '鐵壁架', cooldown: 7, duration: 0.8, cancelAt: 0.5,
+      // 架勢成功後才開始計時的反擊
+      hits: [crestHit({ at: 0.12, damage: 45, stagger: 60, radius: 3.0, offset: 0.6, hitstop: 0.14, shake: 0.5, knockback: 1.0 })],
+    }),
+    starRush: crest({
+      id: 'starRush', name: '星裂衝', cooldown: 5, duration: 0.6, cancelAt: 0.42, dist: 9, moveTime: 0.26,
+      hits: [crestHit({ at: 0.28, damage: 70, stagger: 0, radius: 1.9, offset: 0.8, hitstop: 0.14, shake: 0.5, knockback: 0.1 })],
+    }),
+    windmill: crest({
+      id: 'windmill', name: '風車連轉', cooldown: 1, cost: 50, duration: 1.6, cancelAt: 0.2, armor: true, moveMul: 0.7, spin: 22,
+      hits: [0.15, 0.32, 0.49, 0.66, 0.83, 1.0, 1.17].map((at) => crestHit({ at, damage: 12, stagger: 6, radius: 2.9, hitstop: 0.02, shake: 0.08, knockback: 0.1 }))
+        .concat(crestHit({ at: 1.36, damage: 26, stagger: 14, radius: 3.4, hitstop: 0.12, shake: 0.45, knockback: 1.0 })),
+    }),
+  } as Record<CrestId, CrestDef>,
+
+  crest: {
+    /** 鐵壁架：可以擋下攻擊的秒數 */
+    guardWindow: 0.6,
+    /** 反擊動作的總長 */
+    counterTime: 0.5,
+    guardResonance: 20,
+    /** 擋下後剩餘冷卻打幾折 */
+    guardRefund: 0.5,
+    pullSpeed: 7,
+  },
+
+  enchants: {
+    /** 蓄力重擊（Lv1 以上）與崩山留下燃燒地帶；陣列依蓄力段數 */
+    fire: { life: 4, tick: 0.5, maxZones: 2, radius: [0, 1.7, 2.3], damage: [0, 4, 7], stagger: 1, linkRadius: 3.2, linkDamage: 8 },
+    /** 蓄力重擊與崩山造成緩速，緩速期間破防值不會自然下降 */
+    ice: { time: 4, slow: 0.5, bossSlow: 0.75, linkTime: 6, linkHold: 1 },
+    /** 完美閃避後，下一擊落雷 */
+    thunder: { window: 5, damage: 40, stagger: 40, radius: 2.2, linkDamage: 30 },
+  },
+
+  stats: {
+    edge: { damage: 0.02, stagger: 0.015, shockDamage: 10, shockStagger: 12, shockRadius: 3.4, critChance: 0.3, critMul: 1.5 },
+    grit: { hp: 4, window: 0.004, dodgeHeal: 12, techInvuln: 0.4 },
+    star: { cooldown: 0.02, resonance: 0.03, lumiCut: 3, linkStock: 2 },
+  },
+
+  growth: {
+    startPoints: 5,
+    maxPoints: 20,
+    dustPerPoint: 20,
+    statMax: 10,
+    /** 質變門檻 */
+    tiers: [5, 10],
+    /** 解鎖一個紋章需要的齒輪核心 */
+    gearsPerCrest: 1,
   },
 
   debug: {

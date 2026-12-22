@@ -1,3 +1,5 @@
+import type { MenuCmd } from '../core/input';
+
 // 置中的選單（暫停、重試、結算），滑鼠、鍵盤、手把都能操作。
 
 export interface MenuItem {
@@ -60,10 +62,11 @@ export class Menu {
     this.items[i].run();
   }
 
-  update(dt: number, cmd: { move: -1 | 0 | 1; ok: boolean }): void {
+  update(dt: number, cmd: MenuCmd): void {
     if (!this.open) return;
     this.t += dt;
-    if (cmd.move) this.select(this.index + cmd.move);
+    const move = cmd.dy || cmd.dx;
+    if (move) this.select(this.index + move);
     if (cmd.ok) this.choose(this.index);
   }
 }

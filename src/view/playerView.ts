@@ -6,7 +6,7 @@ import { LUMI_FORMS } from '../sim/lumi';
 import type { EventBus } from '../sim/events';
 import { toon, toonMesh } from '../render/toon';
 import { loadToonModel } from '../render/model';
-import { COLOR, type Fx } from '../render/fx';
+import { COLOR, ELEMENT, type Fx } from '../render/fx';
 
 // 緹婭的畫面層：讀取 PlayerSim 的狀態來擺姿勢，訂閱事件做閃光。不修改任何邏輯狀態。
 
@@ -22,6 +22,14 @@ const SWING_POSES: Record<AttackSpec['swing'], { wind: Pose; end: Pose }> = {
   hR: { wind: { x: 0.25, y: -2.1 }, end: { x: 0.4, y: 2.0 } },
   hL: { wind: { x: 0.25, y: 2.1 }, end: { x: 0.4, y: -2.0 } },
   v: { wind: { x: -2.1, y: 0 }, end: { x: 1.2, y: 0 } },
+};
+
+/** 各武器光芒的中心、長度、寬度（沿支點 +Z） */
+const AURA: Record<WeaponId, [number, number, number]> = {
+  greatsword: [1.05, 1.6, 0.4],
+  hammer: [1.3, 0.8, 0.8],
+  longsword: [0.88, 1.35, 0.22],
+  dagger: [0.5, 0.75, 0.2],
 };
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/tia.glb`;
@@ -41,6 +49,11 @@ export class PlayerView {
   private disposed = false;
   private readonly pivot = new THREE.Group();
   private readonly tail: THREE.Mesh;
+  /** 武器上的附魔光芒；雷附魔蓄電時特別亮 */
+  private readonly aura = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
+  );
   private readonly chargeRing: THREE.Mesh;
   private readonly chargeMat: THREE.MeshBasicMaterial;
   private readonly mats: THREE.MeshToonMaterial[] = [];
@@ -111,6 +124,7 @@ export class PlayerView {
     this.pivot.rotation.order = 'YXZ';
     this.pivot.position.set(-0.25, 0.83, -0.1); // 模型右手掌的位置
     this.buildWeapons(m);
+    this.pivot.add(this.aura);
     this.body.add(this.pivot);
 
     this.chargeMat = new THREE.MeshBasicMaterial({
@@ -299,10 +313,50 @@ export class PlayerView {
         this.chargeMat.opacity = 0.85;
         break;
       }
+      case 'skill': {
+        const def = sim.crest.def;
+        if (!def) break;
+        const t = sim.t;
+        /** 舉起後在 at 秒劈到底 */
+        const chop = (at: number) => {
+          if (t < at - 0.1) approach(CHARGE_POSE, 16);
+          else this.pose = lerpPose(SWING_POSES.v.wind, SWING_POSES.v.end, easeOut(Math.min(1, (t - at + 0.1) / 0.13)));
+          lean = t < at - 0.1 ? -0.18 : 0.38;
+        };
+        if (def.spin > 0) {
+          approach({ x: 0.3, y: 1.6 }, 25);
+          lean = 0.12;
+        } else if (def.id === 'dash') {
+          this.pose = lerpPose(SWING_POSES.hR.wind, SWING_POSES.hR.end, easeOut(Math.min(1, t / def.moveTime)));
+          lean = t < def.moveTime ? 0.5 : 0.2;
+        } else if (def.id === 'guard' && !sim.crest.countered) {
+          // 武器橫在身前
+          approach({ x: -0.15, y: 1.25 }, 30);
+          squash = 0.93;
+          this.chargeMat.color.setHex(LUMI_FORMS[0].color);
+          this.chargeRing.scale.setScalar(1.3);
+          this.chargeMat.opacity = t < T.crest.guardWindow ? 0.9 : 0.15;
+        } else if (def.id === 'guard') {
+          this.pose = lerpPose(SWING_POSES.hL.wind, SWING_POSES.hL.end, easeOut(Math.min(1, t / 0.18)));
+          lean = 0.25;
+        } else {
+          chop(def.hits[0].at);
+          if (def.id === 'smash' && t < def.hits[0].at) {
+            this.chargeMat.color.setHex(COLOR.charge1);
+            this.chargeRing.scale.setScalar(1 + t * 1.6);
+            this.chargeMat.opacity = 0.7;
+          }
+          if (t >= def.hits[0].at && t < def.hits[0].at + 0.15) squash = 0.86;
+        }
+        break;
+      }
       default:
         approach(REST, 14);
     }
-    this.chargeRing.visible = sim.state === 'charge' || sim.state === 'link';
+    const crest = sim.crest.def;
+    const ring = crest && !sim.crest.countered && (crest.id === 'guard' || (crest.id === 'smash' && sim.t < crest.hits[0].at));
+    this.chargeRing.visible = sim.state === 'charge' || sim.state === 'link' || !!ring;
+    this.updateAura();
     this.pivot.rotation.x = this.pose.x;
     this.pivot.rotation.y = this.pose.y;
 
@@ -321,12 +375,13 @@ export class PlayerView {
     this.body.position.y += sim.elev;
     this.group.rotation.y = facing;
 
-    // 閃避殘影
-    if (sim.state === 'dodge' && sim.t < T.dodge.duration * 0.8) {
+    // 閃避、疾踏與星裂衝的殘影
+    const rushing = sim.crest.passing || (crest?.id === 'starRush' && sim.t < crest.moveTime);
+    if (rushing || (sim.state === 'dodge' && sim.t < T.dodge.duration * 0.8)) {
       this.afterT -= dt;
       if (this.afterT <= 0) {
         this.afterT = 0.035;
-        this.fx.afterimage(this.drawPos, facing, sim.perfectThisDodge ? COLOR.perfect : 0xbfe0ff);
+        this.fx.afterimage(this.drawPos, facing, rushing ? (crest!.id === 'dash' ? COLOR.charge1 : COLOR.star) : sim.perfectThisDodge ? COLOR.perfect : 0xbfe0ff);
       }
     } else {
       this.afterT = 0;
@@ -338,6 +393,21 @@ export class PlayerView {
     if (this.flashT > 0) this.flashT -= dt;
     const k = Math.min(1, Math.max(0, this.flashT) / 0.15);
     for (const mat of this.mats) mat.emissive.copy(this.flashColor).multiplyScalar(k);
+  }
+
+  private updateAura(): void {
+    const { sim } = this;
+    const en = sim.loadout.enchant;
+    this.aura.visible = en !== null;
+    if (!en) return;
+    const [z, len, w] = AURA[sim.weapon.id];
+    const charged = sim.thunderT > 0;
+    const flick = charged ? Math.random() * 0.25 : Math.sin(this.time * 5) * 0.06;
+    this.aura.position.z = z;
+    this.aura.scale.set(w * (charged ? 1.6 : 1.25), 0.2, len);
+    const mat = this.aura.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(ELEMENT[en]);
+    mat.opacity = (charged ? 0.7 : 0.4) + flick;
   }
 
   dispose(): void {

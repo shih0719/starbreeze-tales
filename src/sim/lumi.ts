@@ -59,6 +59,11 @@ export class LumiSim {
     return LUMI_FORMS[this.formIndex];
   }
 
+  /** 切換冷卻的總長（星 5 會縮短） */
+  get switchMax(): number {
+    return Math.max(0, T.lumi.switchCooldown - this.owner.stats.lumiCut);
+  }
+
   /** 切換型態；冷卻中回傳 false（force 可忽略冷卻，給除錯面板用） */
   setForm(index: number, force = false): boolean {
     const n = LUMI_FORMS.length;
@@ -69,7 +74,7 @@ export class LumiSim {
       return false;
     }
     this.formIndex = i;
-    this.switchCd = force ? 0 : T.lumi.switchCooldown;
+    this.switchCd = force ? 0 : this.switchMax;
     this.mode = 'follow';
     this.dashTarget = null;
     this.healT = 0;
@@ -156,7 +161,7 @@ export class LumiSim {
 
   private updateHeal(dt: number): void {
     const p = this.owner;
-    if (!p.alive || p.hp >= T.player.maxHp) {
+    if (!p.alive || p.hp >= p.maxHp) {
       this.healT = 0;
       return;
     }
@@ -218,7 +223,7 @@ export class LumiSim {
     const dz = tg.pos.z - p.pos.z;
     const dl = Math.hypot(dx, dz) || 1;
     const res = tg.receiveHit({ spec: this.bladeSpec, dirX: dx / dl, dirZ: dz / dl, heavy: false, breakBonus: 1, breakExtend: 0 });
-    p.resonance = Math.min(100, p.resonance + T.link.resonancePerLumiHit);
+    p.gainResonance(T.link.resonancePerLumiHit);
     this.world.bus.emit('lumiHit', {
       owner: p.id,
       x: this.pos.x,
@@ -239,6 +244,7 @@ export class LumiSim {
       broke: res.broke,
       wasBroken: res.wasBroken,
       heavy: false,
+      crit: false,
       shake: 0,
       knockback: this.bladeSpec.knockback,
     });

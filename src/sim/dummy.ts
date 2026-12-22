@@ -35,6 +35,7 @@ export class DummySim extends EnemySim {
     this.stagger.reset();
     this.respawnT = 0;
     this.hitstop = 0;
+    this.chillT = 0;
     this.cancelAttack();
   }
 
@@ -48,8 +49,7 @@ export class DummySim extends EnemySim {
   }
 
   update(dt: number): void {
-    const ldt = this.localDt(dt);
-    this.stagger.update(ldt);
+    const ldt = this.tick(dt);
 
     if (this.respawnT > 0) {
       this.respawnT -= ldt;

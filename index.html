@@ -77,6 +77,68 @@
       #lumi-cd { background: #b8aee0; transition: none; }
       #lumi-cd.ready { background: linear-gradient(90deg, #9fe8ff, #ff8be0); }
 
+      /* 共鳴可以存兩次時，中間加一條分隔線 */
+      .bar.two::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #3b3150; }
+
+      /* 紋章與附魔 */
+      #skills { position: absolute; left: 20px; top: 278px; width: 280px; display: flex; gap: 6px; }
+      #skills .slot, #enchant {
+        position: relative; flex: 1; height: 58px; overflow: hidden; text-align: center; border-radius: 12px;
+        background: rgba(255, 255, 255, 0.82); border: 3px solid #3b3150; padding-top: 3px; font-size: 12px; font-weight: 800;
+      }
+      #skills .icon { display: block; font-size: 20px; line-height: 26px; }
+      #skills .key { position: absolute; left: 4px; top: 3px; background: #3b3150; color: #fff; border-radius: 4px; padding: 0 5px; font-size: 10px; }
+      #skills .mask { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(59, 49, 80, 0.55); }
+      #skills .cd { position: absolute; inset: 0; line-height: 50px; font-size: 24px; font-weight: 900; color: #fff; -webkit-text-stroke: 4px #3b3150; paint-order: stroke fill; }
+      #skills .slot.off .icon, #skills .slot.off .label { opacity: 0.45; }
+      #enchant.fire { background: #ffd9c4; }
+      #enchant.ice { background: #d3f6ff; }
+      #enchant.thunder { background: #fff9c2; }
+      #enchant.charged { box-shadow: 0 0 0 3px #ffe600, 0 0 18px #ffe600; }
+
+      /* 營地 */
+      #camp { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(59, 49, 80, 0.45); pointer-events: auto; }
+      #camp.show { display: flex; }
+      #camp .card {
+        position: relative; width: min(640px, 96vw); max-height: 96vh; overflow-y: auto; background: #fffdf8;
+        border: 4px solid #3b3150; border-radius: 22px; padding: 16px 24px 18px; box-shadow: 0 8px 0 rgba(59, 49, 80, 0.35);
+      }
+      #camp h2 { font-size: 24px; font-weight: 900; margin: 0; }
+      #camp h3 { font-size: 13px; font-weight: 800; color: #6a5f88; margin: 11px 0 5px; display: flex; justify-content: space-between; }
+      #camp-owned { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; font-weight: 700; color: #6a5f88; font-variant-numeric: tabular-nums; }
+      #camp button {
+        position: relative; font: inherit; font-size: 14px; font-weight: 800; color: #3b3150; background: #f4f1fa; cursor: pointer;
+        border: 3px solid #c9c2dc; border-radius: 12px; padding: 6px 8px; outline: none;
+      }
+      #camp button.on { background: #ffe9a8; border-color: #3b3150; }
+      #camp button.fire.on { background: #ffd0b5; }
+      #camp button.ice.on { background: #c9f3ff; }
+      #camp button.thunder.on { background: #fff6a3; }
+      #camp button.focus { box-shadow: 0 0 0 3px #ff8be0; }
+      #camp button.locked { color: #9a90b5; border-style: dashed; }
+      #camp button small { display: block; font-size: 11px; font-weight: 700; color: #6a5f88; margin-top: 1px; }
+      #camp button span { margin-right: 4px; }
+      #camp button i { position: absolute; right: -6px; top: -8px; font-style: normal; font-size: 11px; background: #3b3150; color: #fff; border-radius: 6px; padding: 0 6px; }
+      #camp button i.lock { background: #9a90b5; }
+      #camp .grid { display: grid; gap: 8px; }
+      #camp-presets, #camp-crests { grid-template-columns: repeat(3, 1fr); }
+      #camp-enchants { grid-template-columns: repeat(4, 1fr); }
+      #camp .stat { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+      #camp .stat > b { width: 22px; font-size: 16px; }
+      #camp .stat > span { width: 22px; text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
+      #camp .step { padding: 0; width: 34px; height: 28px; }
+      #camp .pips { flex: 1; display: flex; gap: 3px; }
+      #camp .pips i { flex: 1; height: 14px; border-radius: 4px; background: #e4dff0; border: 2px solid #c9c2dc; }
+      #camp .pips i.tier { border-color: #3b3150; }
+      #camp .pips.edge i.on { background: #ff8a7a; }
+      #camp .pips.grit i.on { background: #6fd98a; }
+      #camp .pips.star i.on { background: #ff9be4; }
+      #camp-desc { margin-top: 12px; min-height: 92px; background: #f4f1fa; border-radius: 12px; padding: 8px 14px; font-size: 13px; line-height: 1.55; }
+      #camp-desc p { margin: 2px 0 0; color: #5a5075; font-weight: 600; }
+      #camp-desc em { font-style: normal; font-weight: 800; color: #d23c4e; margin-left: 10px; }
+      #camp-actions { grid-template-columns: 1fr 1fr; margin-top: 10px; }
+      #camp #camp-close { position: absolute; right: 16px; top: 14px; }
+
       /* 波次 */
       #wave {
         position: absolute; left: 50%; top: 18px; transform: translateX(-50%); display: none;
@@ -176,6 +238,7 @@
       #menu-body .star.on b { color: #ffd166; -webkit-text-stroke-color: #3b3150; }
       #menu-body dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; text-align: left; margin: 0; font-variant-numeric: tabular-nums; }
       #menu-body dd { margin: 0; font-weight: 800; color: #3b3150; text-align: right; }
+      #menu-body .news { margin-top: 8px; font-weight: 800; color: #b0408f; }
       #menu-buttons { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
       #menu-buttons button {
         font: inherit; font-size: 16px; font-weight: 800; color: #3b3150; background: #f4f1fa; cursor: pointer;
@@ -192,7 +255,7 @@
       #help b { display: inline-block; min-width: 92px; }
       #help kbd { background: #3b3150; color: #fff; border-radius: 4px; padding: 0 5px; font-size: 12px; font-family: inherit; }
       #help label { font-size: 12px; color: #6a5f88; }
-      #state { position: absolute; left: 20px; top: 290px; font: 12px monospace; color: #3b3150; }
+      #state { position: absolute; left: 312px; top: 18px; font: 12px monospace; color: #3b3150; }
     </style>
   </head>
   <body>
@@ -217,6 +280,11 @@
         </div>
         <div class="bar thin"><i id="lumi-cd"></i></div>
       </div>
+      <div id="skills">
+        <div class="slot"><span class="icon"></span><span class="label"></span><div class="mask"></div><span class="key">U</span><span class="cd"></span></div>
+        <div class="slot"><span class="icon"></span><span class="label"></span><div class="mask"></div><span class="key">I</span><span class="cd"></span></div>
+        <div id="enchant"><span class="icon"></span><span class="label"></span></div>
+      </div>
       <div id="state"></div>
       <div id="wave"></div>
       <div id="boss">
@@ -238,11 +306,29 @@
         <div><b>換武器</b><kbd>Q</kbd> <kbd>E</kbd> / <kbd>1</kbd>–<kbd>4</kbd> / <kbd>LB</kbd> <kbd>RB</kbd></div>
         <div><b>露米型態</b><kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> / <kbd>F</kbd> 輪替 / 十字鍵</div>
         <div><b>聯攜技</b><kbd>V</kbd> / 中鍵 / <kbd>RT</kbd>（共鳴滿＋敵人星碎中）</div>
+        <div><b>武技紋章</b><kbd>U</kbd> <kbd>I</kbd> / 滑鼠側鍵 / <kbd>LT</kbd> <kbd>B</kbd></div>
         <div><b>閃避</b><kbd>Space</kbd> / <kbd>Shift</kbd> / <kbd>A</kbd></div>
-        <div><b>雜兵戰</b><kbd>T</kbd> / <kbd>Back</kbd> 開始或結束</div>
-        <div><b>Boss 戰</b><kbd>B</kbd> / <kbd>L3</kbd> 開始或結束</div>
+        <div><b>營地</b><kbd>Tab</kbd> / 十字鍵下：換紋章、附魔、配點</div>
+        <div><b>訓練</b><kbd>T</kbd> 雜兵戰、<kbd>B</kbd> Boss 戰（<kbd>Back</kbd> / <kbd>L3</kbd>）</div>
         <div><b>試煉</b><kbd>G</kbd> / <kbd>R3</kbd> 進入；試煉中為暫停（或 <kbd>Esc</kbd>）</div>
         <div><b>重置</b><kbd>R</kbd>　<label><input type="checkbox" id="debug-toggle" /> 顯示狀態</label></div>
+      </div>
+      <div id="camp" role="dialog" aria-modal="true" aria-labelledby="camp-title">
+        <div class="card">
+          <h2 id="camp-title">營地</h2>
+          <button type="button" id="camp-close" tabindex="-1" aria-label="關閉">✕</button>
+          <div id="camp-owned"></div>
+          <h3>配置</h3>
+          <div class="grid" id="camp-presets"></div>
+          <h3>武技紋章（裝備 2 個）</h3>
+          <div class="grid" id="camp-crests"></div>
+          <h3>武器附魔</h3>
+          <div class="grid" id="camp-enchants"></div>
+          <h3>配點<span id="camp-points"></span></h3>
+          <div id="camp-stats"></div>
+          <div id="camp-desc"></div>
+          <div class="grid" id="camp-actions"></div>
+        </div>
       </div>
       <div id="menu" role="dialog" aria-modal="true" aria-labelledby="menu-title">
         <div class="card"><h2 id="menu-title"></h2><div id="menu-body"></div><div id="menu-buttons"></div></div>

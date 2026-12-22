@@ -59,10 +59,12 @@ export class Hud {
     return { x: (tmp.x * 0.5 + 0.5) * window.innerWidth, y: (-tmp.y * 0.5 + 0.5) * window.innerHeight };
   }
 
-  setPlayer(hp: number, max: number, resonance: number): void {
+  /** maxRes 超過 100 時，共鳴條分成兩段，每段可以放一次聯攜技 */
+  setPlayer(hp: number, max: number, resonance: number, maxRes = 100): void {
     this.hpFill.style.width = `${(hp / max) * 100}%`;
     this.hpText.textContent = `${Math.ceil(hp)} / ${max}`;
-    this.resFill.style.width = `${resonance}%`;
+    this.resFill.style.width = `${(resonance / maxRes) * 100}%`;
+    this.resFill.parentElement!.classList.toggle('two', maxRes > 100);
     this.resFill.classList.toggle('full', resonance >= 100);
   }
 
@@ -79,6 +81,25 @@ export class Hud {
     cd.style.width = `${(1 - cdRatio) * 100}%`;
     cd.classList.toggle('ready', cdRatio <= 0);
     document.getElementById('lumi-status')!.textContent = status;
+  }
+
+  /** 兩個紋章格與附魔 */
+  setSkills(slots: { icon: string; name: string; cd: number; ratio: number; usable: boolean }[], enchant: { icon: string; name: string; id: string; charged: boolean } | null): void {
+    const put = (el: HTMLElement, s: string) => {
+      if (el.textContent !== s) el.textContent = s;
+    };
+    document.querySelectorAll<HTMLElement>('#skills .slot').forEach((el, i) => {
+      const s = slots[i];
+      put(el.querySelector('.icon')!, s.icon);
+      put(el.querySelector('.label')!, s.name);
+      put(el.querySelector('.cd')!, s.cd > 0 ? (s.cd >= 1 ? String(Math.ceil(s.cd)) : s.cd.toFixed(1)) : '');
+      (el.querySelector('.mask') as HTMLElement).style.height = `${s.ratio * 100}%`;
+      el.classList.toggle('off', !s.usable);
+    });
+    const en = document.getElementById('enchant')!;
+    put(en.querySelector('.icon')!, enchant?.icon ?? '—');
+    put(en.querySelector('.label')!, enchant ? `${enchant.name}附魔` : '無附魔');
+    en.className = `${enchant?.id ?? ''}${enchant?.charged ? ' charged' : ''}`;
   }
 
   /** 上方的波次資訊；空字串 = 隱藏 */

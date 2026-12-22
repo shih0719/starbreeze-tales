@@ -1,4 +1,5 @@
-import type { SwingKind } from '../tuning';
+import type { CrestId, EnchantId, SwingKind } from '../tuning';
+import type { CrestDenied } from './crest';
 import type { EnemyKind, MobKind } from './enemy';
 
 // 戰鬥事件：邏輯層（sim）只發事件，畫面層（view）訂閱事件播特效/音效/HUD。
@@ -19,10 +20,12 @@ export interface EventMap {
     heavy: boolean;
     speed: number;
     active: number;
+    enchant: EnchantId | null;
   };
   /** 攻擊命中敵人 */
   hit: {
-    source: 'player' | 'lumi';
+    /** effect = 附魔、衝擊波等附加傷害 */
+    source: 'player' | 'lumi' | 'effect';
     attacker: string;
     target: number;
     x: number;
@@ -33,6 +36,7 @@ export interface EventMap {
     broke: boolean;
     wasBroken: boolean;
     heavy: boolean;
+    crit: boolean;
     shake: number;
     /** 擊退力度（畫面用：木樁晃動幅度） */
     knockback: number;
@@ -54,12 +58,27 @@ export interface EventMap {
   lumiHit: { owner: string; x: number; y: number; z: number; facing: number; broke: boolean };
   blockReady: { owner: string; x: number; z: number };
   /** 聯攜技發動 */
-  linkStart: { actor: string; form: number; name: string; x: number; z: number; duration: number };
+  linkStart: { actor: string; form: number; enchant: EnchantId | null; name: string; x: number; z: number; duration: number };
   /** 聯攜技的一次判定 */
-  linkHit: { actor: string; form: number; x: number; z: number; radius: number; final: boolean };
+  linkHit: { actor: string; form: number; enchant: EnchantId | null; x: number; z: number; radius: number; final: boolean };
   linkEnd: { actor: string; form: number };
   /** 無法發動：共鳴不足 / 附近沒有星碎中的敵人 */
   linkDenied: { actor: string; reason: 'resonance' | 'noBreak' };
+  /** 武技紋章發動 */
+  crestStart: { actor: string; crest: CrestId; x: number; z: number; facing: number; duration: number };
+  /** 武技紋章的一次判定（疾踏沿路判定，不發這個事件） */
+  crestHit: { actor: string; crest: CrestId; x: number; z: number; radius: number; final: boolean };
+  /** 鐵壁架擋下攻擊 */
+  crestGuard: { actor: string; x: number; z: number };
+  crestDenied: { actor: string; slot: number; reason: CrestDenied };
+  /** 燃燒地帶出現 */
+  ignite: { x: number; z: number; radius: number };
+  chilled: { target: number; x: number; z: number };
+  lightning: { x: number; z: number; radius: number };
+  /** 雷附魔蓄電完成，下一擊落雷 */
+  thunderReady: { actor: string; x: number; z: number };
+  /** 鋒 5：重擊衝擊波 */
+  shock: { x: number; z: number; radius: number };
   telegraph: { enemy: number; x: number; z: number; radius: number };
   enemyStrike: { enemy: number; x: number; z: number; radius: number };
   mobSpawn: { enemy: number; kind: MobKind; x: number; z: number };
@@ -97,6 +116,8 @@ export interface EventMap {
   /** 三座星燈同時點亮 */
   lampsDone: { x: number; z: number; r: number };
   pickup: { kind: 'dust' | 'gear'; amount: number; x: number; z: number };
+  /** 帶回獎勵：通關，或離開試煉時已經通過的區域 */
+  trialBank: { dust: number; gears: number };
   trialFail: { stage: number };
   trialClear: { time: number; stars: number };
 }

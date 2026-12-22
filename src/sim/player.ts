@@ -1,23 +1,38 @@
 import * as THREE from 'three';
-import { T, makeAttack, type AttackSpec, type LinkDef, type LinkHitDef, type WeaponDef } from '../tuning';
-import type { Hittable } from '../core/types';
+import { T, makeAttack, type AttackSpec, type CrestId, type LinkDef, type LinkHitDef, type WeaponDef } from '../tuning';
+import type { HitResult, Hittable } from '../core/types';
+import { EMPTY_LOADOUT, cloneLoadout, deriveStats, type BuildStats, type Loadout } from '../progress/build';
 import { applyWeapon } from '../combat/weapons';
-import { angleDiff, angleTo, circleHit, DEG, dist, facingVec, sectorHit } from '../combat/shapes';
+import { angleDiff, angleTo, circleHit, DEG, dist, facingVec, sectorHit, type Vec2 } from '../combat/shapes';
+import { CrestCtl } from './crest';
+import { addFireZone, areaDamage, lightning } from './effects';
 import type { PlayerInput, SimWorld } from './world';
 import type { Targetable } from './targeting';
 
-// 緹婭的邏輯層。狀態機：idle / move / attack / charge / heavy / dodge / hurt / link / down
+// 緹婭的邏輯層。狀態機：idle / move / attack / charge / heavy / dodge / hurt / link / skill / down
 // 不碰畫面：所有表現都透過 world.bus 的事件交給 view 層。
 
-export type PlayerState = 'idle' | 'move' | 'attack' | 'charge' | 'heavy' | 'dodge' | 'hurt' | 'link' | 'down';
+export type PlayerState = 'idle' | 'move' | 'attack' | 'charge' | 'heavy' | 'dodge' | 'hurt' | 'link' | 'skill' | 'down';
 export type EnemyHitResult = 'perfect' | 'dodged' | 'blocked' | 'hit';
 
 export const ARENA_RADIUS = 13.5;
 
-interface MoveInput {
+export interface MoveInput {
   x: number;
   z: number;
   len: number;
+}
+
+export interface StrikeOpts {
+  heavy: boolean;
+  /** 蓄力段數；1 以上才會觸發冰附魔 */
+  level: number;
+  /** 是否累積共鳴 */
+  resonance: boolean;
+  breakBonus?: number;
+  breakExtend?: number;
+  /** 命中震屏；預設用招式自己的數值 */
+  shake?: number;
 }
 
 export class PlayerSim implements Targetable {
@@ -27,6 +42,12 @@ export class PlayerSim implements Targetable {
   prevFacing = Math.PI;
   readonly radius = 0.45;
   facing = Math.PI;
+  /** 目前的配置與換算出的能力；用 setLoadout 更換 */
+  loadout: Loadout = cloneLoadout(EMPTY_LOADOUT);
+  stats: BuildStats = deriveStats(EMPTY_LOADOUT.points);
+  readonly crest: CrestCtl;
+  /** 雷附魔：下一擊落雷的剩餘時間 */
+  thunderT = 0;
   hp = T.player.maxHp;
   resonance = 0;
   state: PlayerState = 'idle';
@@ -74,6 +95,7 @@ export class PlayerSim implements Targetable {
     private readonly world: SimWorld,
     readonly id: string,
   ) {
+    this.crest = new CrestCtl(this, world);
     this.reset();
   }
 
@@ -90,12 +112,38 @@ export class PlayerSim implements Targetable {
     return T.weapons[this.weaponIndex];
   }
 
+  get maxHp(): number {
+    return this.stats.maxHp;
+  }
+
+  gainResonance(amount: number): void {
+    this.resonance = Math.min(this.stats.maxResonance, this.resonance + amount * this.stats.resonanceMul);
+  }
+
+  /** 換上一套配置：HP 依比例換算，紋章冷卻歸零 */
+  setLoadout(l: Loadout): void {
+    const ratio = this.hp / this.maxHp;
+    this.loadout = cloneLoadout(l);
+    this.stats = deriveStats(l.points);
+    this.hp = Math.round(this.maxHp * ratio);
+    this.resonance = Math.min(this.resonance, this.stats.maxResonance);
+    this.thunderT = 0;
+    if (this.state === 'skill') this.enter('idle');
+    this.crest.reset();
+  }
+
+  /** 把三維的倍率套到招式上 */
+  powered(spec: AttackSpec): AttackSpec {
+    const { damageMul, staggerMul } = this.stats;
+    return { ...spec, damage: Math.round(spec.damage * damageMul), stagger: spec.stagger * staggerMul };
+  }
+
   get inCombat(): boolean {
     return this.combatT > 0;
   }
 
   get invulnerable(): boolean {
-    return (this.state === 'dodge' && this.t < T.dodge.iframes) || this.state === 'link' || this.hurtInvulnT > 0;
+    return (this.state === 'dodge' && this.t < T.dodge.iframes) || this.state === 'link' || this.crest.passing || this.hurtInvulnT > 0;
   }
 
   /** 目前施放中的聯攜技 */
@@ -106,7 +154,7 @@ export class PlayerSim implements Targetable {
   /** 回復 HP，回傳實際回復量 */
   heal(amount: number): number {
     const before = this.hp;
-    this.hp = Math.min(T.player.maxHp, this.hp + amount);
+    this.hp = Math.min(this.maxHp, this.hp + amount);
     return Math.round(this.hp - before);
   }
 
@@ -127,8 +175,10 @@ export class PlayerSim implements Targetable {
     this.pos.set(x, 0, z);
     this.prevPos.copy(this.pos);
     this.facing = this.prevFacing = Math.PI;
-    this.hp = T.player.maxHp;
+    this.hp = this.maxHp;
     this.resonance = 0;
+    this.thunderT = 0;
+    this.crest.reset();
     this.combatT = 0;
     this.hurtInvulnT = 0;
     this.hitstop = 0;
@@ -162,6 +212,11 @@ export class PlayerSim implements Targetable {
     this.bufLink = Math.max(0, this.bufLink - dt);
     if (input.link) this.bufLink = T.combo.bufferWindow;
 
+    this.crest.tick(dt);
+    if (input.skill1) this.crest.press(0);
+    if (input.skill2) this.crest.press(1);
+    this.thunderT = Math.max(0, this.thunderT - dt);
+
     if (input.weaponSelect !== null) this.setWeapon(input.weaponSelect);
     else if (input.weaponCycle !== 0) this.setWeapon(this.weaponIndex + input.weaponCycle);
 
@@ -184,10 +239,13 @@ export class PlayerSim implements Targetable {
     const len = Math.min(1, Math.hypot(input.mx, input.mz));
     const mv: MoveInput = { x: input.mx, z: input.mz, len };
     // 聯攜技可以取消受擊以外的任何動作
-    if (ldt > 0) this.tryLink();
+    if (ldt > 0 && !this.tryLink()) this.crest.tryStart(mv);
     switch (this.state) {
       case 'link':
         this.updateLink(ldt);
+        break;
+      case 'skill':
+        this.crest.update(ldt, mv);
         break;
       case 'idle':
       case 'move':
@@ -206,7 +264,8 @@ export class PlayerSim implements Targetable {
       case 'hurt':
         this.pos.addScaledVector(this.knockVel, ldt);
         this.knockVel.multiplyScalar(Math.exp(-10 * ldt));
-        if (this.t >= T.player.hurtTime) this.enter('idle');
+        if (this.stats.tech && this.bufDodge > 0 && this.t >= 0.08) this.startDodge(mv);
+        else if (this.t >= T.player.hurtTime) this.enter('idle');
         break;
       case 'down':
         this.pos.addScaledVector(this.knockVel, ldt);
@@ -251,8 +310,45 @@ export class PlayerSim implements Targetable {
     this.facing += Math.max(-maxStep, Math.min(maxStep, d));
   }
 
+  // ───────────────────────── 武技紋章（由 CrestCtl 呼叫） ─────────────────────────
+
+  /** 現在能不能放紋章：可行動、蓄力中或收招時；疾踏還能取消出招與受傷硬直 */
+  canCast(id: CrestId): boolean {
+    switch (this.state) {
+      case 'idle':
+      case 'move':
+      case 'charge':
+        return true;
+      case 'attack':
+      case 'heavy':
+        return id === 'dash' || this.t >= this._spec!.startup + this._spec!.active;
+      case 'hurt':
+        return id === 'dash';
+      default:
+        return false;
+    }
+  }
+
+  beginSkill(): void {
+    this.bufAttack = this.bufHeavy = this.bufDodge = 0;
+    this.nextCombo = 0;
+    this.comboTimer = 0;
+    this.enter('skill');
+  }
+
+  endSkill(): void {
+    this.crest.end();
+    this.enter('idle');
+  }
+
+  tryCancelSkill(mv: MoveInput): void {
+    if (this.bufDodge <= 0 || this.dodgeCd > 0) return;
+    this.crest.end();
+    this.startDodge(mv);
+  }
+
   /** 軟鎖定：出招時自動轉向附近目標，回傳鎖定目標的距離 */
-  private aim(mv: MoveInput): number | null {
+  aim(mv: MoveInput): number | null {
     let best: { a: number; d: number; w: number } | null = null;
     for (const tg of this.world.targets) {
       if (!tg.alive) continue;
@@ -271,7 +367,7 @@ export class PlayerSim implements Targetable {
 
   private startLight(index: number, mv: MoveInput): void {
     this.comboIndex = index;
-    this.startSwing(applyWeapon(T.light[index], this.weapon), false, mv);
+    this.startSwing(this.powered(applyWeapon(T.light[index], this.weapon)), false, mv);
     this.enter('attack');
   }
 
@@ -311,6 +407,11 @@ export class PlayerSim implements Targetable {
     if (this.t >= a && !this.activated) {
       this.activated = true;
       this.emitSwing(s);
+      if (this.isHeavy) {
+        const f = facingVec(this.facing);
+        const r = s.shape === 'circle' ? s.offset : s.range * 0.6;
+        this.heavyLand({ x: this.pos.x + f.x * r, z: this.pos.z + f.z * r }, this.chargeLv, this.weapon.damage);
+      }
     }
     // 本步時間區間與判定區間重疊即判定，快武器也不會漏判
     if (this.t >= a && this.t - dt < b) this.doHits(s);
@@ -359,6 +460,7 @@ export class PlayerSim implements Targetable {
       heavy: this.isHeavy,
       speed: this.weapon.speed,
       active: s.active,
+      enchant: this.isHeavy ? this.loadout.enchant : null,
     });
   }
 
@@ -372,41 +474,71 @@ export class PlayerSim implements Targetable {
           : sectorHit(this.pos, this.facing, s.range, s.arcDeg, tg.pos, tg.radius);
       if (!hit) continue;
       this.hitSet.add(tg.id);
-      if (!tg.prop) this.combatT = T.player.combatWindow;
-
-      const dx = tg.pos.x - this.pos.x;
-      const dz = tg.pos.z - this.pos.z;
-      const dl = Math.hypot(dx, dz) || 1;
       const w = this.weapon;
-      const res = tg.receiveHit({
-        spec: s,
-        dirX: dx / dl,
-        dirZ: dz / dl,
+      this.strike(tg, s, {
         heavy: this.isHeavy,
+        level: this.isHeavy ? this.chargeLv : 0,
+        resonance: true,
         breakBonus: w.breakBonus,
         breakExtend: w.breakExtend,
       });
-
-      // 攻擊方自己的頓幀（目標的頓幀由目標自己處理）
-      this.hitstop = Math.max(this.hitstop, s.hitstop * (res.broke ? 2.2 : 1) * T.hitstopScale);
-      if (tg.prop) continue;
-      this.resonance = Math.min(100, this.resonance + s.damage * T.link.resonancePerDamage);
-      this.world.bus.emit('hit', {
-        source: 'player',
-        attacker: this.id,
-        target: tg.id,
-        x: tg.pos.x,
-        z: tg.pos.z,
-        dirX: dx / dl,
-        dirZ: dz / dl,
-        damage: res.damage,
-        broke: res.broke,
-        wasBroken: res.wasBroken,
-        heavy: this.isHeavy,
-        shake: s.shake * (res.broke ? 1.8 : 1),
-        knockback: s.knockback,
-      });
     }
+  }
+
+  /** 緹婭親手打中目標的共同流程：暴擊、共鳴、命中事件、冰與雷附魔 */
+  strike(tg: Hittable, spec: AttackSpec, o: StrikeOpts): HitResult {
+    const dx = tg.pos.x - this.pos.x;
+    const dz = tg.pos.z - this.pos.z;
+    const dl = Math.hypot(dx, dz) || 1;
+    const crit = !tg.prop && tg.broken && this.stats.crit && this.world.rand() < T.stats.edge.critChance;
+    const s = crit ? { ...spec, damage: Math.round(spec.damage * T.stats.edge.critMul) } : spec;
+    const res = tg.receiveHit({ spec: s, dirX: dx / dl, dirZ: dz / dl, heavy: o.heavy, breakBonus: o.breakBonus ?? 1, breakExtend: o.breakExtend ?? 0 });
+    // 攻擊方自己的頓幀（目標的頓幀由目標自己處理）
+    this.hitstop = Math.max(this.hitstop, s.hitstop * (res.broke ? 2.2 : 1) * T.hitstopScale);
+    if (tg.prop) return res;
+
+    this.combatT = T.player.combatWindow;
+    if (o.resonance) this.gainResonance(spec.damage * T.link.resonancePerDamage);
+    this.world.bus.emit('hit', {
+      source: 'player',
+      attacker: this.id,
+      target: tg.id,
+      x: tg.pos.x,
+      z: tg.pos.z,
+      dirX: dx / dl,
+      dirZ: dz / dl,
+      damage: res.damage,
+      broke: res.broke,
+      wasBroken: res.wasBroken,
+      heavy: o.heavy,
+      crit,
+      shake: o.shake ?? s.shake * (res.broke ? 1.8 : 1),
+      knockback: s.knockback,
+    });
+    if (this.loadout.enchant === 'ice' && o.level >= 1) this.chillTarget(tg, T.enchants.ice.time);
+    if (this.thunderT > 0) {
+      this.thunderT = 0;
+      lightning(this.world, this, tg.pos, T.enchants.thunder.damage, T.enchants.thunder.stagger);
+    }
+    return res;
+  }
+
+  private chillTarget(tg: Hittable, seconds: number): void {
+    if (!tg.alive || !tg.chill) return;
+    tg.chill(seconds);
+    this.world.bus.emit('chilled', { target: tg.id, x: tg.pos.x, z: tg.pos.z });
+  }
+
+  /** 蓄力重擊（或崩山）落下時的附加效果；level 0 沒有效果。power：衝擊波的武器倍率 */
+  heavyLand(at: Vec2, level: number, power: number): void {
+    if (level < 1) return;
+    if (this.stats.shock) {
+      const e = T.stats.edge;
+      this.world.bus.emit('shock', { x: at.x, z: at.z, radius: e.shockRadius });
+      areaDamage(this.world, this, at, e.shockRadius, e.shockDamage * power, e.shockStagger * power);
+    }
+    const f = T.enchants.fire;
+    if (this.loadout.enchant === 'fire') addFireZone(this.world, this, at, f.radius[level], f.damage[level]);
   }
 
   private startCharge(): void {
@@ -421,7 +553,7 @@ export class PlayerSim implements Targetable {
     if (this.bufDodge > 0 && this.dodgeCd <= 0) return this.startDodge(mv);
 
     if (!heavyDown) {
-      this.startSwing(applyWeapon(T.heavy.levels[this.chargeLv], this.weapon), true, mv);
+      this.startSwing(this.powered(applyWeapon(T.heavy.levels[this.chargeLv], this.weapon)), true, mv);
       this.enter('heavy');
       return;
     }
@@ -506,11 +638,13 @@ export class PlayerSim implements Targetable {
     this.linkFrom.copy(this.pos);
     this.combatT = T.player.combatWindow;
     this.bufAttack = this.bufHeavy = this.bufDodge = 0;
+    this.crest.end();
     this.enter('link');
     lumi.beginLink();
     this.world.bus.emit('linkStart', {
       actor: this.id,
       form: this.linkForm,
+      enchant: this.loadout.enchant,
       name: def.name,
       x: this.pos.x,
       z: this.pos.z,
@@ -564,36 +698,27 @@ export class PlayerSim implements Targetable {
     const f = facingVec(this.facing);
     const cx = this.pos.x + f.x * h.offset;
     const cz = this.pos.z + f.z * h.offset;
-    const spec = makeAttack({ name: def.name, damage: h.damage, stagger: h.stagger, hitstop: h.hitstop, knockback: h.final ? 1.2 : 0.4 });
+    const spec = this.powered(makeAttack({ name: def.name, damage: h.damage, stagger: h.stagger, hitstop: h.hitstop, knockback: h.final ? 1.2 : 0.4 }));
+    const en = this.loadout.enchant;
+    const bolts: Vec2[] = [];
     for (const tg of this.world.targets) {
       if (!tg.alive || !circleHit({ x: cx, z: cz }, h.radius, tg.pos, tg.radius)) continue;
-      const dx = tg.pos.x - this.pos.x;
-      const dz = tg.pos.z - this.pos.z;
-      const dl = Math.hypot(dx, dz) || 1;
-      const res = tg.receiveHit({ spec, dirX: dx / dl, dirZ: dz / dl, heavy: h.final, breakBonus: 1, breakExtend: 0 });
+      this.strike(tg, spec, { heavy: h.final, level: 0, resonance: false, shake: 0 });
       if (tg.prop) continue;
-      this.world.bus.emit('hit', {
-        source: 'player',
-        attacker: this.id,
-        target: tg.id,
-        x: tg.pos.x,
-        z: tg.pos.z,
-        dirX: dx / dl,
-        dirZ: dz / dl,
-        damage: res.damage,
-        broke: res.broke,
-        wasBroken: res.wasBroken,
-        heavy: h.final,
-        shake: 0,
-        knockback: spec.knockback,
-      });
+      if (en === 'ice') {
+        this.chillTarget(tg, h.final ? T.enchants.ice.linkTime : 1);
+        if (h.final) tg.holdBreak(T.enchants.ice.linkHold);
+      }
+      if (en === 'thunder' && h.final) bolts.push(tg.pos.clone());
     }
+    for (const b of bolts) lightning(this.world, this, b, T.enchants.thunder.linkDamage, 0);
+    if (en === 'fire' && h.final) addFireZone(this.world, this, { x: cx, z: cz }, T.enchants.fire.linkRadius, T.enchants.fire.linkDamage);
     this.hitstop = Math.max(this.hitstop, h.hitstop * T.hitstopScale);
     if (def.heal > 0) {
       const healed = this.heal(def.heal / def.hits.length);
       if (healed > 0) this.world.bus.emit('heal', { actor: this.id, x: this.pos.x, z: this.pos.z, amount: healed });
     }
-    this.world.bus.emit('linkHit', { actor: this.id, form: this.linkForm, x: cx, z: cz, radius: h.radius, final: h.final });
+    this.world.bus.emit('linkHit', { actor: this.id, form: this.linkForm, enchant: en, x: cx, z: cz, radius: h.radius, final: h.final });
   }
 
   private finishLink(): void {
@@ -609,32 +734,48 @@ export class PlayerSim implements Targetable {
     if (this.state === 'link' || !this.alive) return 'dodged';
     if (this.state === 'dodge' && this.t < T.dodge.iframes) {
       // 同一次閃避躲過多個攻擊時，完美閃避只觸發一次
-      if (this.t <= T.dodge.perfectWindow && !this.perfectThisDodge) {
+      if (this.t <= T.dodge.perfectWindow + this.stats.perfectBonus && !this.perfectThisDodge) {
         this.perfectThisDodge = true;
-        this.resonance = Math.min(100, this.resonance + T.dodge.perfectResonance);
+        this.gainResonance(T.dodge.perfectResonance);
+        const healed = this.stats.dodgeHeal > 0 ? this.heal(this.stats.dodgeHeal) : 0;
+        if (healed > 0) this.world.bus.emit('heal', { actor: this.id, x: this.pos.x, z: this.pos.z, amount: healed });
+        if (this.loadout.enchant === 'thunder') {
+          this.thunderT = T.enchants.thunder.window;
+          this.world.bus.emit('thunderReady', { actor: this.id, x: this.pos.x, z: this.pos.z });
+        }
         this.world.bus.emit('perfectDodge', { actor: this.id, x: this.pos.x, z: this.pos.z });
         return 'perfect';
       }
       return 'dodged';
     }
-    if (this.hurtInvulnT > 0) return 'dodged';
+    const guard = this.state === 'skill' ? this.crest.intercept() : null;
+    if (guard === 'guard') {
+      this.combatT = T.player.combatWindow;
+      return 'blocked';
+    }
+    if (guard === 'dodged' || this.hurtInvulnT > 0) return 'dodged';
     this.combatT = T.player.combatWindow;
     const dmg = this.damageFilter ? this.damageFilter(damage) : damage;
     if (dmg <= 0) return 'blocked';
     this.hp = Math.max(0, this.hp - dmg);
-    this.hurtInvulnT = T.player.hurtInvuln;
+    this.hurtInvulnT = T.player.hurtInvuln + (this.stats.tech ? T.stats.grit.techInvuln : 0);
     this.knockVel.set(this.pos.x - from.x, 0, this.pos.z - from.z).normalize().multiplyScalar(T.player.hurtKnock);
     const down = this.hp <= 0;
     // 試煉中倒下就爬不起來；訓練場直接復原
     const revived = down && !this.world.trial.active;
-    if (revived) this.hp = T.player.maxHp;
-    this.enter(down && !revived ? 'down' : 'hurt');
+    if (revived) this.hp = this.maxHp;
+    // 霸體中的紋章硬吃傷害，不會被打斷
+    if (down || guard !== 'armor') {
+      this.crest.end();
+      this.enter(down && !revived ? 'down' : 'hurt');
+    }
     this.world.bus.emit('hurt', { actor: this.id, x: this.pos.x, z: this.pos.z, damage: dmg, down, revived });
     return 'hit';
   }
 
   private resolveCollisions(): void {
     for (const tg of this.world.obstacles) {
+      if (this.crest.passing && !tg.prop) continue;
       const dx = this.pos.x - tg.pos.x;
       const dz = this.pos.z - tg.pos.z;
       const d = Math.hypot(dx, dz);

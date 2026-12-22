@@ -46,6 +46,10 @@ export class BossSim extends EnemySim {
     return this.state !== 'dead';
   }
 
+  protected override get chillSlow(): number {
+    return T.enchants.ice.bossSlow;
+  }
+
   /** 核心完全外露：從背後打，破防值全額累積 */
   get coreOpen(): boolean {
     return this.state === 'vent' || this.state === 'dizzy' || this.state === 'broken';
@@ -95,8 +99,7 @@ export class BossSim extends EnemySim {
   update(dt: number): void {
     this.prevPos.copy(this.pos);
     this.prevFacing = this.facing;
-    const ldt = this.localDt(dt);
-    this.stagger.update(ldt);
+    const ldt = this.tick(dt);
     this.t += ldt;
     this.cd -= ldt;
     this.galeCd -= ldt;

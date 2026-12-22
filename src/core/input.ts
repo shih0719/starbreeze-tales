@@ -12,8 +12,10 @@ const WAVES = ['KeyT', 'Pad8'];
 const BOSS = ['KeyB', 'Pad10'];
 /** 訓練場：進入試煉；試煉中：開關暫停選單 */
 const TRIAL = ['KeyG', 'Escape', 'Pad11'];
-const MENU_PREV = ['ArrowUp', 'ArrowLeft', 'KeyW', 'KeyA', 'Pad12', 'Pad14'];
-const MENU_NEXT = ['ArrowDown', 'ArrowRight', 'KeyS', 'KeyD', 'Pad13', 'Pad15'];
+const MENU_UP = ['ArrowUp', 'KeyW', 'Pad12'];
+const MENU_DOWN = ['ArrowDown', 'KeyS', 'Pad13'];
+const MENU_LEFT = ['ArrowLeft', 'KeyA', 'Pad14'];
+const MENU_RIGHT = ['ArrowRight', 'KeyD', 'Pad15'];
 const MENU_OK = ['Enter', 'Space', 'Pad0'];
 const WEAPON_PREV = ['KeyQ', 'Pad4'];
 const WEAPON_NEXT = ['KeyE', 'Pad5'];
@@ -22,12 +24,26 @@ const LUMI_FORMS = [
   ['KeyX', 'Pad12'],
   ['KeyC', 'Pad15'],
 ];
-const LUMI_CYCLE = ['KeyF', 'Pad1'];
+const LUMI_CYCLE = ['KeyF'];
+/** 武技紋章：技能格 1、2（滑鼠側鍵也可以） */
+const SKILL1 = ['KeyU', 'Mouse3', 'Pad6'];
+const SKILL2 = ['KeyI', 'Mouse4', 'Pad1'];
+/** 訓練場：開關營地 */
+const CAMP = ['Tab', 'Pad13'];
+const MENU_BACK = ['Tab', 'Escape', 'Pad1'];
 const LINK = ['KeyV', 'Mouse1', 'Pad7'];
-const PREVENT = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+const PREVENT = ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 function isTyping(t: EventTarget | null): boolean {
   return t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement;
+}
+
+/** 一幀的選單操作 */
+export interface MenuCmd {
+  dx: -1 | 0 | 1;
+  dy: -1 | 0 | 1;
+  ok: boolean;
+  back: boolean;
 }
 
 export class Input {
@@ -38,6 +54,7 @@ export class Input {
   private resetFlag = false;
   private wavesFlag = false;
   private bossFlag = false;
+  private campFlag = false;
   private trialKey: string | null = null;
   private padPrev: boolean[] = [];
   private padX = 0;
@@ -53,10 +70,13 @@ export class Input {
     window.addEventListener('keyup', (e) => this.release(e.code));
     canvas.addEventListener('mousedown', (e) => {
       onInteract();
-      if (e.button === 1) e.preventDefault(); // 中鍵：避免瀏覽器自動捲動
+      if (e.button !== 0) e.preventDefault(); // 中鍵：避免自動捲動；側鍵：避免跳上一頁
       this.press('Mouse' + e.button);
     });
-    window.addEventListener('mouseup', (e) => this.release('Mouse' + e.button));
+    window.addEventListener('mouseup', (e) => {
+      if (e.button > 2) e.preventDefault();
+      this.release('Mouse' + e.button);
+    });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('blur', () => {
       for (const c of [...this.down]) this.release(c);
@@ -70,6 +90,7 @@ export class Input {
     if (RESET.includes(code)) this.resetFlag = true;
     if (WAVES.includes(code)) this.wavesFlag = true;
     if (BOSS.includes(code)) this.bossFlag = true;
+    if (CAMP.includes(code)) this.campFlag = true;
     if (TRIAL.includes(code)) this.trialKey = code;
   }
 
@@ -131,11 +152,22 @@ export class Input {
   }
 
   /** 選單開著時取代 sample()：讀取選單操作並清除「按下」狀態 */
-  sampleMenu(): { move: -1 | 0 | 1; ok: boolean } {
-    const move = this.anyPressed(MENU_PREV) ? -1 : this.anyPressed(MENU_NEXT) ? 1 : 0;
-    const ok = this.anyPressed(MENU_OK);
+  sampleMenu(): MenuCmd {
+    const cmd: MenuCmd = {
+      dx: this.anyPressed(MENU_LEFT) ? -1 : this.anyPressed(MENU_RIGHT) ? 1 : 0,
+      dy: this.anyPressed(MENU_UP) ? -1 : this.anyPressed(MENU_DOWN) ? 1 : 0,
+      ok: this.anyPressed(MENU_OK),
+      back: this.anyPressed(MENU_BACK),
+    };
     this.pressed.clear();
-    return { move, ok };
+    return cmd;
+  }
+
+  /** 是否按過「營地」 */
+  consumeCamp(): boolean {
+    const r = this.campFlag;
+    this.campFlag = false;
+    return r;
   }
 
   private anyPressed(codes: string[]): boolean {
@@ -171,6 +203,8 @@ export class Input {
       heavyDown: HEAVY.some((c) => d.has(c)),
       dodge: this.anyPressed(DODGE),
       link: this.anyPressed(LINK),
+      skill1: this.anyPressed(SKILL1),
+      skill2: this.anyPressed(SKILL2),
       weaponSelect,
       weaponCycle: this.anyPressed(WEAPON_PREV) ? -1 : this.anyPressed(WEAPON_NEXT) ? 1 : 0,
       lumiSelect: lumiIdx >= 0 ? lumiIdx : null,

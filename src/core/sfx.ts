@@ -185,6 +185,37 @@ export class Sfx {
     this.tone(520, 0.35, 'triangle', 0.12, 220);
   }
 
+  /** 紋章發動；heavy = 有份量的招式 */
+  crest(heavy: boolean): void {
+    this.tone(heavy ? 330 : 587, 0.22, 'triangle', 0.18, heavy ? 495 : 988);
+    this.noise(0.25, 0.22, 'bandpass', heavy ? 500 : 1500, heavy ? 1400 : 4200);
+  }
+
+  guard(): void {
+    this.tone(1480, 0.35, 'square', 0.12, 990);
+    this.tone(2960, 0.4, 'sine', 0.12, 2200);
+    this.noise(0.15, 0.4, 'highpass', 2600);
+  }
+
+  denied(): void {
+    this.tone(220, 0.12, 'triangle', 0.14, 165);
+  }
+
+  fire(): void {
+    this.noise(0.7, 0.35, 'lowpass', 500, 2600);
+    this.tone(140, 0.4, 'sawtooth', 0.1, 70);
+  }
+
+  ice(): void {
+    this.tone(2093, 0.35, 'sine', 0.1, 3136);
+    this.noise(0.25, 0.16, 'highpass', 5000);
+  }
+
+  thunder(): void {
+    this.noise(0.5, 0.7, 'lowpass', 6000, 150);
+    this.tone(1200, 0.12, 'sawtooth', 0.16, 90);
+  }
+
   pickup(rare: boolean): void {
     this.tone(1318, 0.12, 'sine', 0.1, 1760);
     if (rare) this.tone(1760, 0.6, 'triangle', 0.16, 2637);

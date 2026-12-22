@@ -6,6 +6,8 @@ import type { EnemySim } from './enemy';
 import { STAGE } from './trial';
 import { CHECKPOINTS, HUB, ISLE_E, ISLE_W, LAMPS, PLATES, ROOM_A, ROOM_B, ROOM_BOSS, confineToMap, inCircle } from './trialMap';
 import { T, makeAttack } from '../tuning';
+import { newSave } from '../progress/profile';
+import type { Loadout } from '../progress/build';
 import { angleDiff, angleTo, dist, facingVec, type Vec2 } from '../combat/shapes';
 
 const inp = (p: Partial<PlayerInput> = {}): PlayerInput => ({ ...NO_INPUT, ...p });
@@ -248,8 +250,9 @@ describe('trial flow', () => {
 });
 
 /** 從入口打到結算的機器人；skill = 看到預警時閃得掉的比例 */
-function playThrough(seed: number, weapon: number, skill = 0.8, form = 2) {
+function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadout?: Loadout) {
   const { world, p, trial } = setup(seed);
+  if (loadout) p.setLoadout(loadout);
   const log: string[] = [];
   world.bus.on('roomClear', (e) => log.push(`${e.stage}@${trial.time.toFixed(0)}`));
   world.bus.on('trialFail', () => log.push(`fail@${trial.time.toFixed(0)}`));
@@ -277,6 +280,17 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2) {
     const d = dist(p.pos, to) || 1;
     return d < 0.15 ? {} : { mx: (to.x - p.pos.x) / d, mz: (to.z - p.pos.z) / d };
   };
+  /** 紋章冷卻好就用；鐵壁架只在對方快出手時用，風車連轉留到共鳴夠再用 */
+  const skills = (i: number, near: boolean, foe?: EnemySim): Partial<PlayerInput> => {
+    const ready = (s: 0 | 1): boolean => {
+      const id = p.loadout.crests[s];
+      if (!id || i % 20 !== s * 10 || p.crest.cooldown(id) > 0) return false;
+      if (id === 'starRush') return !!foe?.broken;
+      if (id === 'windmill') return near && p.resonance >= T.crests.windmill.cost;
+      return near && (id !== 'guard' || leadOf(foe!) < 0.4);
+    };
+    return { skill1: ready(0), skill2: ready(1) };
+  };
   const input = (): PlayerInput => {
     const i = Math.round(world.time / SIM_DT);
     // 預警快結束時先停手，慢武器才來得及閃
@@ -289,7 +303,7 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2) {
       const tg = dark ?? foe;
       if (!tg) return NO_INPUT as PlayerInput;
       const near = dist(p.pos, tg.pos) < tg.radius + 1.7;
-      return inp({ ...go(tg.pos), attack: near && tick, link: i % 30 === 0 });
+      return inp({ ...go(tg.pos), attack: near && tick, link: i % 30 === 0, ...skills(i, near && !dark, foe) });
     }
     if (trial.phase === 'boss' && world.boss) {
       const b = world.boss;
@@ -299,7 +313,7 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2) {
         const v = facingVec(a + (angleDiff(b.facing + Math.PI, a) > 0 ? 0.6 : -0.6));
         return inp(go({ x: b.pos.x + v.x * 2.4, z: b.pos.z + v.z * 2.4 }));
       }
-      return inp({ ...(dist(p.pos, b.pos) > 2.3 ? go(b.pos) : {}), attack: dist(p.pos, b.pos) < 3.4 && tick, link: i % 30 === 0 });
+      return inp({ ...(dist(p.pos, b.pos) > 2.3 ? go(b.pos) : {}), attack: dist(p.pos, b.pos) < 3.4 && tick, link: i % 30 === 0, ...skills(i, dist(p.pos, b.pos) < 3.4, b) });
     }
     if (trial.phase !== 'explore') return NO_INPUT as PlayerInput;
     if (trial.stage === STAGE.entrance) return inp(go(ROOM_A));
@@ -327,5 +341,12 @@ describe('trial from start to finish', () => {
       return { w: w.name, phase: r.trial.phase, stage: r.trial.stage, pos: r.world.players[0].pos.toArray(), ...r.trial.result, log: r.log.join(' ') };
     });
     for (const r of rows) expect(r.phase, JSON.stringify(r)).toBe('result');
+  });
+
+  it('can be completed with each starting preset', { timeout: 20000 }, () => {
+    newSave().presets.forEach((l, i) => {
+      const r = playThrough(21 + i, 0, 0.8, 2, l);
+      expect(r.trial.phase, JSON.stringify(l)).toBe('result');
+    });
   });
 });

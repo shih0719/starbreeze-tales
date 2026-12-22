@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { T, type MobDef } from '../tuning';
 import type { HitInfo } from '../core/types';
-import { angleDiff, angleTo, circleHit, dist, facingVec } from '../combat/shapes';
+import { angleDiff, angleTo, circleHit, dist, facingVec, type Vec2 } from '../combat/shapes';
 import { selectTarget } from './targeting';
 import { EnemySim, type MobKind } from './enemy';
 import type { PlayerSim } from './player';
@@ -88,6 +88,15 @@ export class MobSim extends EnemySim {
     return this.state === 'stun' && this.stunFor - this.t > T.mobs.stunTime;
   }
 
+  /** 出手中與打不退的苔岩像比較拉不動 */
+  override pullToward(to: Vec2, amount: number): void {
+    if (this.state === 'attack' || this.state === 'spawn') return;
+    const d = dist(this.pos, to) || 1;
+    const k = (amount * Math.min(1, Math.max(0.25, this.def.knockbackTaken))) / d;
+    this.pos.x += (to.x - this.pos.x) * k;
+    this.pos.z += (to.z - this.pos.z) * k;
+  }
+
   protected cancelAttack(): void {
     if (this.attacking) this.cd = this.def.cooldown;
   }
@@ -108,14 +117,14 @@ export class MobSim extends EnemySim {
       const left = this.state === 'stun' ? this.stunFor - this.t : 0;
       this.stun(Math.max(T.mobs.stunTime, left));
     }
-    this.knockVel.set(h.dirX * k, 0, h.dirZ * k);
+    // 燃燒等附加傷害沒有擊退，不能把原本的擊退蓋掉
+    if (k > 0) this.knockVel.set(h.dirX * k, 0, h.dirZ * k);
   }
 
   update(dt: number): void {
     this.prevPos.copy(this.pos);
     this.prevFacing = this.facing;
-    const ldt = this.localDt(dt);
-    this.stagger.update(ldt);
+    const ldt = this.tick(dt);
     this.t += ldt;
     this.cd -= ldt;
 

@@ -21,6 +21,11 @@ export const COLOR = {
   danger: 0xff4d5e,
 };
 
+/** 附魔的顏色 */
+export const ELEMENT: Record<'fire' | 'ice' | 'thunder', number> = { fire: 0xff8a4c, ice: 0x7fe9ff, thunder: 0xffd91f };
+/** 附魔特效用一般混色：疊加發光在淺色地面上會變白，分不出是哪一種 */
+const SOLID = new Set(Object.values(ELEMENT));
+
 const sparkGeo = new THREE.OctahedronGeometry(0.09);
 const ghostGeo = new THREE.CapsuleGeometry(0.34, 0.5, 4, 10);
 
@@ -30,7 +35,7 @@ function additive(color: number, opacity = 1): THREE.MeshBasicMaterial {
     transparent: true,
     opacity,
     side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
+    blending: SOLID.has(color) ? THREE.NormalBlending : THREE.AdditiveBlending,
     depthWrite: false,
   });
 }
@@ -150,6 +155,35 @@ export class Fx {
     this.timed(m, 0.22, (u) => {
       mat.opacity = 0.45 * (1 - u);
     }, [mat]);
+  }
+
+  /** 落雷：由天而降的折線 */
+  bolt(pos: Vec2, color: number): void {
+    const g = new THREE.Group();
+    const mat = additive(color, 1);
+    const core = additive(0xffffff, 1);
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const up = new THREE.Vector3(0, 1, 0);
+    let a = new THREE.Vector3(0, 0, 0);
+    for (let i = 1; i <= 7; i++) {
+      const b = new THREE.Vector3((Math.random() - 0.5) * 0.9, i * 1.1, (Math.random() - 0.5) * 0.4);
+      const d = b.clone().sub(a);
+      for (const [m, w] of [[mat, 0.24], [core, 0.09]] as const) {
+        const seg = new THREE.Mesh(geo, m);
+        seg.position.copy(a).addScaledVector(d, 0.5);
+        seg.scale.set(w, d.length() * 1.05, w);
+        seg.quaternion.setFromUnitVectors(up, d.clone().normalize());
+        g.add(seg);
+      }
+      a = b;
+    }
+    g.position.set(pos.x, 0, pos.z);
+    this.timed(g, 0.28, (u) => {
+      // 閃兩下再消失
+      const k = u < 0.25 ? 1 : u < 0.4 ? 0.25 : 1 - (u - 0.4) / 0.6;
+      mat.opacity = k;
+      core.opacity = k;
+    }, [geo, mat, core]);
   }
 
   /** 除錯：顯示攻擊判定範圍 */

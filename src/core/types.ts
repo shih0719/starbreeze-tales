@@ -33,4 +33,6 @@ export interface Hittable {
   receiveHit(h: HitInfo): HitResult;
   /** 暫停星碎倒數 */
   holdBreak(seconds: number): void;
+  /** 冰附魔：緩速 */
+  chill?(seconds: number): void;
 }
