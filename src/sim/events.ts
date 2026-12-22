@@ -49,6 +49,8 @@ export interface EventMap {
   dodge: { actor: string };
   perfectDodge: { actor: string; x: number; z: number };
   hurt: { actor: string; x: number; z: number; damage: number; down: boolean; /** 倒下後立刻復原（訓練場） */ revived: boolean };
+  /** 扶起倒下的隊友；mate = 被扶起的人 */
+  rescued: { actor: string; mate: string; x: number; z: number };
   /** 露米盾之型完整格擋 */
   blocked: { actor: string; x: number; z: number };
   heal: { actor: string; x: number; z: number; amount: number };
@@ -72,15 +74,17 @@ export interface EventMap {
   crestGuard: { actor: string; x: number; z: number };
   crestDenied: { actor: string; slot: number; reason: CrestDenied };
   /** 燃燒地帶出現 */
-  ignite: { x: number; z: number; radius: number };
-  chilled: { target: number; x: number; z: number };
-  lightning: { x: number; z: number; radius: number };
+  ignite: { actor: string; x: number; z: number; radius: number };
+  chilled: { actor: string; target: number; x: number; z: number };
+  lightning: { actor: string; x: number; z: number; radius: number };
   /** 雷附魔蓄電完成，下一擊落雷 */
   thunderReady: { actor: string; x: number; z: number };
   /** 鋒 5：重擊衝擊波 */
-  shock: { x: number; z: number; radius: number };
+  shock: { actor: string; x: number; z: number; radius: number };
   telegraph: { enemy: number; x: number; z: number; radius: number };
   enemyStrike: { enemy: number; x: number; z: number; radius: number };
+  /** 敵人的範圍攻擊落下；arcDeg 為 null 是圓形。連線時由每位玩家自己的電腦判定有沒有被打中 */
+  enemyAttack: { x: number; z: number; facing: number; range: number; arcDeg: number | null; damage: number; fromX: number; fromZ: number };
   mobSpawn: { enemy: number; kind: MobKind; x: number; z: number };
   /** 衝撞被格擋，敵人暈眩 */
   enemyDizzy: { enemy: number; x: number; z: number };
@@ -127,6 +131,8 @@ type Handler<K extends EventName> = (e: EventMap[K]) => void;
 
 export class EventBus {
   private handlers = new Map<EventName, Handler<any>[]>();
+  /** 所有事件都會先交給它（連線時用來轉送）；沒有連線時為 null */
+  tap: (<K extends EventName>(name: K, e: EventMap[K]) => void) | null = null;
 
   /** 訂閱事件，回傳取消訂閱的函式 */
   on<K extends EventName>(name: K, fn: Handler<K>): () => void {
@@ -140,6 +146,7 @@ export class EventBus {
   }
 
   emit<K extends EventName>(name: K, e: EventMap[K]): void {
+    this.tap?.(name, e);
     const list = this.handlers.get(name);
     if (!list) return;
     for (const fn of [...list]) fn(e);

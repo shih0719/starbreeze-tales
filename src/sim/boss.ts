@@ -1,10 +1,11 @@
 import { T } from '../tuning';
 import type { HitInfo, HitResult } from '../core/types';
-import { angleDiff, angleTo, circleHit, DEG, dist, facingVec, sectorHit } from '../combat/shapes';
+import { angleDiff, angleTo, circleHit, DEG, dist, facingVec } from '../combat/shapes';
 import { selectTarget } from './targeting';
 import { EnemySim } from './enemy';
 import type { PlayerSim } from './player';
 import { clampCircle } from './trialMap';
+import { blendT, type Blend, type BossSnap } from './snap';
 import { WhirlwindSim } from './whirlwind';
 import type { SimWorld } from './world';
 
@@ -39,7 +40,7 @@ export class BossSim extends EnemySim {
   }
 
   get maxHp(): number {
-    return T.boss.maxHp;
+    return T.boss.maxHp * this.hpMul;
   }
 
   get alive(): boolean {
@@ -83,6 +84,7 @@ export class BossSim extends EnemySim {
   override receiveHit(h: HitInfo): HitResult {
     const core = this.fromBehind(h);
     const mul = core ? (this.coreOpen ? 1 : T.boss.closedCoreMul) : 0;
+    if (this.world.role === 'guest') return this.requestHit(h, mul);
     if (core && this.state !== 'broken') this.world.bus.emit('coreHit', { enemy: this.id, ...this.corePos, open: this.coreOpen });
     return super.receiveHit({ ...h, spec: { ...h.spec, stagger: h.spec.stagger * mul } });
   }
@@ -216,15 +218,15 @@ export class BossSim extends EnemySim {
   }
 
   private strike(): void {
-    const { bus, players } = this.world;
+    const { bus } = this.world;
     const at = { enemy: this.id, x: this.pos.x, z: this.pos.z };
+    const area = { x: this.pos.x, z: this.pos.z, facing: this.facing, fromX: this.pos.x, fromZ: this.pos.z };
+    this.atkSeq++;
     switch (this.move) {
       case 'sweep': {
         const s = T.boss.sweep;
         bus.emit('bossSweep', { ...at, facing: this.facing, range: s.range, side: this.side });
-        for (const p of players) {
-          if (p.alive && sectorHit(this.pos, this.facing, s.range, s.arcDeg, p.pos, p.radius)) p.receiveEnemyHit(s.damage, this.pos);
-        }
+        this.world.attackArea({ ...area, range: s.range, arcDeg: s.arcDeg, damage: s.damage });
         this.side = this.side === 1 ? -1 : 1;
         if (this.phase === 2 && !this.followUp) this.startMove('sweep', true);
         else this.endAttack();
@@ -233,7 +235,7 @@ export class BossSim extends EnemySim {
       case 'quake': {
         const q = T.boss.quake;
         bus.emit('enemyStrike', { ...at, radius: q.radius });
-        for (const p of players) if (p.alive && circleHit(this.pos, q.radius, p.pos, p.radius)) p.receiveEnemyHit(q.damage, this.pos);
+        this.world.attackArea({ ...area, range: q.radius, arcDeg: null, damage: q.damage });
         this.endAttack();
         break;
       }
@@ -263,17 +265,43 @@ export class BossSim extends EnemySim {
     const step = (c.dist / c.time) * dt;
     this.pos.x += f.x * step;
     this.pos.z += f.z * step;
-    for (const p of this.world.players) {
+    this.judgeContact();
+    if (this.state === 'charge' && this.t >= c.time) this.endAttack();
+  }
+
+  override judgeContact(): void {
+    if (this.state !== 'charge') return;
+    const c = T.boss.charge;
+    for (const p of this.world.victims) {
       if (!p.alive || this.hitSet.has(p.id) || !circleHit(this.pos, c.radius, p.pos, p.radius)) continue;
       this.hitSet.add(p.id);
-      if (p.receiveEnemyHit(c.damage, this.pos) === 'blocked') {
-        // 撞上露米的盾：暈眩，核心外露
-        this.endAttack();
-        this.enter('dizzy');
-        this.world.bus.emit('enemyDizzy', { enemy: this.id, x: this.pos.x, z: this.pos.z });
-        return;
-      }
+      if (p.receiveEnemyHit(c.damage, this.pos) !== 'blocked') continue;
+      if (this.world.role === 'guest') this.world.outbox.push({ k: 'met', what: 'enemy', id: this.id, atk: this.atkSeq });
+      else this.contactBlocked(this.atkSeq);
+      return;
     }
-    if (this.t >= c.time) this.endAttack();
+  }
+
+  /** 撞上露米的盾：暈眩，核心外露。隊友的回報會晚一點到，所以衝完後的空檔也算 */
+  override contactBlocked(atk: number): void {
+    if (this.move !== 'charge' || atk !== this.atkSeq || (this.state !== 'charge' && this.state !== 'recover')) return;
+    if (this.state === 'charge') this.endAttack();
+    this.enter('dizzy');
+    this.world.bus.emit('enemyDizzy', { enemy: this.id, x: this.pos.x, z: this.pos.z });
+  }
+
+  snap(): BossSnap {
+    return { ...this.snapCommon(), kind: 'boss', state: this.state, t: this.t, move: this.move, side: this.side, phase: this.phase, follow: this.followUp };
+  }
+
+  load(b: Blend<BossSnap>, dt: number): void {
+    if (b.now.atk !== this.atkSeq) this.hitSet.clear();
+    this.loadCommon(b, dt);
+    this.state = b.now.state;
+    this.t = blendT(b);
+    this.move = b.now.move;
+    this.side = b.now.side;
+    this.phase = b.now.phase;
+    this.followUp = b.now.follow;
   }
 }

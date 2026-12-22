@@ -11,7 +11,9 @@ import { WaveDirector, spawnPoint } from './waves';
 import { TrialSim } from './trial';
 import { clampCircle, type Circle } from './trialMap';
 import type { EnemySim, MobKind } from './enemy';
-import { angleTo, type Vec2 } from '../combat/shapes';
+import { angleTo, circleHit, sectorHit, type Vec2 } from '../combat/shapes';
+import type { Act, SimRole, WorldSnap } from './snap';
+import type { EventMap } from './events';
 import type { Hittable } from '../core/types';
 
 // 邏輯世界：只有狀態與規則，不依賴畫面。以固定步長（60Hz）更新。
@@ -35,6 +37,8 @@ export interface PlayerInput {
   skill2: boolean;
   lumiSelect: number | null;
   lumiCycle: boolean;
+  /** 按住扶起倒下的隊友 */
+  rescue: boolean;
 }
 
 export const NO_INPUT: Readonly<PlayerInput> = {
@@ -51,6 +55,7 @@ export const NO_INPUT: Readonly<PlayerInput> = {
   weaponCycle: 0,
   lumiSelect: null,
   lumiCycle: false,
+  rescue: false,
 };
 
 export const SIM_DT = 1 / 60;
@@ -60,6 +65,9 @@ const TRAINING: Circle = { x: 0, z: 0, r: ARENA_RADIUS };
 
 export class SimWorld {
   readonly bus = new EventBus();
+  role: SimRole = 'solo';
+  /** 訪客端：等著送給房主結算的動作 */
+  readonly outbox: Act[] = [];
   readonly players: PlayerSim[] = [];
   readonly lumis: LumiSim[] = [];
   readonly enemies: EnemySim[] = [];
@@ -71,16 +79,27 @@ export class SimWorld {
   /** 進行中的 Boss；沒有則為 null */
   boss: BossSim | null = null;
   readonly waves = new WaveDirector(this);
+  /** 敵人血量倍率；單機固定是 1 */
+  enemyHp = 1;
   /** 目前的戰鬥範圍：敵人不會離開，也決定出生位置 */
   area: Circle = TRAINING;
   time = 0;
   private enemySeq = 0;
   readonly trial = new TrialSim(this);
   private projectileSeq = 0;
+  private objectSeq = 0;
   private seed: number;
 
   constructor(seed = 1) {
     this.seed = seed >>> 0;
+    // 由倒下的人自己的電腦復原，隊友的畫面再跟著快照更新
+    this.bus.on('rescued', (e) => this.victims.find((p) => p.id === e.mate)?.revive());
+  }
+
+  /** 房主端：依人數調整敵人血量 */
+  setEnemyHp(mul: number): void {
+    for (const e of this.enemies) e.rescale(mul / this.enemyHp);
+    this.enemyHp = mul;
   }
 
   /** 固定種子的亂數（0..1）。邏輯層不用 Math.random，同樣的輸入才會得到同樣的結果 */
@@ -94,6 +113,31 @@ export class SimWorld {
 
   nextEnemyId(): number {
     return ++this.enemySeq;
+  }
+
+  /** 旋風與掉落物的編號 */
+  nextObjectId(): number {
+    return ++this.objectSeq;
+  }
+
+  /** 由這台電腦判定有沒有被打中的玩家。連線時隊友由他自己的電腦判定 */
+  get victims(): readonly PlayerSim[] {
+    return this.players.filter((p) => !p.remote);
+  }
+
+  /** 敵人的範圍攻擊落下 */
+  attackArea(a: EventMap['enemyAttack']): void {
+    this.judgeArea(a);
+    this.bus.emit('enemyAttack', a);
+  }
+
+  judgeArea(a: EventMap['enemyAttack']): void {
+    const from = { x: a.fromX, z: a.fromZ };
+    for (const p of this.victims) {
+      if (!p.alive) continue;
+      const hit = a.arcDeg === null ? circleHit(a, a.range, p.pos, p.radius) : sectorHit(a, a.facing, a.range, a.arcDeg, p.pos, p.radius);
+      if (hit) p.receiveEnemyHit(a.damage, from);
+    }
   }
 
   /** 正在預警或出手的雜兵數量 */
@@ -143,6 +187,13 @@ export class SimWorld {
     this.players.push(p);
     this.lumis.push(lumi);
     return p;
+  }
+
+  removePlayer(id: string): void {
+    const i = this.players.findIndex((p) => p.id === id);
+    if (i < 0) return;
+    this.players.splice(i, 1);
+    this.lumis.splice(i, 1);
   }
 
   lumiOf(p: PlayerSim): LumiSim {
@@ -215,8 +266,9 @@ export class SimWorld {
   /** 推進一個邏輯步；inputs 依玩家 id 提供輸入 */
   step(dt: number, inputs: (playerId: string) => PlayerInput): void {
     this.time += dt;
-    for (const p of this.players) p.update(dt, inputs(p.id));
-    for (const l of this.lumis) l.update(dt, inputs(l.owner.id));
+    for (const p of this.players) if (!p.remote) p.update(dt, inputs(p.id));
+    for (const l of this.lumis) if (!l.owner.remote) l.update(dt, inputs(l.owner.id));
+    if (this.role === 'guest') return this.stepGuest(dt);
     for (const e of this.enemies) e.update(dt);
     this.separateEnemies();
     for (const p of this.projectiles) p.update(dt);
@@ -232,6 +284,32 @@ export class SimWorld {
     }
     this.waves.update(dt);
     this.trial.update(dt);
+  }
+
+  /** 訪客端：敵人與場地照房主的快照，只判定自己有沒有被移動中的攻擊碰到 */
+  private stepGuest(dt: number): void {
+    for (const e of this.enemies) e.judgeContact();
+    for (const p of this.projectiles) p.judge();
+    for (const h of this.hazards) h.judge();
+    for (const z of this.zones) z.update(dt);
+    sweep(this.projectiles);
+    sweep(this.hazards);
+    sweep(this.zones);
+  }
+
+  snap(): WorldSnap {
+    const { waves } = this;
+    return {
+      time: this.time,
+      players: this.players.map((p) => p.snap()),
+      enemies: this.enemies.map((e) => e.snap()),
+      shots: this.projectiles.map((p) => p.snap()),
+      winds: this.hazards.map((h) => h.snap()),
+      pickups: this.trial.pickups.map((p) => p.snap()),
+      trial: this.trial.snap(),
+      enemyHp: this.enemyHp,
+      wave: { phase: waves.phase, index: waves.index },
+    };
   }
 
   /** 敵人之間互相推開，避免疊在一起 */

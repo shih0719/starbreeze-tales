@@ -7,6 +7,7 @@ import {
   CHECKPOINTS, FLOWERS, HUB_START, LAMPS, PLATES, ROOM_A, ROOM_B, ROOM_BOSS,
   carryByHub, clampCircle, confineToMap, inCircle, onHub, type Circle,
 } from './trialMap';
+import { blendNum, type Blend, type TrialSnap } from './snap';
 import type { SimWorld } from './world';
 
 // 試煉「風車殘響之間」的流程：
@@ -55,10 +56,18 @@ export class TrialSim {
   private wave = 0;
   private resting = false;
   private savedDust = 0;
+  /** 全員倒下已經過了幾秒 */
+  private wipedT = 0;
 
   constructor(private readonly world: SimWorld) {
     this.lamps = LAMPS.map((p, i) => new LampSim(world, i, p.x, p.z));
+    world.bus.on('trialBank', () => {
+      // 房主宣布帶回獎勵後，訪客不能在斷線時再領一次
+      if (world.role === 'guest') this.savedDust = 0;
+    });
     world.bus.on('kill', (e) => {
+      // 訪客收到的擊破只用來播特效，掉落與流程由房主決定
+      if (world.role === 'guest') return;
       if (this.phase === 'fight' && e.kind !== 'dummy') this.drop('dust', T.trial.dust[e.kind], 1, e);
       else if (this.phase === 'boss' && e.kind === 'boss') {
         this.drop('dust', T.trial.dust.boss, 2, e);
@@ -166,15 +175,20 @@ export class TrialSim {
     this.hubT = Math.min(1, this.hubT + dt / T.trial.turnTime);
     const u = this.hubT;
     const next = this.hubFrom + (this.hubTo - this.hubFrom) * u * u * (3 - 2 * u);
-    for (const p of this.world.players) {
-      if (!onHub(p.pos, this.hubAngle)) continue;
-      carryByHub(p.pos, this.hubAngle, next);
-      p.facing += next - this.hubAngle;
-    }
+    this.carry(next);
     this.hubAngle = next;
     if (u >= 1) {
       this.hubAngle = this.hubTo = angleDiff(this.hubTo, 0);
       this.prevHubAngle = this.hubFrom = this.hubTo;
+    }
+  }
+
+  /** 浮橋轉到 next 時，帶著站在上面的玩家。隊友由他自己的電腦帶動 */
+  private carry(next: number): void {
+    for (const p of this.world.victims) {
+      if (!onHub(p.pos, this.hubAngle)) continue;
+      carryByHub(p.pos, this.hubAngle, next);
+      p.facing += angleDiff(next, this.hubAngle);
     }
   }
 
@@ -239,10 +253,10 @@ export class TrialSim {
 
   // ───────────────────────── 流程 ─────────────────────────
 
-  /** 所有還站著的玩家都進入房間內側 */
+  /** 所有玩家都進入房間內側。有人倒下時要先扶起來，不能把人留在外面 */
   private entered(room: Circle, margin: number): boolean {
-    const ps = this.world.players.filter((p) => p.alive);
-    return ps.length > 0 && ps.every((p) => inCircle(p.pos, room, -margin));
+    const ps = this.world.players;
+    return ps.length > 0 && ps.every((p) => p.alive && inCircle(p.pos, room, -margin));
   }
 
   private closeRoom(room: Circle): void {
@@ -310,6 +324,37 @@ export class TrialSim {
     }
   }
 
+  snap(): TrialSnap {
+    return {
+      phase: this.phase, stage: this.stage, time: this.time, retries: this.retries, dust: this.dust, saved: this.savedDust, gears: this.gears, hub: this.hubAngle, turning: this.turning,
+      plates: [...this.plateDown], flowers: [...this.flowerUsed], lamps: this.lamps.map((l) => ({ burn: l.burn, fixed: l.fixed })),
+      lock: this.lock && { x: this.lock.x, z: this.lock.z, r: this.lock.r },
+    };
+  }
+
+  /** 訪客端：套用房主的進度與場地狀態 */
+  load(b: Blend<TrialSnap>): void {
+    const { now, next, u } = b;
+    this.phase = now.phase;
+    this.stage = now.stage;
+    this.time = blendNum(b, (s) => s.time);
+    this.retries = now.retries;
+    this.dust = now.dust;
+    this.savedDust = now.saved;
+    this.gears = now.gears;
+    now.plates.forEach((v, i) => (this.plateDown[i] = v));
+    now.flowers.forEach((v, i) => (this.flowerUsed[i] = v));
+    now.lamps.forEach((l, i) => Object.assign(this.lamps[i], l));
+    this.lock = now.lock;
+    const hub = now.hub + (next ? angleDiff(next.hub, now.hub) * u : 0);
+    const turn = angleDiff(hub, this.hubAngle);
+    if (now.turning && turn !== 0) this.carry(hub);
+    this.hubAngle = hub;
+    this.prevHubAngle = hub - turn;
+    this.hubFrom = hub;
+    this.hubTo = now.turning ? hub + 1 : hub;
+  }
+
   update(dt: number): void {
     if (this.phase === 'off' || this.phase === 'failed' || this.phase === 'result') return;
     this.t += dt;
@@ -322,9 +367,13 @@ export class TrialSim {
     if (playing) {
       this.time += dt;
       if (this.world.players.every((p) => !p.alive)) {
-        this.enter('down');
-        return;
-      }
+        this.wipedT += dt;
+        // 連線時多等一下：隊友可能剛扶起人，訊息還在路上
+        if (this.world.role === 'solo' || this.world.players.length < 2 || this.wipedT >= T.coop.failGrace) {
+          this.enter('down');
+          return;
+        }
+      } else this.wipedT = 0;
     }
     switch (this.phase) {
       case 'explore':

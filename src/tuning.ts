@@ -379,6 +379,21 @@ export const T = {
     ] as MobGroup[][],
   },
 
+  /** 只在連線時生效 */
+  coop: {
+    /** 兩人時敵人的血量倍率（攻擊力不變） */
+    enemyHp: 1.5,
+    /** 救援：靠近按住的秒數、距離、恢復的血量比例、起身後的無敵秒數 */
+    rescueTime: 3,
+    rescueRange: 1.8,
+    rescueHp: 0.4,
+    rescueInvuln: 1.5,
+    /** 全員倒下後多久才算失敗；留給還在路上的救援訊息 */
+    failGrace: 0.6,
+    /** 連線時完美閃避不會放慢時間，改為短時間提高傷害 */
+    dodgeDamage: 1.2,
+    dodgeTime: 3,
+  },
   trial: {
     name: '風車殘響之間',
     /** 第三顆星的時間門檻（秒） */

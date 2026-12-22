@@ -158,4 +158,17 @@ export class LumiView {
       }
     }
   }
+
+  dispose(): void {
+    this.group.removeFromParent();
+    this.bubble.removeFromParent();
+    for (const root of [this.group, this.bubble]) {
+      root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.dispose();
+        (o.material as THREE.Material).dispose();
+      });
+    }
+    this.glowMat.dispose();
+  }
 }

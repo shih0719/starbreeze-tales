@@ -1,7 +1,7 @@
 import { T } from '../tuning';
-import { circleHit } from '../combat/shapes';
 import { selectTarget } from './targeting';
 import { EnemySim } from './enemy';
+import { blendT, type Blend, type DummySnap } from './snap';
 import type { SimWorld } from './world';
 
 // 訓練木樁的邏輯層：不會移動，定期放出地面範圍攻擊，被擊破後原地復原。
@@ -87,8 +87,17 @@ export class DummySim extends EnemySim {
     // 出手：範圍內所有玩家都會被判定
     this.cancelAttack();
     this.world.bus.emit('enemyStrike', { enemy: this.id, x: this.pos.x, z: this.pos.z, radius: R });
-    for (const p of this.world.players) {
-      if (p.alive && circleHit(this.pos, R, p.pos, p.radius)) p.receiveEnemyHit(T.dummy.attackDamage, this.pos);
-    }
+    this.world.attackArea({ x: this.pos.x, z: this.pos.z, facing: 0, range: R, arcDeg: null, damage: T.dummy.attackDamage, fromX: this.pos.x, fromZ: this.pos.z });
+  }
+
+  snap(): DummySnap {
+    return { ...this.snapCommon(), kind: 'dummy', state: this.atk, t: this.atkT, respawn: this.respawnT };
+  }
+
+  load(b: Blend<DummySnap>, dt: number): void {
+    this.loadCommon(b, dt);
+    this.atk = b.now.state;
+    this.atkT = blendT(b);
+    this.respawnT = b.now.respawn;
   }
 }
