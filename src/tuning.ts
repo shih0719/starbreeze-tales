@@ -102,6 +102,37 @@ export interface LinkDef {
   hits: LinkHitDef[];
 }
 
+/** 雜兵數值；只有對應種類會用到的欄位，其他種類填 0 */
+export interface MobDef {
+  name: string;
+  radius: number;
+  maxHp: number;
+  moveSpeed: number;
+  turnSpeed: number;
+  /** 走位時想維持的距離 */
+  keepDist: number;
+  /** 進入此距離才會出手 */
+  attackRange: number;
+  telegraph: number;
+  /** 預警最後幾秒鎖定方向，不再追著玩家轉 */
+  aimLock: number;
+  recovery: number;
+  cooldown: number;
+  damage: number;
+  /** 判定半徑：衝撞身體 / 孢子 / 砸地範圍 */
+  attackRadius: number;
+  /** 砸地圓心在身前的距離 */
+  offset: number;
+  dashDist: number;
+  dashTime: number;
+  projectileSpeed: number;
+  /** 擊退倍率：0 = 完全打不退 */
+  knockbackTaken: number;
+  /** 招式擊退力度達到此值才會被打出硬直 */
+  flinchAt: number;
+  stagger: { max: number; breakDuration: number; decayDelay: number; decayRate: number };
+}
+
 const linkHit = (p: Partial<LinkHitDef> & Pick<LinkHitDef, 'at' | 'damage'>): LinkHitDef => ({
   stagger: 30,
   radius: 2.5,
@@ -174,6 +205,8 @@ export const T = {
     maxHp: 100,
     hurtTime: 0.35,
     hurtKnock: 6,
+    /** 受傷後的短暫無敵（從受傷當下起算），避免被多隻敵人連續打中 */
+    hurtInvuln: 0.8,
     /** 命中或被命中後維持「戰鬥中」的秒數（鋒之型只在戰鬥中出手） */
     combatWindow: 5,
   },
@@ -198,6 +231,51 @@ export const T = {
     attackDamage: 15,
     /** 選擇目標的範圍 */
     aggroRange: 14,
+  },
+
+  mobs: {
+    /** 同時最多幾隻雜兵可以預警或出手 */
+    maxAttackers: 2,
+    aggroRange: 40,
+    /** 擊退初速 = 招式擊退 × 此值 × 雜兵的擊退倍率 */
+    knockback: 12,
+    /** 星碎中的擊退倍率（避免爆發時把目標打飛） */
+    brokenKnockMul: 0.35,
+    stunTime: 0.4,
+    /** 衝撞被露米盾之型格擋後的暈眩秒數 */
+    blockStun: 1.8,
+    charger: {
+      name: '滾滾蒲', radius: 0.5, maxHp: 120, moveSpeed: 3.6, turnSpeed: 7, keepDist: 3.6, attackRange: 5.2,
+      telegraph: 0.75, aimLock: 0.25, recovery: 0.9, cooldown: 2.6, damage: 12, attackRadius: 0.6, offset: 0,
+      dashDist: 6.5, dashTime: 0.45, projectileSpeed: 0, knockbackTaken: 1, flinchAt: 0.2,
+      stagger: { max: 45, breakDuration: 3, decayDelay: 2.5, decayRate: 12 },
+    },
+    shooter: {
+      name: '燈籠蕈', radius: 0.45, maxHp: 85, moveSpeed: 2.8, turnSpeed: 6, keepDist: 6.5, attackRange: 9,
+      telegraph: 0.8, aimLock: 0.2, recovery: 0.6, cooldown: 2.8, damage: 9, attackRadius: 0.35, offset: 0,
+      dashDist: 0, dashTime: 0, projectileSpeed: 8, knockbackTaken: 1.1, flinchAt: 0.2,
+      stagger: { max: 35, breakDuration: 3, decayDelay: 2.5, decayRate: 12 },
+    },
+    brute: {
+      name: '苔岩像', radius: 0.85, maxHp: 380, moveSpeed: 2.1, turnSpeed: 3, keepDist: 1.9, attackRange: 3,
+      telegraph: 1.1, aimLock: 0.4, recovery: 1.3, cooldown: 2.4, damage: 22, attackRadius: 2.4, offset: 1.5,
+      dashDist: 0, dashTime: 0, projectileSpeed: 0, knockbackTaken: 0.12, flinchAt: 99,
+      stagger: { max: 130, breakDuration: 4.5, decayDelay: 3, decayRate: 10 },
+    },
+  },
+
+  waves: {
+    /** 每波開始前的休息時間 */
+    restTime: 2,
+    /** 全部清完後多久回到木樁訓練 */
+    doneTime: 3.5,
+    /** 出生點與玩家的最短距離 */
+    minSpawnGap: 6,
+    list: [
+      [{ kind: 'charger', count: 3 }],
+      [{ kind: 'charger', count: 2 }, { kind: 'shooter', count: 2 }],
+      [{ kind: 'brute', count: 1 }, { kind: 'charger', count: 2 }, { kind: 'shooter', count: 1 }],
+    ] as { kind: 'charger' | 'shooter' | 'brute'; count: number }[][],
   },
 
   lumi: {

@@ -8,9 +8,15 @@ import { Sfx } from './core/sfx';
 import { Fx } from './render/fx';
 import { Hud } from './ui/hud';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './sim/world';
-import type { DummySim } from './sim/dummy';
+import { DummySim } from './sim/dummy';
+import { MobSim } from './sim/mob';
+import type { EnemySim, MobKind } from './sim/enemy';
+import type { ProjectileSim } from './sim/projectile';
 import { PlayerView } from './view/playerView';
+import type { EnemyView } from './view/enemyView';
 import { DummyView } from './view/dummyView';
+import { MobView } from './view/mobView';
+import { ProjectileView } from './view/projectileView';
 import { LumiView } from './view/lumiView';
 import { attachPresentation } from './view/presentation';
 import { buildArena } from './world/arena';
@@ -60,14 +66,15 @@ let zoomTarget = 1;
 let zoomHold = 0;
 
 const LOCAL_ID = 'p1';
-const world = new SimWorld();
+const world = new SimWorld((Math.random() * 2 ** 32) >>> 0);
 const player = world.addPlayer(LOCAL_ID);
 const lumi = world.lumiOf(player);
 
 const arena = buildArena(scene);
 const playerView = new PlayerView(scene, player, world.bus, fx);
 const lumiView = new LumiView(scene, lumi, playerView, fx);
-const dummyViews = new Map<DummySim, DummyView>();
+const enemyViews = new Map<EnemySim, EnemyView>();
+const projectileViews = new Map<ProjectileSim, ProjectileView>();
 
 attachPresentation({
   bus: world.bus,
@@ -88,15 +95,31 @@ attachPresentation({
 
 const input = new Input(renderer.domElement, () => sfx.unlock());
 
-function spawnDummy(x: number, z: number, attacker = true): void {
-  const d = world.addDummy(x, z, attacker);
-  dummyViews.set(d, new DummyView(scene, d, world, hud));
+/** 讓畫面物件與邏輯層的清單一致：新出現的建立、消失的釋放 */
+function syncViews<S, V extends { dispose(): void }>(sims: readonly S[], views: Map<S, V>, create: (s: S) => V): void {
+  for (const [s, v] of views) {
+    if (sims.includes(s)) continue;
+    v.dispose();
+    views.delete(s);
+  }
+  for (const s of sims) if (!views.has(s)) views.set(s, create(s));
 }
 
-function removeDummy(d: DummySim): void {
-  world.removeEnemy(d);
-  dummyViews.get(d)?.dispose();
-  dummyViews.delete(d);
+function createEnemyView(e: EnemySim): EnemyView {
+  if (e instanceof MobSim) return new MobView(scene, e, world, hud);
+  if (e instanceof DummySim) return new DummyView(scene, e, world, hud);
+  throw new Error(`沒有對應的畫面：${e.kind}`);
+}
+
+/** 雜兵戰進行中就結束並回到木樁，否則從第一波開始 */
+function toggleWaves(): void {
+  if (world.waves.active) {
+    world.waves.stop();
+    hud.banner('結束雜兵戰', 'info');
+  } else {
+    world.waves.start();
+    hud.banner('雜兵戰', 'info');
+  }
 }
 
 function resetAll(): void {
@@ -106,16 +129,15 @@ function resetAll(): void {
   hud.resetCombo();
   player.reset();
   lumi.reset();
-  for (const d of world.enemies) d.reset();
+  world.waves.stop();
 }
 
-spawnDummy(0, -2.5);
 resetAll();
 hud.setWeapon(player.weapon.name, player.weapon.tag);
 
 // ───────────── 調整面板 ─────────────
 let syncWeaponSel = () => {};
-const gui = new GUI({ title: '手感調整（M0）' });
+const gui = new GUI({ title: '手感調整' });
 gui.close();
 {
   const f = gui.addFolder('移動 / 閃避');
@@ -183,6 +205,32 @@ const addAttackFolder = (parent: GUI, spec: (typeof T.light)[number]) => {
   f.close();
 }
 {
+  const f = gui.addFolder('雜兵');
+  f.add(T.mobs, 'maxAttackers', 1, 6, 1).name('同時出手上限');
+  f.add(T.mobs, 'knockback', 0, 30, 0.5).name('擊退力度');
+  f.add(T.mobs, 'stunTime', 0, 1.5, 0.05).name('受擊硬直');
+  f.add(T.mobs, 'blockStun', 0, 5, 0.1).name('格擋暈眩');
+  f.add(T.player, 'hurtInvuln', 0, 2, 0.05).name('玩家受傷後無敵');
+  for (const kind of ['charger', 'shooter', 'brute'] as const) {
+    const m = T.mobs[kind];
+    const mf = f.addFolder(m.name);
+    mf.add(m, 'maxHp', 10, 1000, 5).name('血量');
+    mf.add(m.stagger, 'max', 10, 300, 5).name('破防條上限');
+    mf.add(m, 'moveSpeed', 0, 8, 0.1).name('移動速度');
+    mf.add(m, 'telegraph', 0.2, 2, 0.05).name('預警時間');
+    mf.add(m, 'aimLock', 0, 1, 0.05).name('鎖定方向時間');
+    mf.add(m, 'recovery', 0, 3, 0.05).name('攻擊後空檔');
+    mf.add(m, 'cooldown', 0.5, 8, 0.1).name('攻擊間隔');
+    mf.add(m, 'damage', 0, 60, 1).name('傷害');
+    mf.add(m, 'attackRadius', 0.1, 5, 0.05).name('判定半徑');
+    mf.add(m, 'knockbackTaken', 0, 2, 0.05).name('被擊退倍率');
+    if (kind === 'charger') mf.add(m, 'dashDist', 1, 12, 0.5).name('衝撞距離');
+    if (kind === 'shooter') mf.add(m, 'projectileSpeed', 2, 20, 0.5).name('孢子速度');
+    mf.close();
+  }
+  f.close();
+}
+{
   const f = gui.addFolder('武器倍率');
   const sel = { weapon: player.weapon.id as string };
   const ids = Object.fromEntries(T.weapons.map((w) => [`${w.name}（${w.tag}）`, w.id]));
@@ -246,11 +294,12 @@ const addAttackFolder = (parent: GUI, spec: (typeof T.light)[number]) => {
 const actions = {
   addDummy: () => {
     const a = Math.random() * Math.PI * 2;
-    spawnDummy(Math.cos(a) * 5, Math.sin(a) * 5, false);
+    world.addDummy(Math.cos(a) * 5, Math.sin(a) * 5, false);
   },
-  removeDummies: () => {
-    while (world.enemies.length > 1) removeDummy(world.enemies[world.enemies.length - 1]);
+  removeExtras: () => {
+    for (const e of world.enemies.slice(1)) world.removeEnemy(e);
   },
+  toggleWaves,
   reset: () => resetAll(),
   fillResonance: () => {
     player.resonance = 100;
@@ -267,8 +316,16 @@ const actions = {
     );
   },
 };
+gui.add(actions, 'toggleWaves').name('雜兵戰 開始／結束（T）');
+for (const kind of ['charger', 'shooter', 'brute'] as MobKind[]) {
+  const spawn = () => {
+    const a = Math.random() * Math.PI * 2;
+    world.addMobAwayFromPlayers(kind, Math.cos(a), Math.sin(a));
+  };
+  gui.add({ spawn }, 'spawn').name(`＋ ${T.mobs[kind].name}`);
+}
 gui.add(actions, 'addDummy').name('＋ 新增木樁（不攻擊）');
-gui.add(actions, 'removeDummies').name('移除額外木樁');
+gui.add(actions, 'removeExtras').name('移除額外敵人');
 gui.add(actions, 'fillResonance').name('共鳴補滿（測試用）');
 gui.add(actions, 'reset').name('重置場地（R）');
 gui.add(actions, 'resetTuning').name('數值還原預設');
@@ -302,6 +359,7 @@ function frame(): void {
 
   input.poll();
   if (input.consumeReset()) resetAll();
+  if (input.consumeWaves()) toggleWaves();
 
   // 邏輯：固定 60Hz；子彈時間透過縮短餵進去的時間達成
   const simDt = time.scale(realDt);
@@ -314,7 +372,10 @@ function frame(): void {
   // 畫面：每幀插值
   playerView.update(alpha, simDt);
   lumiView.update(alpha, simDt);
-  for (const v of dummyViews.values()) v.update(simDt);
+  syncViews(world.enemies, enemyViews, createEnemyView);
+  syncViews(world.projectiles, projectileViews, (p) => new ProjectileView(scene, p));
+  for (const v of enemyViews.values()) v.update(alpha, simDt);
+  for (const v of projectileViews.values()) v.update(alpha, simDt);
   fx.update(simDt);
   arena.update(simDt);
 
@@ -336,6 +397,8 @@ function frame(): void {
   sun.target.position.copy(camTarget);
 
   hud.setPlayer(player.hp, T.player.maxHp, player.resonance);
+  const w = world.waves;
+  hud.setWave(w.active ? (w.phase === 'fight' ? `第 ${w.index + 1} / ${w.total} 波・剩餘 ${w.remaining}` : w.phase === 'rest' ? `第 ${w.index + 1} / ${w.total} 波 準備中` : '雜兵戰完成') : '');
   hud.setLumi(lumi.formIndex, lumi.switchCd / T.lumi.switchCooldown, lumiStatus());
   if (debugEl?.checked) hud.setDebugState(`state: ${player.state}  hitstop: ${player.hitstop.toFixed(3)}${time.inSlowmo ? '  [slowmo]' : ''}`);
   else hud.setDebugState('');

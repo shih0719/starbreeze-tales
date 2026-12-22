@@ -307,6 +307,9 @@ export class PlayerView {
       this.afterT = 0;
     }
 
+    // 受傷後的無敵時間以閃爍表示
+    this.body.visible = sim.hurtInvulnT <= 0 || sim.state === 'hurt' || Math.floor(this.time * 16) % 2 === 0;
+
     if (this.flashT > 0) this.flashT -= dt;
     const k = Math.min(1, Math.max(0, this.flashT) / 0.15);
     for (const mat of this.mats) mat.emissive.copy(this.flashColor).multiplyScalar(k);

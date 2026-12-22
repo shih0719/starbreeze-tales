@@ -1,0 +1,52 @@
+import * as THREE from 'three';
+import { circleHit, type Vec2 } from '../combat/shapes';
+import { ARENA_RADIUS } from './player';
+import type { SimWorld } from './world';
+
+// 敵方投射物：直線飛行，命中或被格擋就消失，被閃過則繼續飛。
+
+const LIFE = 4;
+
+export class ProjectileSim {
+  readonly pos: THREE.Vector3;
+  readonly prevPos: THREE.Vector3;
+  removed = false;
+  private t = 0;
+  private readonly judged = new Set<string>();
+  private readonly from = new THREE.Vector3();
+
+  constructor(
+    private readonly world: SimWorld,
+    readonly id: number,
+    x: number,
+    z: number,
+    private readonly dir: Vec2,
+    private readonly speed: number,
+    readonly radius: number,
+    private readonly damage: number,
+  ) {
+    this.pos = new THREE.Vector3(x, 0, z);
+    this.prevPos = this.pos.clone();
+  }
+
+  update(dt: number): void {
+    this.prevPos.copy(this.pos);
+    this.t += dt;
+    this.pos.x += this.dir.x * this.speed * dt;
+    this.pos.z += this.dir.z * this.speed * dt;
+
+    for (const p of this.world.players) {
+      if (!p.alive || this.judged.has(p.id) || !circleHit(this.pos, this.radius, p.pos, p.radius)) continue;
+      this.judged.add(p.id);
+      // 擊退方向沿著飛行方向
+      this.from.set(p.pos.x - this.dir.x, 0, p.pos.z - this.dir.z);
+      const r = p.receiveEnemyHit(this.damage, this.from);
+      if (r === 'hit' || r === 'blocked') {
+        this.removed = true;
+        this.world.bus.emit('projectileHit', { x: this.pos.x, z: this.pos.z });
+        return;
+      }
+    }
+    if (this.t >= LIFE || Math.hypot(this.pos.x, this.pos.z) > ARENA_RADIUS + 1) this.removed = true;
+  }
+}

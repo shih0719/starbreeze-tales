@@ -99,6 +99,20 @@ export class Sfx {
     this.noise(0.2, 0.3, 'lowpass', 1200, 200);
   }
 
+  mobDash(): void {
+    this.noise(0.35, 0.3, 'bandpass', 400, 1600);
+  }
+
+  mobShoot(): void {
+    this.tone(520, 0.18, 'triangle', 0.18, 240);
+    this.noise(0.08, 0.15, 'highpass', 2500);
+  }
+
+  mobDown(big: boolean): void {
+    this.tone(big ? 160 : 420, big ? 0.5 : 0.22, 'square', 0.12, big ? 40 : 90);
+    this.noise(big ? 0.45 : 0.18, big ? 0.5 : 0.3, 'lowpass', 2200, 200);
+  }
+
   teleWarn(): void {
     this.tone(740, 0.09, 'square', 0.08);
   }

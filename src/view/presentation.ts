@@ -61,6 +61,13 @@ export function attachPresentation(d: PresentationDeps): () => void {
     }),
 
     bus.on('break', (e) => {
+      // 小型雜兵常被破防，只播小特效，不用橫幅與全螢幕閃光
+      if (e.kind === 'charger' || e.kind === 'shooter') {
+        sfx.breakSfx();
+        fx.shockwave(e, 2, COLOR.star, 0.4);
+        fx.spark(at(e.x, 1.0, e.z), COLOR.star, 14, 7);
+        return;
+      }
       hud.banner('星碎！', 'break');
       hud.flash('break');
       sfx.breakSfx();
@@ -70,6 +77,13 @@ export function attachPresentation(d: PresentationDeps): () => void {
     }),
 
     bus.on('kill', (e) => {
+      if (e.kind !== 'dummy') {
+        const big = e.kind === 'brute';
+        sfx.mobDown(big);
+        fx.shockwave(e, big ? 3 : 1.6, COLOR.physical, 0.4);
+        fx.spark(at(e.x, 0.8, e.z), COLOR.charge1, big ? 28 : 16, big ? 9 : 6);
+        return;
+      }
       hud.banner('擊破！', 'break');
       fx.shockwave(e, 3, COLOR.physical, 0.5);
     }),
@@ -194,6 +208,34 @@ export function attachPresentation(d: PresentationDeps): () => void {
       d.shake(0.15);
     }),
   ];
+
+  unsubs.push(
+    bus.on('mobSpawn', (e) => {
+      fx.shockwave(e, 1.4, COLOR.star, 0.45);
+      fx.spark(at(e.x, 0.6, e.z), COLOR.star, 8, 4);
+    }),
+    bus.on('enemyDizzy', (e) => {
+      hud.popNumber(at(e.x, 1.6, e.z), '暈眩', 'b');
+      fx.spark(at(e.x, 1.0, e.z), LUMI_FORMS[0].color, 14, 7);
+    }),
+    bus.on('mobDash', (e) => {
+      sfx.mobDash();
+      fx.shockwave(e, 1.2, COLOR.danger, 0.25);
+    }),
+    bus.on('mobShoot', (e) => {
+      sfx.mobShoot();
+      fx.spark(at(e.x, 0.85, e.z), COLOR.danger, 6, 3);
+    }),
+    bus.on('projectileHit', (e) => fx.spark(at(e.x, 0.85, e.z), COLOR.danger, 10, 5)),
+    bus.on('waveStart', (e) => {
+      hud.banner(`第 ${e.index + 1} 波`, 'break');
+      sfx.charge(2);
+    }),
+    bus.on('waveClear', (e) => {
+      hud.banner(e.last ? '全數擊破！' : `第 ${e.index + 1} 波完成`, e.last ? 'perfect' : 'info');
+      sfx.perfect();
+    }),
+  );
 
   return () => unsubs.forEach((u) => u());
 }

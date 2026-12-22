@@ -67,6 +67,8 @@ export class PlayerSim implements Targetable {
   private dodgeCd = 0;
   private readonly knockVel = new THREE.Vector3();
   private combatT = 0;
+  /** 受傷後的無敵剩餘時間 */
+  hurtInvulnT = 0;
 
   constructor(
     private readonly world: SimWorld,
@@ -93,7 +95,7 @@ export class PlayerSim implements Targetable {
   }
 
   get invulnerable(): boolean {
-    return (this.state === 'dodge' && this.t < T.dodge.iframes) || this.state === 'link';
+    return (this.state === 'dodge' && this.t < T.dodge.iframes) || this.state === 'link' || this.hurtInvulnT > 0;
   }
 
   /** 目前施放中的聯攜技 */
@@ -128,6 +130,7 @@ export class PlayerSim implements Targetable {
     this.hp = T.player.maxHp;
     this.resonance = 0;
     this.combatT = 0;
+    this.hurtInvulnT = 0;
     this.hitstop = 0;
     this.enter('idle');
     this.comboIndex = this.nextCombo = 0;
@@ -172,6 +175,7 @@ export class PlayerSim implements Targetable {
     this.t += ldt;
     this.dodgeCd -= ldt;
     this.combatT = Math.max(0, this.combatT - dt);
+    this.hurtInvulnT = Math.max(0, this.hurtInvulnT - dt);
     if (this.comboTimer > 0) {
       this.comboTimer -= ldt;
       if (this.comboTimer <= 0) this.nextCombo = 0;
@@ -596,7 +600,8 @@ export class PlayerSim implements Targetable {
   receiveEnemyHit(damage: number, from: THREE.Vector3): EnemyHitResult {
     if (this.state === 'link') return 'dodged';
     if (this.state === 'dodge' && this.t < T.dodge.iframes) {
-      if (this.t <= T.dodge.perfectWindow) {
+      // 同一次閃避躲過多個攻擊時，完美閃避只觸發一次
+      if (this.t <= T.dodge.perfectWindow && !this.perfectThisDodge) {
         this.perfectThisDodge = true;
         this.resonance = Math.min(100, this.resonance + T.dodge.perfectResonance);
         this.world.bus.emit('perfectDodge', { actor: this.id, x: this.pos.x, z: this.pos.z });
@@ -604,10 +609,12 @@ export class PlayerSim implements Targetable {
       }
       return 'dodged';
     }
+    if (this.hurtInvulnT > 0) return 'dodged';
     this.combatT = T.player.combatWindow;
     const dmg = this.damageFilter ? this.damageFilter(damage) : damage;
     if (dmg <= 0) return 'blocked';
     this.hp -= dmg;
+    this.hurtInvulnT = T.player.hurtInvuln;
     this.knockVel.set(this.pos.x - from.x, 0, this.pos.z - from.z).normalize().multiplyScalar(T.player.hurtKnock);
     this.enter('hurt');
     const down = this.hp <= 0;

@@ -1,4 +1,5 @@
 import type { SwingKind } from '../tuning';
+import type { EnemyKind, MobKind } from './enemy';
 
 // 戰鬥事件：邏輯層（sim）只發事件，畫面層（view）訂閱事件播特效/音效/HUD。
 // 之後多人連線時，這些事件就是要在網路上傳送的內容，所以只放可序列化的純資料。
@@ -37,9 +38,9 @@ export interface EventMap {
     knockback: number;
   };
   /** 敵人進入星碎 */
-  break: { target: number; x: number; z: number };
+  break: { target: number; kind: EnemyKind; x: number; z: number };
   /** 敵人被擊破 */
-  kill: { target: number; x: number; z: number };
+  kill: { target: number; kind: EnemyKind; x: number; z: number };
   chargeLevel: { actor: string; x: number; z: number; level: number };
   dodge: { actor: string };
   perfectDodge: { actor: string; x: number; z: number };
@@ -61,6 +62,16 @@ export interface EventMap {
   linkDenied: { actor: string; reason: 'resonance' | 'noBreak' };
   telegraph: { enemy: number; x: number; z: number; radius: number };
   enemyStrike: { enemy: number; x: number; z: number; radius: number };
+  mobSpawn: { enemy: number; kind: MobKind; x: number; z: number };
+  /** 衝撞被格擋，敵人暈眩 */
+  enemyDizzy: { enemy: number; x: number; z: number };
+  /** 滾滾蒲開始衝撞 */
+  mobDash: { enemy: number; x: number; z: number; facing: number };
+  /** 燈籠蕈射出孢子 */
+  mobShoot: { enemy: number; x: number; z: number; facing: number };
+  projectileHit: { x: number; z: number };
+  waveStart: { index: number; total: number };
+  waveClear: { index: number; total: number; last: boolean };
 }
 
 export type EventName = keyof EventMap;

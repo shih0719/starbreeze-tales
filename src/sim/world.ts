@@ -2,6 +2,11 @@ import { EventBus } from './events';
 import { PlayerSim } from './player';
 import { LumiSim } from './lumi';
 import { DummySim } from './dummy';
+import { MobSim } from './mob';
+import { ProjectileSim } from './projectile';
+import { WaveDirector, spawnPoint } from './waves';
+import type { EnemySim, MobKind } from './enemy';
+import type { Vec2 } from '../combat/shapes';
 import type { Hittable } from '../core/types';
 
 // 邏輯世界：只有狀態與規則，不依賴畫面。以固定步長（60Hz）更新。
@@ -44,8 +49,35 @@ export class SimWorld {
   readonly bus = new EventBus();
   readonly players: PlayerSim[] = [];
   readonly lumis: LumiSim[] = [];
-  readonly enemies: DummySim[] = [];
+  readonly enemies: EnemySim[] = [];
+  readonly projectiles: ProjectileSim[] = [];
+  readonly waves = new WaveDirector(this);
   time = 0;
+  private enemySeq = 0;
+  private projectileSeq = 0;
+  private seed: number;
+
+  constructor(seed = 1) {
+    this.seed = seed >>> 0;
+  }
+
+  /** 固定種子的亂數（0..1）。邏輯層不用 Math.random，同樣的輸入才會得到同樣的結果 */
+  rand(): number {
+    this.seed = (this.seed + 0x6d2b79f5) >>> 0;
+    let t = this.seed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  nextEnemyId(): number {
+    return ++this.enemySeq;
+  }
+
+  /** 正在預警或出手的雜兵數量 */
+  get attackingMobs(): number {
+    return this.enemies.filter((e) => e instanceof MobSim && e.attacking).length;
+  }
 
   /** 玩家攻擊可以命中的對象 */
   get targets(): readonly Hittable[] {
@@ -71,7 +103,29 @@ export class SimWorld {
     return d;
   }
 
-  removeEnemy(e: DummySim): void {
+  addMob(kind: MobKind, x: number, z: number): MobSim {
+    const m = new MobSim(this, kind, x, z);
+    this.enemies.push(m);
+    this.bus.emit('mobSpawn', { enemy: m.id, kind, x, z });
+    return m;
+  }
+
+  /** 在指定方向的場邊生成，並避開玩家身邊 */
+  addMobAwayFromPlayers(kind: MobKind, dx: number, dz: number): MobSim {
+    const p = spawnPoint(this, dx, dz);
+    return this.addMob(kind, p.x, p.z);
+  }
+
+  addProjectile(x: number, z: number, dir: Vec2, speed: number, radius: number, damage: number): void {
+    this.projectiles.push(new ProjectileSim(this, ++this.projectileSeq, x, z, dir, speed, radius, damage));
+  }
+
+  clearEnemies(): void {
+    this.enemies.length = 0;
+    this.projectiles.length = 0;
+  }
+
+  removeEnemy(e: EnemySim): void {
     const i = this.enemies.indexOf(e);
     if (i >= 0) this.enemies.splice(i, 1);
   }
@@ -82,5 +136,42 @@ export class SimWorld {
     for (const p of this.players) p.update(dt, inputs(p.id));
     for (const l of this.lumis) l.update(dt, inputs(l.owner.id));
     for (const e of this.enemies) e.update(dt);
+    this.separateEnemies();
+    for (const p of this.projectiles) p.update(dt);
+    sweep(this.enemies);
+    sweep(this.projectiles);
+    this.waves.update(dt);
   }
+
+  /** 敵人之間互相推開，避免疊在一起 */
+  private separateEnemies(): void {
+    const es = this.enemies;
+    for (let i = 0; i < es.length; i++) {
+      for (let j = i + 1; j < es.length; j++) {
+        const a = es[i];
+        const b = es[j];
+        if (!a.alive || !b.alive || (!a.pushable && !b.pushable)) continue;
+        const min = a.radius + b.radius;
+        const dx = b.pos.x - a.pos.x;
+        const dz = b.pos.z - a.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d >= min) continue;
+        // 完全重疊時固定往 +X 推開
+        const nx = d > 1e-4 ? dx / d : 1;
+        const nz = d > 1e-4 ? dz / d : 0;
+        const over = min - d;
+        const ka = a.pushable ? (b.pushable ? 0.5 : 1) : 0;
+        const kb = b.pushable ? (a.pushable ? 0.5 : 1) : 0;
+        a.pos.x -= nx * over * ka;
+        a.pos.z -= nz * over * ka;
+        b.pos.x += nx * over * kb;
+        b.pos.z += nz * over * kb;
+      }
+    }
+    for (const e of es) if (e instanceof MobSim) e.clampToArena();
+  }
+}
+
+function sweep<E extends { removed: boolean }>(list: E[]): void {
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].removed) list.splice(i, 1);
 }

@@ -1,97 +1,60 @@
-import * as THREE from 'three';
 import { T } from '../tuning';
-import type { HitInfo, HitResult, Hittable } from '../core/types';
-import { StaggerMeter } from '../combat/stagger';
-import { resolveDamage } from '../combat/damage';
 import { circleHit } from '../combat/shapes';
 import { selectTarget } from './targeting';
+import { EnemySim } from './enemy';
 import type { SimWorld } from './world';
 
-// 訓練木樁的邏輯層：血條、破防條、定期放出地面範圍攻擊，會從所有玩家中選擇目標。
+// 訓練木樁的邏輯層：不會移動，定期放出地面範圍攻擊，被擊破後原地復原。
 
 export type DummyAtk = 'wait' | 'tele';
 
-export class DummySim implements Hittable {
-  private static seq = 1;
-  readonly id = DummySim.seq++;
-  readonly pos: THREE.Vector3;
-  readonly radius = 0.6;
-  hp = T.dummy.maxHp;
-  readonly stagger = new StaggerMeter(T.stagger);
+export class DummySim extends EnemySim {
   atk: DummyAtk = 'wait';
   atkT = 0;
   respawnT = 0;
-  /** 自己的頓幀（被打中時短暫凍結） */
-  hitstop = 0;
-  /** 目前鎖定的玩家 id */
-  targetId: string | null = null;
 
   constructor(
-    private readonly world: SimWorld,
+    world: SimWorld,
     x: number,
     z: number,
     public attacker = true,
   ) {
-    this.pos = new THREE.Vector3(x, 0, z);
+    super(world, 'dummy', 0.6, T.stagger, T.dummy.maxHp, x, z);
+  }
+
+  get maxHp(): number {
+    return T.dummy.maxHp;
   }
 
   get alive(): boolean {
     return this.respawnT <= 0;
   }
 
-  get broken(): boolean {
-    return this.stagger.broken;
-  }
-
-  holdBreak(seconds: number): void {
-    this.stagger.hold(seconds);
-  }
-
-  receiveHit(h: HitInfo): HitResult {
-    const wasBroken = this.stagger.broken;
-    const r = resolveDamage(h.spec, wasBroken, T.stagger.breakDamageMul, h.breakBonus);
-    if (wasBroken) this.stagger.extend(h.breakExtend, T.stagger.maxExtend);
-    this.hp = Math.max(0, this.hp - r.damage);
-    const broke = this.stagger.add(r.stagger);
-    this.hitstop = Math.max(this.hitstop, h.spec.hitstop * (broke ? 2.2 : 1) * T.hitstopScale);
-
-    if (broke) {
-      this.cancelAttack();
-      this.world.bus.emit('break', { target: this.id, x: this.pos.x, z: this.pos.z });
-    }
-    if (this.hp <= 0 && this.respawnT <= 0) {
-      this.respawnT = 1.5;
-      this.cancelAttack();
-      this.world.bus.emit('kill', { target: this.id, x: this.pos.x, z: this.pos.z });
-    }
-    return { damage: r.damage, broke, wasBroken };
-  }
-
   reset(): void {
-    this.hp = T.dummy.maxHp;
+    this.hp = this.maxHp;
     this.stagger.reset();
     this.respawnT = 0;
     this.hitstop = 0;
     this.cancelAttack();
   }
 
-  private cancelAttack(): void {
+  protected die(): void {
+    this.respawnT = 1.5;
+  }
+
+  protected cancelAttack(): void {
     this.atk = 'wait';
     this.atkT = 0;
   }
 
   update(dt: number): void {
-    let ldt = dt;
-    if (this.hitstop > 0) {
-      this.hitstop = Math.max(0, this.hitstop - dt);
-      ldt = 0;
-    }
+    const ldt = this.localDt(dt);
     this.stagger.update(ldt);
 
     if (this.respawnT > 0) {
       this.respawnT -= ldt;
       if (this.respawnT <= 0) {
-        this.hp = T.dummy.maxHp;
+        this.hp = this.maxHp;
         this.stagger.reset();
       }
     }

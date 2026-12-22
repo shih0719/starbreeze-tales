@@ -77,6 +77,13 @@ export class Hud {
     document.getElementById('lumi-status')!.textContent = status;
   }
 
+  /** 上方的波次資訊；空字串 = 隱藏 */
+  setWave(text: string): void {
+    const el = document.getElementById('wave')!;
+    if (el.textContent !== text) el.textContent = text;
+    el.classList.toggle('show', text !== '');
+  }
+
   setDebugState(text: string): void {
     this.stateEl.textContent = text;
   }
