@@ -25,7 +25,7 @@ export function areaDamage(world: SimWorld, owner: PlayerSim, c: Vec2, radius: n
 }
 
 export function lightning(world: SimWorld, owner: PlayerSim, at: Vec2, damage: number, stagger: number): void {
-  world.bus.emit('lightning', { x: at.x, z: at.z, radius: T.enchants.thunder.radius });
+  world.bus.emit('lightning', { actor: owner.id, x: at.x, z: at.z, radius: T.enchants.thunder.radius });
   areaDamage(world, owner, at, T.enchants.thunder.radius, damage, stagger);
 }
 
@@ -63,5 +63,5 @@ export function addFireZone(world: SimWorld, owner: PlayerSim, at: Vec2, radius:
   // 超過上限時，最舊的先熄滅
   for (let i = 0; i <= own.length - T.enchants.fire.maxZones; i++) own[i].removed = true;
   world.zones.push(new FireZoneSim(world, owner, at, radius, damage));
-  world.bus.emit('ignite', { x: at.x, z: at.z, radius });
+  world.bus.emit('ignite', { actor: owner.id, x: at.x, z: at.z, radius });
 }

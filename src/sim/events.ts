@@ -72,13 +72,13 @@ export interface EventMap {
   crestGuard: { actor: string; x: number; z: number };
   crestDenied: { actor: string; slot: number; reason: CrestDenied };
   /** 燃燒地帶出現 */
-  ignite: { x: number; z: number; radius: number };
-  chilled: { target: number; x: number; z: number };
-  lightning: { x: number; z: number; radius: number };
+  ignite: { actor: string; x: number; z: number; radius: number };
+  chilled: { actor: string; target: number; x: number; z: number };
+  lightning: { actor: string; x: number; z: number; radius: number };
   /** 雷附魔蓄電完成，下一擊落雷 */
   thunderReady: { actor: string; x: number; z: number };
   /** 鋒 5：重擊衝擊波 */
-  shock: { x: number; z: number; radius: number };
+  shock: { actor: string; x: number; z: number; radius: number };
   telegraph: { enemy: number; x: number; z: number; radius: number };
   enemyStrike: { enemy: number; x: number; z: number; radius: number };
   mobSpawn: { enemy: number; kind: MobKind; x: number; z: number };

@@ -526,7 +526,7 @@ export class PlayerSim implements Targetable {
   private chillTarget(tg: Hittable, seconds: number): void {
     if (!tg.alive || !tg.chill) return;
     tg.chill(seconds);
-    this.world.bus.emit('chilled', { target: tg.id, x: tg.pos.x, z: tg.pos.z });
+    this.world.bus.emit('chilled', { actor: this.id, target: tg.id, x: tg.pos.x, z: tg.pos.z });
   }
 
   /** 蓄力重擊（或崩山）落下時的附加效果；level 0 沒有效果。power：衝擊波的武器倍率 */
@@ -534,7 +534,7 @@ export class PlayerSim implements Targetable {
     if (level < 1) return;
     if (this.stats.shock) {
       const e = T.stats.edge;
-      this.world.bus.emit('shock', { x: at.x, z: at.z, radius: e.shockRadius });
+      this.world.bus.emit('shock', { actor: this.id, x: at.x, z: at.z, radius: e.shockRadius });
       areaDamage(this.world, this, at, e.shockRadius, e.shockDamage * power, e.shockStagger * power);
     }
     const f = T.enchants.fire;
