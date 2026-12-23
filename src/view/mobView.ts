@@ -5,6 +5,7 @@ import type { MobKind } from '../sim/enemy';
 import type { SimWorld } from '../sim/world';
 import { toonMesh } from '../render/toon';
 import type { Hud } from '../ui/hud';
+import { laneTelegraph, radialTelegraph } from '../render/telegraph';
 import { EnemyView } from './enemyView';
 
 // 雜兵的畫面層。模型都面向 +Z；預警形狀依種類不同：直線（衝撞、射擊）或圓形（砸地）。
@@ -16,9 +17,8 @@ export class MobView extends EnemyView {
   private readonly body = new THREE.Group();
   /** 依種類使用：衝撞翻滾的球體、砸地的手臂 */
   private readonly moving = new THREE.Group();
-  private readonly circle = this.makeCircleTelegraph();
-  private readonly lane = new THREE.Group();
-  private readonly laneFill: THREE.Mesh;
+  private readonly circle = this.addTelegraph(radialTelegraph());
+  private readonly lane = this.addTelegraph(laneTelegraph());
   private walkT = 0;
   private lean = 0;
 
@@ -36,18 +36,6 @@ export class MobView extends EnemyView {
     else this.buildBrute();
     this.stars.position.y = HEIGHT[sim.mob];
     this.root.add(this.stars);
-
-    // 直線預警：長度 1、從原點往 +Z 延伸，使用時再縮放
-    const strip = this.track(new THREE.PlaneGeometry(1, 1));
-    strip.rotateX(-Math.PI / 2);
-    strip.translate(0, 0, 0.5);
-    const back = new THREE.Mesh(strip, this.dangerMat(0.25));
-    this.laneFill = new THREE.Mesh(strip, this.dangerMat(0.45));
-    back.position.y = 0.03;
-    this.laneFill.position.y = 0.04;
-    this.lane.add(back, this.laneFill);
-    this.lane.visible = false;
-    this.ground.add(this.lane);
   }
 
   private part(geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D, outline: number | false = 1.07): THREE.Mesh {
@@ -182,17 +170,16 @@ export class MobView extends EnemyView {
     // 地面預警
     const warn = sim.state === 'tele';
     this.circle.group.visible = warn && sim.mob === 'brute';
-    this.lane.visible = warn && sim.mob !== 'brute';
+    this.lane.group.visible = warn && sim.mob !== 'brute';
     if (this.circle.group.visible) {
       const c = sim.slamCenter;
       this.circle.group.position.set(c.x, 0, c.z);
       this.circle.set(d.attackRadius, tele);
-    } else if (this.lane.visible) {
+    } else if (this.lane.group.visible) {
       const len = sim.mob === 'charger' ? d.dashDist + d.attackRadius : d.attackRange;
-      this.lane.position.set(this.root.position.x, 0, this.root.position.z);
-      this.lane.rotation.y = this.root.rotation.y;
-      this.lane.scale.set(sim.mob === 'charger' ? d.attackRadius * 2 : d.attackRadius, 1, len);
-      this.laneFill.scale.z = Math.max(0.001, tele);
+      this.lane.group.position.set(this.root.position.x, 0, this.root.position.z);
+      this.lane.group.rotation.y = this.root.rotation.y;
+      this.lane.set(sim.mob === 'charger' ? d.attackRadius * 2 : d.attackRadius, len, tele);
     }
   }
 }

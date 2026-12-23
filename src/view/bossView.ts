@@ -5,6 +5,7 @@ import type { BossSim } from '../sim/boss';
 import type { SimWorld } from '../sim/world';
 import { toonMesh } from '../render/toon';
 import type { Hud } from '../ui/hud';
+import { laneTelegraph, radialTelegraph } from '../render/telegraph';
 import { EnemyView } from './enemyView';
 
 // 齒輪守衛 卡隆：黃銅軀幹、背後的大齒輪與核心、兩隻鐵拳。模型面向 +Z。
@@ -23,11 +24,9 @@ export class BossView extends EnemyView {
   private readonly halo: THREE.Mesh;
   private readonly haloMat: THREE.MeshBasicMaterial;
   private readonly eyeMat: THREE.MeshBasicMaterial;
-  private readonly circle = this.makeCircleTelegraph();
-  private readonly sector = new THREE.Group();
-  private readonly sectorFill: THREE.Mesh;
-  private readonly lane = new THREE.Group();
-  private readonly laneFill: THREE.Mesh;
+  private readonly circle = this.addTelegraph(radialTelegraph());
+  private readonly sector = this.addTelegraph(radialTelegraph(T.boss.sweep.arcDeg));
+  private readonly lane = this.addTelegraph(laneTelegraph());
   private twist = 0;
   private lean = 0;
   private open = 0;
@@ -97,26 +96,6 @@ export class BossView extends EnemyView {
     this.stars.position.y = 4;
     this.stars.scale.setScalar(1.8);
     this.root.add(this.stars);
-
-    // 扇形預警（半徑 1，面向 +Z）與直線預警（長度 1）
-    const arc = T.boss.sweep.arcDeg * DEG;
-    const fan = this.track(new THREE.CircleGeometry(1, 48, -Math.PI / 2 - arc / 2, arc));
-    fan.rotateX(-Math.PI / 2);
-    this.sectorFill = new THREE.Mesh(fan, this.dangerMat(0.45));
-    this.addTelegraph(this.sector, new THREE.Mesh(fan, this.dangerMat(0.28)), this.sectorFill);
-    const strip = this.track(new THREE.PlaneGeometry(1, 1));
-    strip.rotateX(-Math.PI / 2);
-    strip.translate(0, 0, 0.5);
-    this.laneFill = new THREE.Mesh(strip, this.dangerMat(0.45));
-    this.addTelegraph(this.lane, new THREE.Mesh(strip, this.dangerMat(0.28)), this.laneFill);
-  }
-
-  private addTelegraph(group: THREE.Group, back: THREE.Mesh, fill: THREE.Mesh): void {
-    back.position.y = 0.03;
-    fill.position.y = 0.04;
-    group.add(back, fill);
-    group.visible = false;
-    this.ground.add(group);
   }
 
   /** 齒輪：圓盤加一圈齒，盤面朝 Z */
@@ -231,24 +210,22 @@ export class BossView extends EnemyView {
     const warn = sim.state === 'tele';
     const { x, z } = this.root.position;
     this.circle.group.visible = warn && (sim.move === 'quake' || sim.move === 'gale');
-    this.sector.visible = warn && sim.move === 'sweep';
-    this.lane.visible = warn && sim.move === 'charge';
+    this.sector.group.visible = warn && sim.move === 'sweep';
+    this.lane.group.visible = warn && sim.move === 'charge';
     if (this.circle.group.visible) {
       this.circle.group.position.set(x, 0, z);
       // 召喚旋風本身沒有傷害，只用小圈提示
       this.circle.set(sim.move === 'quake' ? B.quake.radius : B.radius + 0.4, tele);
     }
-    if (this.sector.visible) {
-      this.sector.position.set(x, 0, z);
-      this.sector.rotation.y = this.root.rotation.y;
-      this.sector.scale.set(B.sweep.range, 1, B.sweep.range);
-      this.sectorFill.scale.set(Math.max(0.001, tele), 1, Math.max(0.001, tele));
+    if (this.sector.group.visible) {
+      this.sector.group.position.set(x, 0, z);
+      this.sector.group.rotation.y = this.root.rotation.y;
+      this.sector.set(B.sweep.range, tele);
     }
-    if (this.lane.visible) {
-      this.lane.position.set(x, 0, z);
-      this.lane.rotation.y = this.root.rotation.y;
-      this.lane.scale.set(B.charge.radius * 2, 1, B.charge.dist + B.charge.radius);
-      this.laneFill.scale.z = Math.max(0.001, tele);
+    if (this.lane.group.visible) {
+      this.lane.group.position.set(x, 0, z);
+      this.lane.group.rotation.y = this.root.rotation.y;
+      this.lane.set(B.charge.radius * 2, B.charge.dist + B.charge.radius, tele);
     }
   }
 }

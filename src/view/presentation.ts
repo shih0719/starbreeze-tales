@@ -25,6 +25,8 @@ export interface PresentationDeps {
   singlePlayer: () => boolean;
   /** 鏡頭拉近（1 = 原本距離），持續秒數 */
   cameraZoom: (scale: number, seconds: number) => void;
+  /** 敵人的體型（特效大小用） */
+  enemyRadius: (id: number) => number;
 }
 
 /** 通過房間時的橫幅，依新的進度 */
@@ -57,19 +59,17 @@ export function attachPresentation(d: PresentationDeps): () => void {
   const soundBy = (id: string, play: () => void) => sfx.at(local(id) ? 1 : MATE_VOLUME, play);
 
   const unsubs = [
+    // 刀光由 PlayerView 跟著武器軌跡畫
     bus.on('swing', (e) => {
       soundBy(e.actor, () => sfx.swing(e.heavy, e.speed));
-      const life = Math.max(0.1, Math.min(0.26, 0.2 / e.speed));
       const fxv = { x: Math.sin(e.facing), z: Math.cos(e.facing) };
       if (e.shape === 'circle') {
         const c = { x: e.x + fxv.x * e.offset, z: e.z + fxv.z * e.offset };
         fx.shockwave(c, e.range, COLOR.charge2, 0.4);
         fx.shockwave(c, e.range * 0.6, COLOR.charge1, 0.3);
-        fx.slash(e, e.facing, e.swing, 2.2, COLOR.charge1, life);
         shakeBy(e.actor, 0.25);
         if (T.debug.showHitboxes) fx.debugCircle(c, e.range, e.active);
       } else {
-        fx.slash(e, e.facing, e.swing, e.range, e.enchant ? ELEMENT[e.enchant] : e.heavy ? COLOR.charge1 : COLOR.physical, life);
         if (T.debug.showHitboxes) fx.debugSector(e, e.facing, e.range, e.arcDeg, e.active);
       }
     }),
@@ -370,14 +370,13 @@ export function attachPresentation(d: PresentationDeps): () => void {
       const c = CREST_COLOR[e.crest];
       fx.shockwave(e, 1.6, c, 0.3);
       soundBy(e.actor, () => sfx.crest(e.crest === 'smash' || e.crest === 'guard'));
-      if (e.crest === 'dash' || e.crest === 'starRush') fx.slash(e, e.facing, 'hR', 2.0, c, 0.22);
+      if (e.crest === 'starRush') fx.slash(e, e.facing, 'hR', 2.0, c, 0.22);
       if (local(e.actor)) hud.banner(T.crests[e.crest].name, 'info');
     }),
     bus.on('crestHit', (e) => {
       const c = CREST_COLOR[e.crest];
       fx.shockwave(e, e.radius, c, e.final ? 0.4 : 0.2);
       if (e.crest === 'whirl' || e.crest === 'windmill') {
-        fx.slash(e, Math.random() * Math.PI * 2, 'hR', e.radius, c, 0.18);
         soundBy(e.actor, () => sfx.swing(e.final, 1.2));
       } else {
         fx.shockwave(e, e.radius * 0.6, 0xffffff, 0.3);
@@ -404,13 +403,12 @@ export function attachPresentation(d: PresentationDeps): () => void {
       soundBy(e.actor, () => sfx.fire());
     }),
     bus.on('chilled', (e) => {
-      fx.spark(at(e.x, 1.0, e.z), ELEMENT.ice, 12, 4);
+      fx.ice(e.target, e, d.enemyRadius(e.target));
       soundBy(e.actor, () => sfx.ice());
     }),
     bus.on('thunderReady', (e) => fx.spark(at(e.x, 1.2, e.z), ELEMENT.thunder, 16, 5)),
     bus.on('lightning', (e) => {
-      fx.bolt(e, ELEMENT.thunder);
-      fx.shockwave(e, e.radius, ELEMENT.thunder, 0.35);
+      fx.thunder(e);
       fx.spark(at(e.x, 0.5, e.z), ELEMENT.thunder, 16, 9);
       soundBy(e.actor, () => sfx.thunder());
       shakeBy(e.actor, 0.3);

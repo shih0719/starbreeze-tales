@@ -4,6 +4,7 @@ import type { EventMap } from '../sim/events';
 import type { SimWorld } from '../sim/world';
 import { toon } from '../render/toon';
 import { COLOR } from '../render/fx';
+import type { Telegraph } from '../render/telegraph';
 import type { Hud, WorldBar } from '../ui/hud';
 
 // 所有敵人畫面層的共用部分：受擊閃白、星碎星星、頭頂血條、資源釋放。
@@ -17,6 +18,7 @@ export abstract class EnemyView {
   protected time = 0;
   private readonly mats: THREE.MeshToonMaterial[] = [];
   private readonly disposables: { dispose(): void }[] = [];
+  private readonly telegraphs: Telegraph[] = [];
   /** 頭頂血條；Boss 用 HUD 的大血條，沒有頭頂條 */
   protected readonly bar: WorldBar;
   private readonly unsub: () => void;
@@ -69,36 +71,17 @@ export abstract class EnemyView {
     return m;
   }
 
-  /** 紅色地面預警用的半透明材質 */
-  protected dangerMat(opacity: number): THREE.MeshBasicMaterial {
-    return this.track(new THREE.MeshBasicMaterial({ color: COLOR.danger, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
-  }
-
-  /** 圓形預警：外框 + 由內往外填滿 */
-  protected makeCircleTelegraph(): { group: THREE.Group; set(radius: number, u: number): void } {
-    const group = new THREE.Group();
-    const fillMat = this.dangerMat(0.35);
-    const ring = new THREE.Mesh(this.track(new THREE.RingGeometry(0.95, 1, 64)), this.dangerMat(0.9));
-    const fill = new THREE.Mesh(this.track(new THREE.CircleGeometry(1, 64)), fillMat);
-    for (const t of [ring, fill]) t.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.04;
-    fill.position.y = 0.03;
-    group.add(ring, fill);
-    group.visible = false;
-    this.ground.add(group);
-    return {
-      group,
-      set: (radius, u) => {
-        group.scale.set(radius, 1, radius);
-        fill.scale.setScalar(Math.max(0.001, u));
-        fillMat.opacity = 0.25 + u * 0.3;
-      },
-    };
+  /** 登記地面預警：跟著敵人釋放，顯示時推進流光 */
+  protected addTelegraph<G extends Telegraph>(t: G): G {
+    this.telegraphs.push(this.track(t));
+    this.ground.add(t.group);
+    return t;
   }
 
   protected updateCommon(dt: number): void {
     const { sim } = this;
     this.time += dt;
+    for (const t of this.telegraphs) if (t.group.visible) t.update(dt);
     this.stars.visible = this.dazed && sim.alive;
     this.stars.rotation.y = this.time * 4;
     if (this.flashT > 0) this.flashT -= dt;
