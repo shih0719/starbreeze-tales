@@ -26,8 +26,6 @@ export interface PresentationDeps {
   singlePlayer: () => boolean;
   /** 鏡頭拉近（1 = 原本距離），持續秒數 */
   cameraZoom: (scale: number, seconds: number) => void;
-  /** 敵人的體型（特效大小用） */
-  enemyRadius: (id: number) => number;
 }
 
 /** 通過房間時的橫幅，依新的進度 */
@@ -407,19 +405,9 @@ export function attachPresentation(d: PresentationDeps): () => void {
       hud.banner(DENIED_TEXT[e.reason], 'info');
       sfx.denied();
     }),
-    bus.on('ignite', (e) => {
-      fx.shockwave(e, e.radius, ELEMENT.fire, 0.4);
-      fx.spark(at(e.x, 0.4, e.z), ELEMENT.fire, 18, 6);
-      soundBy(e.actor, () => sfx.fire());
-    }),
-    bus.on('chilled', (e) => {
-      fx.ice(e.target, e, d.enemyRadius(e.target));
-      soundBy(e.actor, () => sfx.ice());
-    }),
-    bus.on('thunderReady', (e) => fx.spark(at(e.x, 1.2, e.z), ELEMENT.thunder, 16, 5)),
+    bus.on('ignite', (e) => soundBy(e.actor, () => sfx.fire())),
+    bus.on('chilled', (e) => soundBy(e.actor, () => sfx.ice())),
     bus.on('lightning', (e) => {
-      fx.thunder(e);
-      fx.spark(at(e.x, 0.5, e.z), ELEMENT.thunder, 16, 9);
       soundBy(e.actor, () => sfx.thunder());
       shakeBy(e.actor, 0.3);
     }),

@@ -91,7 +91,7 @@ export class Hud {
   }
 
   /** 兩個紋章格與附魔 */
-  setSkills(slots: { icon: string; name: string; cd: number; ratio: number; usable: boolean }[], enchant: { icon: string; name: string; id: string; charged: boolean } | null): void {
+  setSkills(slots: { icon: string; name: string; cd: number; ratio: number; usable: boolean }[], enchant: { icon: string; name: string; id: string; chargeLeft: number } | null): void {
     const put = (el: HTMLElement, s: string) => {
       if (el.textContent !== s) el.textContent = s;
     };
@@ -105,8 +105,9 @@ export class Hud {
     });
     const en = document.getElementById('enchant')!;
     put(en.querySelector('.icon')!, enchant?.icon ?? '—');
-    put(en.querySelector('.label')!, enchant ? `${enchant.name}附魔` : '無附魔');
-    en.className = `${enchant?.id ?? ''}${enchant?.charged ? ' charged' : ''}`;
+    const left = enchant?.chargeLeft ?? 0;
+    put(en.querySelector('.label')!, left > 0 ? `落雷 ${Math.ceil(left * 10) / 10}s` : enchant ? `${enchant.name}附魔` : '無附魔');
+    en.className = `${enchant?.id ?? ''}${left > 0 ? ' charged' : ''}`;
   }
 
   /** 上方的波次資訊；空字串 = 隱藏 */

@@ -9,6 +9,7 @@ import { Fx } from './render/fx';
 import { Hud, formatTime } from './ui/hud';
 import { Menu } from './ui/menu';
 import { Camp } from './ui/camp';
+import { PracticePanel, trainingDummy } from './ui/practice';
 import { Profile, newSave, pointsFor } from './progress/profile';
 import { loadSave, writeSave } from './progress/save';
 import { CREST_IDS } from './progress/build';
@@ -113,7 +114,6 @@ attachPresentation({
   },
   localId: () => player.id,
   singlePlayer: () => !coop(),
-  enemyRadius: (id) => world.enemies.find((e) => e.id === id)?.radius ?? 0.5,
   cameraZoom: (scale, seconds) => {
     zoomTarget = scale;
     zoomHold = seconds;
@@ -121,6 +121,7 @@ attachPresentation({
 });
 
 const input = new Input(renderer.domElement, () => sfx.unlock());
+const practice = new PracticePanel(() => sfx.unlock());
 
 /** 讓畫面物件與邏輯層的清單一致：新出現的建立、消失的釋放 */
 function syncViews<S, V extends { dispose(): void }>(sims: readonly S[], views: Map<S, V>, create: (s: S) => V): void {
@@ -175,7 +176,10 @@ const lobby = new Lobby(world, {
     return world.trial.active ? '請先離開試煉，再開房間或加入房間' : null;
   },
   loadTrial,
-  prepare: () => world.removePlayer(MATE_ID),
+  prepare: () => {
+    trainingDummy(world)?.practice('normal');
+    world.removePlayer(MATE_ID);
+  },
   changed: () => {
     // 雙方數值必須相同，連線中不能調整
     if (lobby.session) gui?.hide();
@@ -803,6 +807,7 @@ function frame(): void {
   });
   // 只推進連線而世界停住時，畫面固定在最後的位置
   const alpha = frozen && session ? 1 : step;
+  practice.update(covered || session ? undefined : trainingDummy(world));
   updatePrompt();
   lobby.update();
   syncWeaponSel();
@@ -813,7 +818,6 @@ function frame(): void {
   syncViews(world.projectiles, projectileViews, (p) => new ProjectileView(scene, p));
   syncViews(world.hazards, whirlwindViews, (h) => new WhirlwindView(scene, h));
   syncViews(world.zones, zoneViews, (z) => new ZoneView(scene, z));
-  for (const v of zoneViews.values()) v.update();
   for (const v of whirlwindViews.values()) v.update(alpha, simDt);
   for (const v of enemyViews.values()) v.update(alpha, simDt);
   for (const v of projectileViews.values()) v.update(alpha, simDt);
@@ -855,7 +859,7 @@ function frame(): void {
       const cd = player.crest.cooldown(id);
       return { icon: CREST_ICON[id], name: T.crests[id].name, cd, ratio: cd / Math.max(0.01, player.crest.cooldownMax(id)), usable: player.resonance >= T.crests[id].cost };
     }),
-    en ? { icon: ENCHANT_ICON[en], name: ENCHANT_NAME[en], id: en, charged: player.thunderT > 0 } : null,
+    en ? { icon: ENCHANT_ICON[en], name: ENCHANT_NAME[en], id: en, chargeLeft: player.thunderT } : null,
   );
   const w = world.waves;
   hud.setWave(w.active ? (w.phase === 'fight' ? `第 ${w.index + 1} / ${w.total} 波・剩餘 ${w.remaining}` : w.phase === 'rest' ? `第 ${w.index + 1} / ${w.total} 波 準備中` : '雜兵戰完成') : '');

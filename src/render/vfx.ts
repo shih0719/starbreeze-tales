@@ -1,8 +1,6 @@
 import * as THREE from 'three';
 import createArrow from '../vendor/vfx/effects/projectiles/electric-magic-arrow-strike';
 import createSmear from '../vendor/vfx/effects/area/weapon-smear';
-import createIce from '../vendor/vfx/effects/explosions/ice-shatter';
-import createThunder from '../vendor/vfx/effects/explosions/thunder-strike';
 import createWind from '../vendor/vfx/effects/vortices/wind-vortex';
 
 // 外部特效庫（src/vendor/vfx）的包裝：調整成遊戲需要的大小、顏色與播放時機。
@@ -36,10 +34,10 @@ export class WeaponTrail {
   }
 
   /** cutting：刀刃正在劃過；reach：刀光外緣離握把的距離 */
-  update(dt: number, now: BladePose, cutting: boolean, reach: number, color: number): void {
+  update(dt: number, now: BladePose, cutting: boolean, reach: number, color: number, width = 0.62): void {
     if (cutting && !this.on) {
       this.fx.setOptions({ color: css(color) });
-      this.fx.attachWeapon(this.blade, { base: [0, 0, reach * 0.38], tip: [0, 0, reach] });
+      this.fx.attachWeapon(this.blade, { base: [0, 0, reach * (1 - width)], tip: [0, 0, reach] });
     }
     // 結束的那一幀也要取樣，才會畫到收刀的位置
     if (cutting || this.on) this.sweep(dt, now);
@@ -65,70 +63,6 @@ export class WeaponTrail {
 
   dispose(): void {
     this.fx.dispose();
-  }
-}
-
-// ───────────── 播一次就消失的特效 ─────────────
-
-interface Playable {
-  readonly group: THREE.Group;
-  readonly elapsed: number;
-  update(dt: number): void;
-  reset(): void;
-}
-
-export interface BurstSpec {
-  create(): Playable;
-  /** 素材的地面在 y = -ground */
-  ground: number;
-  /** 只播素材的這一段（秒），以 rate 倍速 */
-  from: number;
-  to: number;
-  rate: number;
-}
-
-/** 落雷。從雷剛打到地面開始播，才不會比傷害慢；之後素材還會再閃一次餘電，不需要 */
-export const thunderBurst = (color: number): BurstSpec => ({
-  create: () => createThunder({ color: css(color) }), ground: 1.35, from: 0.24, to: 0.92, rate: 1.8,
-});
-
-/** 冰刺從地面竄出後碎開 */
-export const ICE_BURST: BurstSpec = {
-  create: () => createIce({ color: '#9be8ff' }), ground: 1.35, from: 0.12, to: 1.6, rate: 2,
-};
-
-/** 建立一次要十幾毫秒，所以重複使用 */
-export class BurstPool {
-  private readonly free: Playable[] = [];
-
-  constructor(private readonly spec: BurstSpec) {}
-
-  /** 先建立幾個備用，回傳可拿去預先編譯的物件 */
-  fill(count: number): THREE.Object3D[] {
-    while (this.free.length < count) this.free.push(this.spec.create());
-    return this.free.map((f) => f.group);
-  }
-
-  /** 播放一次；update 回傳 false 代表播完 */
-  play(parent: THREE.Object3D, x: number, z: number, scale: number): { update(dt: number): boolean; dispose(): void } {
-    const { spec } = this;
-    const fx = this.free.pop() ?? spec.create();
-    fx.group.scale.setScalar(scale);
-    fx.group.position.set(x, spec.ground * scale, z);
-    fx.reset();
-    fx.update(spec.from);
-    fx.group.rotation.y = Math.random() * Math.PI * 2;
-    parent.add(fx.group);
-    return {
-      update: (dt) => {
-        fx.update(dt * spec.rate);
-        return fx.elapsed < spec.to;
-      },
-      dispose: () => {
-        fx.group.removeFromParent();
-        this.free.push(fx);
-      },
-    };
   }
 }
 

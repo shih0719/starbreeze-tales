@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { lightningArrow, BurstPool, ICE_BURST, WeaponTrail, WindVortex, thunderBurst, type BladePose } from './vfx';
+import { lightningArrow, WeaponTrail, WindVortex, type BladePose } from './vfx';
 
 const REACH = 2;
 const pose = (yaw: number): BladePose => ({ pos: new THREE.Vector3(1, 0.8, -3), yaw, pitch: 0 });
@@ -48,28 +48,6 @@ it('keeps the visible wind vortex when trimming the legacy runtime', () => {
   wind.update(1 / 60);
   expect(wind.group.children.some((o) => o.visible && o instanceof THREE.Mesh)).toBe(true);
   wind.dispose();
-});
-
-describe('burst pool', () => {
-  it.each([['thunder', thunderBurst(0xffd91f)], ['ice', ICE_BURST]])('%s: reuses finished instances and restarts them from the beginning', (_name, spec) => {
-    const scene = new THREE.Scene();
-    const pool = new BurstPool(spec);
-    const run = () => {
-      const s = pool.play(scene, 1, 2, 0.7);
-      const group = scene.children[0];
-      let frames = 1;
-      while (s.update(1 / 60)) frames++;
-      s.dispose();
-      return { group, frames };
-    };
-    const a = run();
-    const b = run();
-    expect(scene.children).toHaveLength(0);
-    expect(b.group).toBe(a.group);
-    expect(b.frames).toBe(a.frames);
-    expect(b.group.scale.x).toBeCloseTo(a.group.scale.x);
-    expect(a.frames).toBeLessThan(60);
-  });
 });
 
 it('charges, fires and drains the golden lightning arrow', () => {

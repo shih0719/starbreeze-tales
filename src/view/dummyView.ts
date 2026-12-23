@@ -8,6 +8,7 @@ import { toonMesh } from '../render/toon';
 import type { Hud } from '../ui/hud';
 import { radialTelegraph } from '../render/telegraph';
 import { EnemyView } from './enemyView';
+import { EnemyAttackView } from './enemyAttackView';
 
 // 木樁的畫面層：模型、被打晃動、攻擊預警圈。
 
@@ -17,6 +18,7 @@ export class DummyView extends EnemyView {
   private readonly tilt = new THREE.Vector2();
   private readonly tiltVel = new THREE.Vector2();
   private yaw = 0;
+  private attacks?: EnemyAttackView;
 
   constructor(
     scene: THREE.Scene,
@@ -60,13 +62,28 @@ export class DummyView extends EnemyView {
     this.tiltVel.y += (-e.dirX * s + e.dirZ * c) * push;
   }
 
-  update(_alpha: number, dt: number): void {
+  update(alpha: number, dt: number): void {
     const sim = this.sim;
     this.updateCommon(dt);
+    const cast = sim.cast;
+    if (cast && !this.attacks) {
+      this.attacks = this.track(new EnemyAttackView());
+      this.ground.add(this.attacks.group);
+    }
+    if (this.attacks) {
+      this.attacks.group.visible = !!cast;
+      if (cast) this.attacks.update(cast, dt);
+    }
+    this.root.position.lerpVectors(sim.prevPos, sim.pos, alpha);
+    this.root.position.y = cast?.height ?? 0;
+    this.bar.anchor.copy(this.root.position);
+    this.bar.anchor.y += 2.75;
 
     // 轉向鎖定的玩家
     const tgt = this.world.players.find((p) => p.id === sim.targetId);
-    if (tgt && sim.alive) {
+    if (cast) {
+      this.yaw = cast.facing + (cast.kind === 'spin' ? cast.active * 8 * Math.PI : 0);
+    } else if (tgt && sim.alive) {
       const want = angleTo(sim.pos, tgt.pos);
       this.yaw += angleDiff(want, this.yaw) * (1 - Math.exp(-4 * dt));
     }
@@ -84,7 +101,7 @@ export class DummyView extends EnemyView {
     this.tiltGroup.rotation.z = -this.tilt.x;
 
     const tele = sim.atk === 'tele';
-    const u = tele ? Math.min(1, sim.atkT / T.dummy.telegraph) : 0;
+    const u = cast?.warning ? cast.progress : tele ? Math.min(1, sim.atkT / T.dummy.telegraph) : 0;
     const squash = 1 - 0.12 * u;
     this.tiltGroup.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
     this.tele.group.visible = tele;

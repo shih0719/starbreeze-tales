@@ -31,9 +31,9 @@ export function enchantText(id: EnchantId | null): string {
   const e = T.enchants;
   switch (id) {
     case 'fire':
-      return `蓄力重擊和崩山會留下燃燒地帶 ${e.fire.life} 秒，蓄力越滿越大。聯攜技最後一擊會留下大範圍火焰。`;
+      return `重擊蓄力至一階以上或使用崩山，留下燃燒地帶 ${e.fire.life} 秒，蓄力越滿越大。聯攜技最後一擊會留下大範圍火焰。`;
     case 'ice':
-      return `蓄力重擊和崩山讓敵人動作變慢 ${e.ice.time} 秒，期間破防值不會下降。聯攜技會冰住整群敵人。`;
+      return `重擊蓄力至一階以上或使用崩山，命中後讓敵人動作變慢 ${e.ice.time} 秒，期間破防值不會下降。聯攜技會冰住整群敵人。`;
     case 'thunder':
       return `完美閃避後 ${e.thunder.window} 秒內，下一擊必定落雷，傷害 ${e.thunder.damage}、破防值 ${e.thunder.stagger}。聯攜技最後一擊也會落雷。`;
     default:

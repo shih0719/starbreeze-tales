@@ -25,9 +25,11 @@
 
 | 遊戲操作 | 內建片段 | 來源動作 | 取用幀 |
 |---|---|---|---|
-| 普攻第一段 | `SlashRight` | Sword And Shield Slash 2 | 0–30 |
-| 普攻第二段 | `SlashLeft` | Sword And Shield Slash 2 | 28–46 |
-| 普攻第三段、重擊 | `SlashDown` | Sword And Shield Slash 5 | 0–39 |
+| 正手揮砍 | `SlashRight` | Sword And Shield Slash 2 | 0–30 |
+| 反手揮砍 | `SlashLeft` | Sword And Shield Slash 2 | 28–46 |
+| 下劈與前刺 | `SlashDown` | Sword And Shield Slash 5 | 0–39 |
 | 閃避 | `Roll` | Sprinting Forward Roll | 1–34 |
 
-[combatMotion.ts](../view/combatMotion.ts) 將前搖、判定與收招分別對應到揮刀片段，依各武器攻速取樣。武器跟隨右手，刀刃方向與刀光沿用遊戲的出招角度。前滾翻沿閃避方向播放，期間暫時收起武器。角色位移、傷害與無敵時間仍由遊戲邏輯決定。
+[weaponMotion.ts](../view/weaponMotion.ts) 設定各武器的三段普攻和重擊，包含骨架片段、起手角度、命中角度、收刀角度與刀光。[combatMotion.ts](../view/combatMotion.ts) 依攻速取樣，使右手揮到身前的幀對齊首次判定。長劍突刺取下劈動作中手臂伸直的一段，收招時反向取樣。
+
+短匕的 `DaggerStab` 由 [daggerStab.ts](../view/daggerStab.ts) 在載入時建立。保留 `SlashDown` 第 16–18 幀的踏步，重排右臂關節，讓短匕從腰側刺出再沿原路抽回。[weaponAccent.ts](../view/weaponAccent.ts) 將刺擊光痕掛在握點，沿刀尖方向延伸。前滾翻期間暫時收起武器。角色位移、傷害與無敵時間仍由遊戲邏輯決定。

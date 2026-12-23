@@ -325,6 +325,22 @@
       #help b { display: inline-block; min-width: 92px; }
       #help kbd { background: #3b3150; color: #fff; border-radius: 4px; padding: 0 5px; font-size: 12px; font-family: inherit; }
       #help label { font-size: 12px; color: #6a5f88; }
+      #practice {
+        position: absolute; right: 20px; bottom: 18px; width: 262px; pointer-events: auto;
+        padding: 10px 12px 12px; border: 3px solid #3b3150; border-radius: 16px;
+        background: rgba(255,255,255,.9); box-shadow: 0 4px 0 rgba(59,49,80,.25);
+      }
+      #practice header { display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 800; }
+      #practice output { font-size: 12px; color: #794366; font-variant-numeric: tabular-nums; }
+      #practice .moves { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 8px 0; }
+      #practice button {
+        cursor: pointer; border: 2px solid #c9c2dc; background: #f4f1fa; border-radius: 9px;
+        font: inherit; color: inherit; font-size: 13px; font-weight: 800; padding: 5px 0;
+      }
+      #practice button:hover { border-color: #796699; }
+      #practice button[aria-pressed=true] { background: #ffd166; border-color: #3b3150; }
+      #practice button:nth-last-child(-n+2) { grid-column: span 2; }
+      #practice small { display: block; text-align: center; color: #6a5f88; font-size: 12px; font-weight: 700; }
       #state { position: absolute; left: 312px; top: 18px; font: 12px monospace; color: #3b3150; }
     </style>
   </head>
@@ -391,6 +407,11 @@
         <div><b>試煉</b><kbd>G</kbd> / <kbd>R3</kbd> 進入；試煉中為暫停（或 <kbd>Esc</kbd>）</div>
         <div><b>重置</b><kbd>R</kbd>　<label><input type="checkbox" id="debug-toggle" /> 顯示狀態</label></div>
       </div>
+      <section id="practice" aria-label="木樁招式" hidden>
+        <header>木樁招式<output></output></header>
+        <div class="moves"></div>
+        <small></small>
+      </section>
       <div id="prompt" role="status"><span></span><div class="bar thin"><i></i></div></div>
       <button type="button" id="net" tabindex="-1"></button>
       <div id="camp" role="dialog" aria-modal="true" aria-labelledby="camp-title">

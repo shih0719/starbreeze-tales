@@ -155,7 +155,8 @@ export class SimWorld {
 
   /** 會擋路的東西 */
   get obstacles(): readonly Hittable[] {
-    const es = this.enemies.filter((e) => e.alive);
+    // 木樁移動時由攻擊本身判定，不能先把玩家推離落點或一路推回原位。
+    const es = this.enemies.filter((e) => e.alive && !(e instanceof DummySim && e.cast?.moving && (e.cast.height > 0 || !e.cast.warning)));
     return this.trial.active ? [...es, ...this.trial.lamps] : es;
   }
 

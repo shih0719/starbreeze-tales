@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../sim/events';
+import type { EnchantId } from '../tuning';
+import { ELEMENT } from '../render/fx';
 import { attachPresentation, type PresentationDeps } from './presentation';
 
 // 隊友的動作不能震動自己的鏡頭，音效也要比較小聲。
@@ -11,6 +13,10 @@ function setup(localId = 'p1') {
   let level = 1;
   const slow: number[] = [];
   const quiet = new Proxy({}, { get: () => () => {} });
+  const visuals: unknown[][] = [];
+  const fx = new Proxy({}, {
+    get: (_t, name) => (_pos: unknown, ...args: unknown[]) => visuals.push([name, ...args]),
+  });
   const sfx = new Proxy(
     {},
     {
@@ -25,23 +31,55 @@ function setup(localId = 'p1') {
     },
   );
   attachPresentation({
-    bus, sfx, fx: quiet, hud: quiet, time: { addSlowmo: (s: number) => slow.push(s) }, shake: (a: number) => shakes.push(a),
+    bus, sfx, fx, hud: quiet, time: { addSlowmo: (s: number) => slow.push(s) }, shake: (a: number) => shakes.push(a),
     localId: () => localId, singlePlayer: () => false, cameraZoom: () => {},
   } as unknown as PresentationDeps);
-  return { bus, shakes, sounds, slow };
+  return { bus, shakes, sounds, slow, visuals };
 }
 
 /** 一位玩家打出各種攻擊 */
+function attack(bus: EventBus, actor: string, enchant: EnchantId | null = null): void {
+  const at = { x: 0, z: 0 };
+  bus.emit('swing', { actor, ...at, facing: 0, swing: 'v', range: 2, arcDeg: 360, shape: 'circle', offset: 1, heavy: true, speed: 1, active: 0.1, enchant });
+  bus.emit('hit', { source: 'player', attacker: actor, target: 1, ...at, dirX: 0, dirZ: 1, damage: 50, broke: false, wasBroken: false, heavy: true, crit: false, shake: 0.6, knockback: 1 });
+}
+
 function act(bus: EventBus, actor: string): void {
   const at = { x: 0, z: 0 };
-  bus.emit('swing', { actor, ...at, facing: 0, swing: 'v', range: 2, arcDeg: 360, shape: 'circle', offset: 1, heavy: true, speed: 1, active: 0.1, enchant: null });
-  bus.emit('hit', { source: 'player', attacker: actor, target: 1, ...at, dirX: 0, dirZ: 1, damage: 50, broke: false, wasBroken: false, heavy: true, crit: false, shake: 0.6, knockback: 1 });
+  attack(bus, actor);
   bus.emit('linkHit', { actor, form: 0, enchant: null, ...at, radius: 3, final: true });
   bus.emit('crestHit', { actor, crest: 'smash', ...at, radius: 3, final: true });
   bus.emit('lightning', { actor, ...at, radius: 2 });
   bus.emit('blocked', { actor, ...at });
   bus.emit('crestGuard', { actor, ...at });
 }
+
+describe('enchantments', () => {
+  it.each(['fire', 'ice', 'thunder'] as const)('adds %s visuals only to link hits', (enchant) => {
+    const base = setup();
+    const equipped = setup();
+    attack(base.bus, 'p1');
+    attack(equipped.bus, 'p1', enchant);
+    expect(base.visuals.length).toBeGreaterThan(0);
+    expect(equipped.visuals).toEqual(base.visuals);
+    for (const final of [false, true]) {
+      const { bus, visuals } = setup();
+      bus.emit('linkHit', { actor: 'p1', form: 0, x: 0, z: 0, radius: 4, enchant, final });
+      expect(visuals).toContainEqual(['shockwave', 3, ELEMENT[enchant], final ? 0.6 : 0.3]);
+      expect(visuals).toContainEqual(['spark', ELEMENT[enchant], final ? 26 : 6, final ? 9 : 5]);
+    }
+  });
+
+  it('does not spawn extra visuals when an enchantment triggers', () => {
+    const { bus, visuals } = setup();
+    const at = { actor: 'p1', x: 0, z: 0 };
+    bus.emit('ignite', { ...at, radius: 2 });
+    bus.emit('chilled', { ...at, target: 1 });
+    bus.emit('thunderReady', at);
+    bus.emit('lightning', { ...at, radius: 2 });
+    expect(visuals).toEqual([]);
+  });
+});
 
 describe('presentation in a party', () => {
   it('own actions shake the camera at full volume', () => {
