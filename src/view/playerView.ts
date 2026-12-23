@@ -8,6 +8,8 @@ import { toon, toonMesh } from '../render/toon';
 import { loadToonModel } from '../render/model';
 import { COLOR, ELEMENT, type Fx } from '../render/fx';
 import { WeaponTrail } from '../render/vfx';
+import { playerMotion } from './playerMotion';
+import { combatClips, combatMotion } from './combatMotion';
 
 // 緹婭的畫面層：讀取 PlayerSim 的狀態來擺姿勢，訂閱事件做閃光。不修改任何邏輯狀態。
 
@@ -18,6 +20,7 @@ interface Pose {
 
 // 武器支點旋轉（Euler YXZ）。武器沿支點的 +Z 延伸；x>0 往下壓、x<0 往上舉；y>0 往角色左側。
 const REST: Pose = { x: 2.65, y: 0.5 };
+const RUN_POSE: Pose = { x: 2.91, y: 0.32 };
 const CHARGE_POSE: Pose = { x: -2.3, y: 0.1 };
 const SWING_POSES: Record<AttackSpec['swing'], { wind: Pose; end: Pose }> = {
   hR: { wind: { x: 0.25, y: -2.1 }, end: { x: 0.4, y: 2.0 } },
@@ -39,7 +42,6 @@ const GRIP = new THREE.Vector3(-0.25, 0.83, -0.1);
 const TRAIL_LIFT = 0.14;
 /** 縱劈的刀光平面往側邊傾斜的程度；完全直立時，正對鏡頭只看得到一條線 */
 const TRAIL_TILT = 0.38;
-const UP = new THREE.Vector3(0, 1, 0);
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/tia.glb`;
 
@@ -53,6 +55,9 @@ export class PlayerView {
   readonly drawPos = new THREE.Vector3();
 
   private readonly body = new THREE.Group();
+  private readonly mixer = new THREE.AnimationMixer(this.body);
+  private readonly motions = new Map<string, THREE.AnimationAction>();
+  private readonly grip = new THREE.Object3D();
   /** 模型載入前（或載入失敗時）的幾何替身 */
   private readonly placeholder = new THREE.Group();
   private disposed = false;
@@ -169,13 +174,36 @@ export class PlayerView {
     );
   }
 
-  /** 用 GLB 模型換掉幾何替身。模型沒有骨架，動作仍由整個 body 的傾斜與壓扁表現 */
+  /** 移動循環播放，戰鬥動作由邏輯時間逐幀取樣。 */
   private async loadModel(): Promise<void> {
     try {
-      const { root, mats } = await loadToonModel(MODEL_URL);
+      const { root, mats, animations } = await loadToonModel(MODEL_URL);
       if (this.disposed) return;
-      this.mats.push(...mats);
+      const motions = await Promise.all(animations
+        .filter(clip => ['Idle', 'Walk', 'Run'].includes(clip.name))
+        .map(clip => playerMotion(root, clip)));
+      if (this.disposed) return;
+      // 入場前模型仍在原點，將握點從綁定姿勢轉到右手骨骼的局部座標。
+      const hand = root.getObjectByName('RightHand');
+      if (hand) {
+        this.grip.position.copy(GRIP);
+        hand.attach(this.grip);
+      }
       this.body.add(root);
+      for (const clip of animations) {
+        if (!combatClips.has(clip.name)) continue;
+        const action = this.mixer.clipAction(clip);
+        action.paused = true;
+        action.setLoop(THREE.LoopOnce, 1).setEffectiveWeight(0).play();
+        this.motions.set(clip.name, action);
+      }
+      for (const { clip, speed } of motions) {
+        const action = this.mixer.clipAction(clip);
+        action.timeScale = speed;
+        action.setEffectiveWeight(clip.name === 'Idle' ? 1 : 0).play();
+        this.motions.set(clip.name, action);
+      }
+      this.mats.push(...mats);
       this.placeholder.removeFromParent();
     } catch (err) {
       console.warn('緹婭模型載入失敗，沿用幾何替身', err);
@@ -261,6 +289,11 @@ export class PlayerView {
 
     let lean = 0;
     let squash = 1;
+    const sample = combatMotion(sim);
+    const combat = sample && this.motions.get(sample.name);
+    // 前滾翻時暫時收起武器，避免長劍穿過身體和地面。
+    const rolling = !!combat && sample.name === 'Roll';
+    this.pivot.visible = !rolling;
     /** 這一幀刀刃正在劃過的攻擊範圍；0 = 沒有刀光 */
     let cut = 0;
     switch (sim.state) {
@@ -272,14 +305,18 @@ export class PlayerView {
         const b = a + s.active;
         const t = sim.t;
         if (t < a) this.pose = lerpPose(this.poseFrom, P.wind, easeOut(t / a));
-        else if (t < b) this.pose = lerpPose(P.wind, P.end, easeOut((t - a) / s.active));
-        else {
+        else if (t < b) {
+          const u = (t - a) / s.active;
+          this.pose = lerpPose(P.wind, P.end, combat ? u : easeOut(u));
+        } else {
           const u = Math.min(1, (t - b) / s.recovery);
           this.pose = u < 0.5 ? { ...P.end } : lerpPose(P.end, REST, easeInOut((u - 0.5) / 0.5));
         }
         if (t >= a && t < b) cut = s.shape === 'circle' ? 2.4 : s.range;
-        lean = t < b ? 0.25 : 0.12;
-        if (sim.state === 'heavy' && t >= a && t < b + 0.1) squash = 0.9;
+        if (!combat) {
+          lean = t < b ? 0.25 : 0.12;
+          if (sim.state === 'heavy' && t >= a && t < b + 0.1) squash = 0.9;
+        }
         break;
       }
       case 'charge': {
@@ -293,9 +330,11 @@ export class PlayerView {
         break;
       }
       case 'dodge':
-        approach({ x: 2.7, y: 0.9 }, 20);
-        lean = 0.45;
-        squash = 0.9;
+        approach(combat ? REST : { x: 2.7, y: 0.9 }, 20);
+        if (!combat) {
+          lean = 0.45;
+          squash = 0.9;
+        }
         break;
       case 'hurt':
         approach(REST, 10);
@@ -380,6 +419,9 @@ export class PlayerView {
         }
         break;
       }
+      case 'move':
+        approach(RUN_POSE, 14);
+        break;
       default:
         approach(REST, 14);
     }
@@ -391,8 +433,28 @@ export class PlayerView {
     this.pivot.rotation.y = this.pose.y;
 
     const moving = sim.state === 'move';
-    if (moving) this.bobT += dt;
-    this.body.position.y = moving ? Math.abs(Math.sin(this.bobT * 11)) * 0.07 : 0;
+    if (this.motions.size) {
+      const walking = sim.state === 'charge' && !sim.pos.equals(sim.prevPos);
+      const motion = moving ? 'Run' : walking ? 'Walk' : 'Idle';
+      const step = 1 - Math.exp(-20 * dt);
+      // 取消後搖接下一招時，從前一個姿勢淡入，避免中間跳回待機一幀。
+      const previous = combat ? 1 - combat.weight : 0;
+      if (combat) combat.time = sample.phase * combat.getClip().duration;
+      for (const [name, action] of this.motions) {
+        if (combat) {
+          if (action === combat) action.weight = sample.weight;
+          else if (sample.phase < 0.5 && previous > 1e-5) action.weight *= (1 - sample.weight) / previous;
+          else action.weight = name === 'Idle' ? 1 - sample.weight : 0;
+        } else {
+          action.weight += ((name === motion ? 1 : 0) - action.weight) * step;
+        }
+      }
+      this.mixer.update(dt);
+      this.body.position.y = 0;
+    } else {
+      if (moving) this.bobT += dt;
+      this.body.position.y = moving ? Math.abs(Math.sin(this.bobT * 11)) * 0.07 : 0;
+    }
     this.body.rotation.x += (lean - this.body.rotation.x) * (1 - Math.exp(-18 * dt));
     const sy = this.body.scale.y + (squash - this.body.scale.y) * (1 - Math.exp(-20 * dt));
     this.body.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy));
@@ -404,6 +466,9 @@ export class PlayerView {
     this.group.position.copy(this.drawPos);
     this.body.position.y += sim.elev;
     this.group.rotation.y = facing;
+    // 只跟隨右手的位置，武器角度仍由攻擊姿勢決定。
+    if (this.grip.parent) this.body.worldToLocal(this.grip.getWorldPosition(this.pivot.position));
+    if (combat && !rolling) this.keepBladeAboveGround();
     this.updateTrail(dt, facing, cut);
 
     // 閃避、疾踏與星裂衝的殘影
@@ -412,7 +477,8 @@ export class PlayerView {
       this.afterT -= dt;
       if (this.afterT <= 0) {
         this.afterT = 0.035;
-        this.fx.afterimage(this.drawPos, facing, rushing ? (crest!.id === 'dash' ? COLOR.charge1 : COLOR.star) : sim.perfectThisDodge ? COLOR.perfect : 0xbfe0ff);
+        const color = rushing ? (crest!.id === 'dash' ? COLOR.charge1 : COLOR.star) : sim.perfectThisDodge ? COLOR.perfect : 0xbfe0ff;
+        this.fx.afterimage(this.drawPos, facing, color, rolling);
       }
     } else {
       this.afterT = 0;
@@ -426,17 +492,30 @@ export class PlayerView {
     for (const mat of this.mats) mat.emissive.copy(this.flashColor).multiplyScalar(k);
   }
 
+  /** 下劈到地面後改沿側面收刀，避免刀尖從地下繞回身後。 */
+  private keepBladeAboveGround(): void {
+    const [z, length] = AURA[this.sim.weapon.id];
+    const limit = Math.asin(THREE.MathUtils.clamp((this.pivot.position.y - TRAIL_LIFT) / (z + length / 2), 0, 1));
+    const { x, y } = this.pose;
+    if (x <= limit || x >= Math.PI - limit) return;
+    const u = THREE.MathUtils.smoothstep(x, Math.max(limit, SWING_POSES.v.end.x), Math.PI - limit);
+    const spec = this.sim.spec!;
+    const side = this.sim.t < spec.startup ? SWING_POSES[spec.swing].wind.y : SWING_POSES[spec.swing].end.y;
+    this.pivot.rotation.x = limit;
+    this.pivot.rotation.y = y + (side > 0 ? 1 : -1) * u * Math.PI;
+  }
+
   /** 刀光畫到攻擊判定的邊緣，所以比武器本身長 */
   private updateTrail(dt: number, facing: number, range: number): void {
     const { sim, blade } = this;
     const [z, len] = AURA[sim.weapon.id];
     const reach = Math.max(range, z + len / 2);
-    blade.pos.copy(GRIP).applyAxisAngle(UP, facing).add(this.drawPos);
-    blade.pos.y += sim.elev;
+    this.pivot.getWorldPosition(blade.pos);
     this.turn += angleDiff(facing, this.turn);
     // 橫掃時武器略往下壓，加長後的刀光會插進地面，所以限制俯角
     const flat = Math.abs(this.pose.y) > 0.05;
-    blade.pitch = flat ? Math.min(this.pose.x, Math.asin(Math.min(1, (GRIP.y - TRAIL_LIFT) / reach))) : this.pose.x;
+    const height = blade.pos.y - this.drawPos.y - sim.elev;
+    blade.pitch = flat ? Math.min(this.pose.x, Math.asin(THREE.MathUtils.clamp((height - TRAIL_LIFT) / reach, -1, 1))) : this.pose.x;
     // 劈到底時與武器重合，越往上越偏
     blade.yaw = this.turn + this.pose.y + (flat ? 0 : (SWING_POSES.v.end.x - this.pose.x) * TRAIL_TILT);
     const en = sim.loadout.enchant;
@@ -461,13 +540,19 @@ export class PlayerView {
 
   dispose(): void {
     this.disposed = true;
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.body);
+    const skeletons = new Set<THREE.Skeleton>();
+    for (const mat of this.mats) mat.map?.dispose();
     for (const u of this.unsubs) u();
     this.group.removeFromParent();
     this.trail.dispose();
     this.group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
+      if (o instanceof THREE.SkinnedMesh) skeletons.add(o.skeleton);
       o.geometry.dispose();
       for (const m of [o.material].flat() as THREE.Material[]) m.dispose();
     });
+    for (const skeleton of skeletons) skeleton.dispose();
   }
 }

@@ -2,31 +2,42 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OUTLINE_COLOR, toon } from './toon';
 
-// 載入 GLB 靜態模型並轉成遊戲的卡通風格（3 階色帶 + 描邊）。
+// 保留 GLB 骨架與動畫，換成遊戲的卡通風格（3 階色帶 + 描邊）。
 
 export interface ToonModel {
   root: THREE.Group;
   mats: THREE.MeshToonMaterial[];
+  animations: THREE.AnimationClip[];
 }
 
 export async function loadToonModel(url: string, outline = 0.012): Promise<ToonModel> {
-  const gltf = await new GLTFLoader().loadAsync(url);
-  const root = new THREE.Group();
+  const { scene: root, animations } = await new GLTFLoader().loadAsync(url);
   const mats: THREE.MeshToonMaterial[] = [];
-  gltf.scene.updateMatrixWorld(true);
-  gltf.scene.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const src = o.material as THREE.MeshStandardMaterial;
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh) meshes.push(o);
+  });
+  for (const mesh of meshes) {
+    const src = mesh.material as THREE.MeshStandardMaterial;
     const mat = toon(0xffffff, { map: src.map });
     mats.push(mat);
-    const geo = (o.geometry as THREE.BufferGeometry).applyMatrix4(o.matrixWorld);
-    const mesh = new THREE.Mesh(geo, mat);
+    mesh.material = mat;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    root.add(mesh, new THREE.Mesh(hullGeometry(geo, outline), new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide })));
-  });
+    const geo = hullGeometry(mesh.geometry, outline);
+    const ink = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide });
+    if (mesh instanceof THREE.SkinnedMesh) {
+      geo.setAttribute('skinIndex', mesh.geometry.getAttribute('skinIndex'));
+      geo.setAttribute('skinWeight', mesh.geometry.getAttribute('skinWeight'));
+      const hull = new THREE.SkinnedMesh(geo, ink);
+      hull.bind(mesh.skeleton, mesh.bindMatrix);
+      mesh.add(hull);
+    } else {
+      mesh.add(new THREE.Mesh(geo, ink));
+    }
+  }
   if (mats.length === 0) throw new Error(`模型沒有網格：${url}`);
-  return { root, mats };
+  return { root, mats, animations };
 }
 
 /** 沿法線外推的描邊外殼。同位置的頂點先平均法線，貼圖接縫處才不會裂開 */

@@ -25,6 +25,10 @@ npm run dev      # 開發伺服器，預設 http://localhost:5173
 | `npm run typecheck` | 只做型別檢查 |
 | `npm test` | 執行單元測試（Vitest） |
 
+## 角色動畫
+
+可在 [src/animations](src/animations/README.md) 放入 Mixamo FBX 或人形 GLB 動畫，分別替換緹婭的待機、蓄力行走與跑步動作。
+
 ## 操作
 
 | 動作 | 鍵盤 / 滑鼠 | 手把 |

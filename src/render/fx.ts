@@ -158,13 +158,15 @@ export class Fx {
     }, [geo, mat]);
   }
 
-  afterimage(pos: THREE.Vector3, facing: number, color: number = COLOR.perfect): void {
-    const mat = additive(color, 0.45);
+  afterimage(pos: THREE.Vector3, facing: number, color: number = COLOR.perfect, rolling = false): void {
+    const opacity = rolling ? 0.18 : 0.45;
+    const mat = additive(color, opacity);
     const m = new THREE.Mesh(ghostGeo, mat);
-    m.position.set(pos.x, 0.75, pos.z);
+    m.position.set(pos.x, rolling ? 0.35 : 0.75, pos.z);
+    if (rolling) m.scale.set(1, 0.5, 1.35);
     m.rotation.y = facing;
     this.timed(m, 0.22, (u) => {
-      mat.opacity = 0.45 * (1 - u);
+      mat.opacity = opacity * (1 - u);
     }, [mat]);
   }
 
