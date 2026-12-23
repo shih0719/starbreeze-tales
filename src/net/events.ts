@@ -69,6 +69,8 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
   waveStart: obj({ index: int(0, 99), total: int(0, 99) }),
   waveClear: obj({ index: int(0, 99), total: int(0, 99), last: bool }),
   warp: obj(at),
+  // 野外只能單機探索，不接受任何網路送來的發現事件。
+  forestDiscovery: (_): _ is EventMap['forestDiscovery'] => false,
   trialStart: obj({}),
   roomLock: obj({ ...at, r: len }),
   roomClear: obj({ stage: int(0, 3) }),
@@ -83,7 +85,7 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
 };
 
 /** 只給操作者自己看的提示，不傳出去 */
-const PRIVATE: ReadonlySet<EventName> = new Set(['lumiSwitchDenied', 'linkDenied', 'crestDenied']);
+const PRIVATE: ReadonlySet<EventName> = new Set(['lumiSwitchDenied', 'linkDenied', 'crestDenied', 'forestDiscovery']);
 
 /** 訪客可以送出的事件：只限自己的角色造成的。敵人、星碎、擊破與試煉一律由房主宣布 */
 const FROM_GUEST: ReadonlySet<EventName> = new Set([

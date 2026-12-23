@@ -9,6 +9,7 @@ import type { FireZoneSim } from './effects';
 import { ProjectileSim } from './projectile';
 import { WaveDirector, spawnPoint } from './waves';
 import { TrialSim } from './trial';
+import { ForestSim, confineForest } from './forest';
 import { clampCircle, type Circle } from './trialMap';
 import type { EnemySim, MobKind } from './enemy';
 import { angleTo, circleHit, sectorHit, type Vec2 } from '../combat/shapes';
@@ -86,6 +87,7 @@ export class SimWorld {
   time = 0;
   private enemySeq = 0;
   readonly trial = new TrialSim(this);
+  readonly forest = new ForestSim(this);
   private projectileSeq = 0;
   private objectSeq = 0;
   private seed: number;
@@ -159,7 +161,8 @@ export class SimWorld {
 
   /** 把玩家限制在可走的範圍內（就地修改） */
   confine(p: Vec2): void {
-    if (this.trial.active) this.trial.confine(p);
+    if (this.forest.active) confineForest(p);
+    else if (this.trial.active) this.trial.confine(p);
     else clampCircle(p, this.area);
   }
 
@@ -233,6 +236,7 @@ export class SimWorld {
 
   /** 回到木樁訓練（結束雜兵戰、Boss 戰與試煉） */
   startTraining(): void {
+    this.forest.active = false;
     this.leaveTrial();
     this.waves.phase = 'off';
     this.clearEnemies();
@@ -284,6 +288,7 @@ export class SimWorld {
     }
     this.waves.update(dt);
     this.trial.update(dt);
+    this.forest.update();
   }
 
   /** 訪客端：敵人與場地照房主的快照，只判定自己有沒有被移動中的攻擊碰到 */

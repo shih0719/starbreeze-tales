@@ -31,7 +31,9 @@ import { BossView } from './view/bossView';
 import { WhirlwindView } from './view/whirlwindView';
 import { ProjectileView } from './view/projectileView';
 import { ZoneView } from './view/zoneView';
-import { TrialView } from './view/trialView';
+import type { TrialView } from './view/trialView';
+import type { ForestView } from './view/forestView';
+import { FOREST_DUST } from './sim/forest';
 import { attachPresentation } from './view/presentation';
 import { MATE_ID, mateInput } from './sim/mate';
 import { buildArena } from './world/arena';
@@ -91,7 +93,9 @@ const player = world.addPlayer('p1');
 const lumi = world.lumiOf(player);
 
 const arena = buildArena(scene);
-const trialView = new TrialView(scene, world.trial);
+let trialView: TrialView | undefined;
+let forestView: ForestView | undefined;
+let loadingMap = false;
 const party = new PartyView(scene, world, fx, hud, () => player.id, (id) => lobby.nameOf(id) ?? '練習夥伴');
 const enemyViews = new Map<EnemySim, EnemyView>();
 const projectileViews = new Map<ProjectileSim, ProjectileView>();
@@ -135,9 +139,42 @@ function createEnemyView(e: EnemySim): EnemyView {
   throw new Error(`沒有對應的畫面：${e.kind}`);
 }
 
+// 先備妥場景再切換邏輯，避免載入期間角色在空白場地移動或試煉已開始計時。
+async function loadTrial(): Promise<void> {
+  if (trialView) return;
+  const { TrialView } = await import('./view/trialView');
+  trialView ??= new TrialView(scene, world.trial);
+}
+
+async function enterMap(map: 'trial' | 'forest'): Promise<void> {
+  if (loadingMap || world.trial.active || world.forest.active) return;
+  loadingMap = true;
+  try {
+    if (map === 'trial') {
+      await loadTrial();
+    } else if (!forestView) {
+      const { ForestView } = await import('./view/forestView');
+      forestView = new ForestView(scene, world.forest);
+    }
+  } catch (err) {
+    console.error(err);
+    hud.banner('地圖載入失敗，請重新整理後再試', 'info');
+    return;
+  } finally {
+    loadingMap = false;
+  }
+  if (map === 'trial') world.trial.start();
+  else startForest();
+}
+
 // ───────────── 連線 ─────────────
 const lobby = new Lobby(world, {
-  blocked: () => (world.trial.active ? '請先離開試煉，再開房間或加入房間' : null),
+  blocked: () => {
+    if (loadingMap) return '地圖載入中';
+    if (world.forest.active) return '請先離開蕨光之森';
+    return world.trial.active ? '請先離開試煉，再開房間或加入房間' : null;
+  },
+  loadTrial,
   prepare: () => world.removePlayer(MATE_ID),
   changed: () => {
     // 雙方數值必須相同，連線中不能調整
@@ -148,9 +185,7 @@ const lobby = new Lobby(world, {
     time.reset();
   },
   notice: (text) => hud.banner(text, 'info'),
-  startTrial: () => {
-    if (!world.trial.active) world.trial.start();
-  },
+  startTrial: () => void enterMap('trial'),
 });
 const ticker = new BackgroundTicker(() => frame());
 
@@ -183,7 +218,7 @@ window.addEventListener('beforeunload', (e) => {
 
 /** 雜兵戰進行中就結束並回到木樁，否則從第一波開始 */
 function toggleWaves(): void {
-  if (world.trial.active || hostOnly()) return;
+  if (world.trial.active || world.forest.active || hostOnly()) return;
   if (world.waves.active) {
     world.waves.stop();
     hud.banner('結束雜兵戰', 'info');
@@ -194,7 +229,7 @@ function toggleWaves(): void {
 }
 
 function toggleBoss(): void {
-  if (world.trial.active || hostOnly()) return;
+  if (world.trial.active || world.forest.active || hostOnly()) return;
   if (world.boss) {
     world.startTraining();
     hud.banner('結束 Boss 戰', 'info');
@@ -236,6 +271,36 @@ world.bus.on('trialBank', (e) => {
   save();
   if (e.gears === 0) hud.banner(`帶回星塵 ✦ ${e.dust}`, 'info');
 });
+
+// ───────────── 蕨光之森 ─────────────
+world.bus.on('forestDiscovery', ({ id }) => {
+  profile.data.forest = [...world.forest.found];
+  if (id === 'shrine') profile.addReward(FOREST_DUST, 0);
+  save();
+});
+
+function toggleForest(): void {
+  if (world.forest.active) return resetAll();
+  if (lobby.session) return hud.banner('蕨光之森限單機，請先離開房間', 'info');
+  if (world.trial.active || world.waves.active || world.boss) return hud.banner('請先回到訓練場', 'info');
+  void enterMap('forest');
+}
+
+function startForest(): void {
+  world.removePlayer(MATE_ID);
+  world.forest.start(profile.data.forest);
+  if (!world.forest.active) return;
+  gui.hide();
+  hud.banner('蕨光之森', 'link');
+}
+
+function pauseForest(): void {
+  menu.show({
+    title: '蕨光之森',
+    body: '靠近三處金色光芒，再回到中央的蕨光祭壇。探索進度會自動保存。',
+    items: [{ label: '繼續探索', run: () => {} }, { label: '回到訓練場', run: resetAll }],
+  });
+}
 
 // ───────────── 試煉 ─────────────
 const RETRY = { label: '重試這一區', run: () => world.trial.retry() };
@@ -334,6 +399,7 @@ function trialGoal(): string {
 
 /** 倒地與救援的提示 */
 function updatePrompt(): void {
+  if (loadingMap) return hud.setPrompt('地圖載入中…');
   const mate = world.players.find((p) => p !== player);
   const playing = world.trial.active && world.trial.phase !== 'failed' && world.trial.phase !== 'result';
   if (!mate || !playing) return hud.setPrompt('');
@@ -348,6 +414,7 @@ function updatePrompt(): void {
 }
 
 function resetAll(): void {
+  if (world.forest.active) gui.show();
   time.reset();
   loop.reset();
   fx.clear();
@@ -582,7 +649,7 @@ const addAttackFolder = (parent: GUI, spec: (typeof T.light)[number]) => {
       if (world.trial.active || menu.open || camp.open) return;
       menu.show({
         title: '清除存檔？',
-        body: '星塵、紋章、三組配置和最佳成績都會消失，無法復原。',
+        body: '星塵、紋章、三組配置、探索進度和最佳成績都會消失，無法復原。',
         items: [
           { label: '取消', run: () => {} },
           { label: '清除', run: () => {
@@ -598,9 +665,7 @@ const addAttackFolder = (parent: GUI, spec: (typeof T.light)[number]) => {
   f.close();
 }
 const actions = {
-  startTrial: () => {
-    if (!world.trial.active) world.trial.start();
-  },
+  startTrial: () => void enterMap('trial'),
   addDummy: () => {
     const a = Math.random() * Math.PI * 2;
     world.addDummy(Math.cos(a) * 5, Math.sin(a) * 5, false);
@@ -687,36 +752,39 @@ function frame(): void {
 
   input.poll();
   // 選單開著時，邏輯暫停，按鍵只操作選單。連線時不能暫停，只是角色不動
-  const paused = menu.open || camp.open || lobby.open;
+  const paused = menu.open || camp.open || lobby.open || loadingMap;
   if (camp.open) camp.update(input.sampleMenu());
   else if (menu.open) menu.update(realDt, input.sampleMenu());
   if (input.consumeCamp() && !paused) {
-    if (world.trial.active) hud.banner('試煉中不能調整配置', 'info');
+    if (world.forest.active) hud.banner('請回訓練場調整配置', 'info');
+    else if (world.trial.active) hud.banner('試煉中不能調整配置', 'info');
     else {
       input.sampleMenu(); // 清掉開啟用的 Tab，避免下一幀被當成「返回」
       camp.show();
     }
   }
-  if (input.consumeLobby() && !paused) lobby.show();
+  if (input.consumeLobby() && !paused && !world.forest.active) lobby.show();
+  if (input.consumeForest() && !paused && !camp.open && !lobby.open) toggleForest();
   const trialKey = input.consumeTrial();
-  if (trialKey && !paused && !lobby.open) {
+  if (trialKey && !paused && !lobby.open && !loadingMap) {
     const ph = world.trial.phase;
-    if (ph === 'off') {
-      if (trialKey !== 'Escape' && !hostOnly()) world.trial.start();
+    if (world.forest.active) pauseForest();
+    else if (ph === 'off') {
+      if (trialKey !== 'Escape' && !hostOnly()) void enterMap('trial');
     } else if (isGuest() || ph === 'explore' || ph === 'fight' || ph === 'boss') pauseTrial();
   }
   // 試煉中按 R 只開暫停選單，避免誤觸丟掉進度
-  if (input.consumeReset() && !paused) {
+  if (input.consumeReset() && !paused && !menu.open && !loadingMap) {
     if (!world.trial.active) {
       if (!hostOnly()) resetAll();
-    } else if (!menu.open && world.trial.phase !== 'loot' && world.trial.phase !== 'down') pauseTrial();
+    } else if (world.trial.phase !== 'loot' && world.trial.phase !== 'down') pauseTrial();
   }
-  if (input.consumeWaves() && !paused) toggleWaves();
-  if (input.consumeBoss() && !paused) toggleBoss();
+  if (input.consumeWaves() && !paused && !loadingMap) toggleWaves();
+  if (input.consumeBoss() && !paused && !loadingMap) toggleBoss();
 
   // 邏輯：固定 60Hz；子彈時間透過縮短餵進去的時間達成
   const session = lobby.session;
-  const covered = paused || menu.open || camp.open || lobby.open;
+  const covered = paused || menu.open || camp.open || lobby.open || loadingMap;
   const frozen = covered && !coop();
   if (covered) input.sampleMenu(); // 丟掉選單開著時的按鍵
   // 房間裡只有自己而且暫停時，仍要推進連線（等待回應的倒數等）
@@ -745,9 +813,10 @@ function frame(): void {
   for (const v of enemyViews.values()) v.update(alpha, simDt);
   for (const v of projectileViews.values()) v.update(alpha, simDt);
   fx.update(simDt);
-  arena.group.visible = !world.trial.active;
-  arena.update(simDt);
-  trialView.update(alpha, simDt);
+  arena.group.visible = !world.trial.active && !world.forest.active;
+  forestView?.update(party.drawPos(player.id), simDt);
+  if (arena.group.visible) arena.update(simDt);
+  trialView?.update(alpha, simDt);
 
   // 鏡頭跟隨 + 震屏（震屏用真實時間衰減）
   if (snapCamera) camTarget.copy(player.pos);
@@ -758,7 +827,7 @@ function frame(): void {
     // Boss 戰鏡頭拉遠，看得到整個預警範圍；浮橋附近拉更遠，看得到橋通往哪裡
     const tr = world.trial;
     const nearHub = tr.phase === 'explore' && tr.stage === STAGE.wind && Math.hypot(player.pos.x - HUB.x, player.pos.z - HUB.z) < 18;
-    zoomTarget = nearHub ? 1.5 : world.boss ? 1.2 : 1;
+    zoomTarget = nearHub ? 1.5 : world.forest.active ? 1.3 : world.boss ? 1.2 : 1;
   }
   zoom += (zoomTarget - zoom) * (1 - Math.exp(-(zoomTarget < zoom ? 10 : 4) * realDt));
   camera.position.copy(camTarget).addScaledVector(CAM_OFFSET, zoom);

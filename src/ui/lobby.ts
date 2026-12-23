@@ -15,6 +15,8 @@ const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 export interface LobbyHooks {
   /** 不能連線的原因（例如正在試煉中）；可以就回傳 null */
   blocked(): string | null;
+  /** 訪客可能一加入就收到試煉快照，先備妥場景。 */
+  loadTrial(): Promise<void>;
   /** 連線即將建立，整理場地 */
   prepare(): void;
   /** 連線開始、結束、或名單改變 */
@@ -118,6 +120,8 @@ export class Lobby {
     this.say(text);
     this.render();
     try {
+      await this.hooks.loadTrial();
+      if (mine !== this.attempt) return;
       const transport = await open();
       if (mine !== this.attempt) return transport.close();
       const blocked = this.hooks.blocked();

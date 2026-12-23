@@ -58,6 +58,7 @@ export class Input {
   private resetFlag = false;
   private wavesFlag = false;
   private bossFlag = false;
+  private forestFlag = false;
   private campFlag = false;
   private lobbyFlag = false;
   private trialKey: string | null = null;
@@ -95,6 +96,7 @@ export class Input {
     if (RESET.includes(code)) this.resetFlag = true;
     if (WAVES.includes(code)) this.wavesFlag = true;
     if (BOSS.includes(code)) this.bossFlag = true;
+    if (code === 'KeyM') this.forestFlag = true;
     if (CAMP.includes(code)) this.campFlag = true;
     if (LOBBY.includes(code)) this.lobbyFlag = true;
     if (TRIAL.includes(code)) this.trialKey = code;
@@ -128,6 +130,12 @@ export class Input {
       this.padX = ax * k;
       this.padZ = az * k;
     }
+  }
+
+  consumeForest(): boolean {
+    const r = this.forestFlag;
+    this.forestFlag = false;
+    return r;
   }
 
   consumeReset(): boolean {

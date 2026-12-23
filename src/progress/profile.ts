@@ -1,4 +1,5 @@
 import { T, type CrestId, type StatId } from '../tuning';
+import { GLADES, type SiteId } from '../sim/forest';
 import { CREST_IDS, ENCHANT_IDS, STAT_IDS, cloneLoadout, pointsUsed, type Loadout } from './build';
 
 // 玩家的養成進度：星塵、齒輪核心、已解鎖的紋章、三組配置。只有規則，不碰畫面與儲存空間。
@@ -16,6 +17,7 @@ export interface SaveData {
   active: number;
   weapon: number;
   lumi: number;
+  forest: SiteId[];
   best: { time: number; stars: number } | null;
 }
 
@@ -34,6 +36,7 @@ export function newSave(): SaveData {
     active: 0,
     weapon: 0,
     lumi: 2,
+    forest: [],
     best: null,
   };
 }
@@ -71,6 +74,9 @@ export function readSave(raw: unknown): SaveData | null {
   const owned = Array.isArray(raw.crests) ? raw.crests : [];
   const crests = CREST_IDS.filter((c) => base.crests.includes(c) || owned.includes(c));
   const dust = count(raw.dust);
+  const visited = Array.isArray(raw.forest) ? raw.forest : [];
+  const forest: SiteId[] = GLADES.filter(id => visited.includes(id));
+  if (forest.length === GLADES.length && visited.includes('shrine')) forest.push('shrine');
   const presets = Array.isArray(raw.presets) ? raw.presets : [];
   const best = isObj(raw.best) && typeof raw.best.time === 'number' && raw.best.time > 0 ? { time: raw.best.time, stars: count(raw.best.stars, 3) } : null;
   return {
@@ -82,6 +88,7 @@ export function readSave(raw: unknown): SaveData | null {
     active: count(raw.active, PRESET_COUNT - 1),
     weapon: count(raw.weapon, T.weapons.length - 1),
     lumi: count(raw.lumi, 2),
+    forest,
     best,
   };
 }

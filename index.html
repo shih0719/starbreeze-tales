@@ -217,6 +217,17 @@
       #flash.hurt { background: radial-gradient(circle, rgba(255, 70, 90, 0) 45%, rgba(255, 70, 90, 0.45)); }
       @keyframes flash { from { opacity: 1; } to { opacity: 0; } }
 
+      /* 蕨光之森 */
+      #forest {
+        position: absolute; right: 20px; bottom: 18px; text-align: center;
+        color: #fff8dc; background: rgba(19,55,60,.9); border: 2px solid #e8dda1;
+        border-radius: 20px; padding: 10px 16px; font-weight: 800;
+      }
+      #forest canvas { display: block; margin: 6px auto; width: min(22vw, 28vh, 180px); }
+      #forest-goal { font-size: 14px; color: #ffe287; }
+      #forest small { font-size: 12px; color: #b5e7d7; }
+      #forest:not([hidden]) ~ :is(#help, #net) { display: none; }
+
       /* 試煉資訊 */
       #trial {
         position: absolute; right: 20px; bottom: 18px; min-width: 230px; display: none;
@@ -351,6 +362,12 @@
         <div class="bar"><i id="boss-hp"></i><span class="mark"></span></div>
         <div class="bar thin"><i id="boss-st"></i></div>
       </div>
+      <div id="forest" hidden>
+        蕨光之森
+        <canvas width="360" height="360" aria-label="森林地圖，白點為角色位置"></canvas>
+        <div id="forest-goal"></div>
+        <small>Esc 暫停　M 回訓練場</small>
+      </div>
       <div id="trial">
         <div class="name">試煉・風車殘響之間</div>
         <div id="trial-goal"></div>
@@ -370,6 +387,7 @@
         <div><b>扶起隊友</b>按住 <kbd>H</kbd> / <kbd>Y</kbd></div>
         <div><b>營地</b><kbd>Tab</kbd> / 十字鍵下：換紋章、附魔、配點</div>
         <div><b>訓練</b><kbd>T</kbd> 雜兵戰、<kbd>B</kbd> Boss 戰（<kbd>Back</kbd> / <kbd>L3</kbd>）</div>
+        <div><b>單人探索</b><kbd>M</kbd> 蕨光之森</div>
         <div><b>試煉</b><kbd>G</kbd> / <kbd>R3</kbd> 進入；試煉中為暫停（或 <kbd>Esc</kbd>）</div>
         <div><b>重置</b><kbd>R</kbd>　<label><input type="checkbox" id="debug-toggle" /> 顯示狀態</label></div>
       </div>
