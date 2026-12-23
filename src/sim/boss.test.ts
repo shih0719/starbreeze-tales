@@ -165,6 +165,7 @@ describe('boss', () => {
   function fight(weapon: number, flank: boolean) {
     const world = new SimWorld(7);
     const p = world.addPlayer('p1');
+    p.setLoadout({ ...p.loadout, weapon });
     const b = world.startBoss();
     let breaks = 0;
     let damage = 0;
@@ -189,7 +190,6 @@ describe('boss', () => {
       const d = Math.hypot(tx - p.pos.x, tz - p.pos.z) || 1;
       const walk = (want && !behind) || dist(p.pos, b.pos) > 2.3 ? 1 : 0;
       return inp({
-        weaponSelect: i <= 1 ? weapon : null,
         mx: ((tx - p.pos.x) / d) * walk,
         mz: ((tz - p.pos.z) / d) * walk,
         attack: !(want && !behind) && dist(p.pos, b.pos) < 3.4 && i % 6 === 0,

@@ -17,7 +17,7 @@ const lumi = obj<LumiSnap>({ form: int(0, 2), ...at, y: pos, ready: bool, mode: 
 
 export const playerCheck: Check<PlayerSnap> = obj<PlayerSnap>({
   id: who, ...at, facing: angle, state: oneOf('idle', 'move', 'attack', 'charge', 'heavy', 'dodge', 'hurt', 'link', 'skill', 'rescue', 'down'), t: secs, hp: num(0, 10_000),
-  weapon: int(0, T.weapons.length - 1), swing: id, combo: int(0, T.light.length - 1), chargeLv: int(0, T.heavy.levels.length - 1), chargeT: secs,
+  swing: id, combo: int(0, 4), lightSpeed: num(1, 1.4), chargeLv: int(0, T.heavy.levels.length - 1), chargeT: secs,
   crest: nullable(oneOf(...CREST_IDS)), countered: bool, linkForm: int(0, 2), elev: num(-1, 20), invuln: num(0, 60), perfect: bool, thunder: num(0, 60), lumi,
 });
 

@@ -33,7 +33,6 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
   rescued: obj({ ...actor, mate: actorCheck, ...at }),
   blocked: obj({ ...actor, ...at }),
   heal: obj({ ...actor, ...at, amount }),
-  weaponChanged: obj({ ...actor, weapon: int(0, 3), ...at }),
   lumiForm: obj({ ...owner, form, ...at, y: pos }),
   lumiSwitchDenied: obj({ ...owner, remaining: secs }),
   lumiHit: obj({ ...owner, ...at, y: pos, facing: angle, broke: bool }),
@@ -50,6 +49,7 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
   chilled: obj({ ...actor, target: id, ...at }),
   lightning: obj({ ...actor, ...at, radius: len }),
   thunderReady: obj({ ...actor, ...at }),
+  mirror: obj({ ...actor, ...at, radius: len, facing: angle }),
   shock: obj({ ...actor, ...at, radius: len }),
   telegraph: obj({ ...enemy, ...at, radius: len }),
   enemyStrike: obj({ ...enemy, ...at, radius: len }),
@@ -89,8 +89,8 @@ const PRIVATE: ReadonlySet<EventName> = new Set(['lumiSwitchDenied', 'linkDenied
 
 /** 訪客可以送出的事件：只限自己的角色造成的。敵人、星碎、擊破與試煉一律由房主宣布 */
 const FROM_GUEST: ReadonlySet<EventName> = new Set([
-  'swing', 'hit', 'chargeLevel', 'dodge', 'perfectDodge', 'hurt', 'rescued', 'blocked', 'heal', 'weaponChanged', 'lumiForm', 'lumiHit', 'blockReady',
-  'linkStart', 'linkHit', 'linkEnd', 'crestStart', 'crestHit', 'crestGuard', 'ignite', 'chilled', 'lightning', 'thunderReady', 'shock',
+  'swing', 'hit', 'chargeLevel', 'dodge', 'perfectDodge', 'hurt', 'rescued', 'blocked', 'heal', 'lumiForm', 'lumiHit', 'blockReady',
+  'linkStart', 'linkHit', 'linkEnd', 'crestStart', 'crestHit', 'crestGuard', 'ignite', 'chilled', 'lightning', 'thunderReady', 'shock', 'mirror',
   'projectileHit', 'whirlwindEnd',
 ]);
 

@@ -109,6 +109,7 @@ describe('protocol', () => {
     expect(decodeGuest(hello({ loadout: { ...loadout, points } }))).toBeNull();
     expect(decodeGuest(hello({ loadout: { ...loadout, crests: ['smash', 'smash'] } }))).toBeNull();
     expect(decodeGuest(hello({ loadout: { ...loadout, crests: ['nope', null] } }))).toBeNull();
+    expect(decodeGuest(hello({ loadout: { ...loadout, weapon: 4 } }))).toBeNull();
     expect(decodeGuest(hello({ name: '' }))).toBeNull();
     expect(decodeGuest(hello({ name: 'x'.repeat(13) }))).toBeNull();
   });
@@ -169,13 +170,13 @@ describe('network events', () => {
       });
     }
     const p = world.addPlayer('p1');
-    p.setLoadout({ crests: ['smash', 'whirl'], enchant: 'fire', points: { edge: 10, grit: 5, star: 5 } });
+    p.setLoadout({ weapon: 0, crests: ['smash', 'whirl'], enchant: 'fire', points: { edge: 10, grit: 5, star: 5 } });
     const play = (steps: number) => {
       for (let i = 0; i < steps; i++) {
         if (i % 300 === 0) p.hp = p.maxHp;
         world.step(SIM_DT, () => ({
           ...NO_INPUT, mx: Math.sin(i * 0.02), mz: Math.cos(i * 0.017), attack: i % 11 === 0, dodge: i % 97 === 0, heavy: i % 200 === 50,
-          heavyDown: i % 200 >= 50 && i % 200 < 130, link: i % 60 === 0, skill1: i % 400 === 10, skill2: i % 400 === 210, lumiCycle: i % 700 === 0, weaponCycle: i % 900 === 0 ? 1 : 0,
+          heavyDown: i % 200 >= 50 && i % 200 < 130, link: i % 60 === 0, skill1: i % 400 === 10, skill2: i % 400 === 210, lumiCycle: i % 700 === 0,
         }));
       }
     };

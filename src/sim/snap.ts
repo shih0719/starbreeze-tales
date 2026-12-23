@@ -42,10 +42,10 @@ export interface PlayerSnap {
   state: PlayerState;
   t: number;
   hp: number;
-  weapon: number;
   /** 第幾次揮擊；改變時代表出了新的一招 */
   swing: number;
   combo: number;
+  lightSpeed: number;
   chargeLv: number;
   chargeT: number;
   crest: CrestId | null;

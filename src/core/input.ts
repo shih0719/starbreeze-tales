@@ -17,8 +17,6 @@ const MENU_DOWN = ['ArrowDown', 'KeyS', 'Pad13'];
 const MENU_LEFT = ['ArrowLeft', 'KeyA', 'Pad14'];
 const MENU_RIGHT = ['ArrowRight', 'KeyD', 'Pad15'];
 const MENU_OK = ['Enter', 'Space', 'Pad0'];
-const WEAPON_PREV = ['KeyQ', 'Pad4'];
-const WEAPON_NEXT = ['KeyE', 'Pad5'];
 const LUMI_FORMS = [
   ['KeyZ', 'Pad14'],
   ['KeyX', 'Pad12'],
@@ -212,8 +210,6 @@ export class Input {
       z /= len;
     }
 
-    let weaponSelect: number | null = null;
-    for (let i = 1; i <= 9; i++) if (this.pressed.has('Digit' + i)) weaponSelect = i - 1;
     const lumiIdx = LUMI_FORMS.findIndex((codes) => this.anyPressed(codes));
 
     const out: PlayerInput = {
@@ -226,8 +222,6 @@ export class Input {
       link: this.anyPressed(LINK),
       skill1: this.anyPressed(SKILL1),
       skill2: this.anyPressed(SKILL2),
-      weaponSelect,
-      weaponCycle: this.anyPressed(WEAPON_PREV) ? -1 : this.anyPressed(WEAPON_NEXT) ? 1 : 0,
       lumiSelect: lumiIdx >= 0 ? lumiIdx : null,
       lumiCycle: this.anyPressed(LUMI_CYCLE),
       rescue: RESCUE.some((c) => d.has(c)),

@@ -34,6 +34,7 @@ export function formatTime(s: number): string {
 
 export class Hud {
   private readonly world: HTMLElement;
+  private readonly bladeStatus: HTMLElement;
   private readonly hpFill: HTMLElement;
   private readonly hpText: HTMLElement;
   private readonly resFill: HTMLElement;
@@ -50,6 +51,7 @@ export class Hud {
   constructor(private readonly camera: THREE.Camera) {
     const $ = (id: string) => document.getElementById(id)!;
     this.world = $('world-ui');
+    this.bladeStatus = $('blade-status');
     this.hpFill = $('hp-fill');
     this.hpText = $('hp-text');
     this.resFill = $('res-fill');
@@ -64,6 +66,15 @@ export class Hud {
     tmp.copy(p).project(this.camera);
     if (tmp.z > 1) return null;
     return { x: (tmp.x * 0.5 + 0.5) * window.innerWidth, y: (-tmp.y * 0.5 + 0.5) * window.innerHeight };
+  }
+
+  setBlade(blade: import('../sim/starblade').Starblade): void {
+    const el = this.bladeStatus;
+    const buff = [blade.instant && '滿蓄', blade.counterT > 0 && '暴擊', blade.tranceT > 0 && '速', blade.chain && '連' + blade.chain].filter(Boolean);
+    const label = buff.join(' ') + ' ' + '◆'.repeat(blade.marks) + '◇'.repeat(3 - blade.marks);
+    if (el.textContent === label) return;
+    el.textContent = label;
+    el.classList.toggle('ready', blade.marks === 3 || blade.instant);
   }
 
   /** maxRes 超過 100 時，共鳴條分成兩段，每段可以放一次聯攜技 */

@@ -22,6 +22,7 @@ export interface HitResult {
 }
 
 export interface Hittable {
+  readonly facing?: number;
   readonly id: number;
   readonly pos: THREE.Vector3;
   readonly radius: number;

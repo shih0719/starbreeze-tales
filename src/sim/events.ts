@@ -55,7 +55,6 @@ export interface EventMap {
   /** 露米盾之型完整格擋 */
   blocked: { actor: string; x: number; z: number };
   heal: { actor: string; x: number; z: number; amount: number };
-  weaponChanged: { actor: string; weapon: number; x: number; z: number };
   lumiForm: { owner: string; form: number; x: number; y: number; z: number };
   lumiSwitchDenied: { owner: string; remaining: number };
   lumiHit: { owner: string; x: number; y: number; z: number; facing: number; broke: boolean };
@@ -81,6 +80,7 @@ export interface EventMap {
   /** 雷附魔蓄電完成，下一擊落雷 */
   thunderReady: { actor: string; x: number; z: number };
   /** 鋒 5：重擊衝擊波 */
+  mirror: { actor: string; x: number; z: number; radius: number; facing: number };
   shock: { actor: string; x: number; z: number; radius: number };
   telegraph: { enemy: number; x: number; z: number; radius: number };
   enemyStrike: { enemy: number; x: number; z: number; radius: number };

@@ -192,12 +192,13 @@ describe('mobs', () => {
 describe('waves', () => {
   /** 簡單的機器人：走向最近的敵人並連按普攻，不閃避 */
   function bot(world: SimWorld, weapon: number) {
+    world.players[0].setLoadout({ ...world.players[0].loadout, weapon });
     return (): PlayerInput => {
       // 每步會被玩家與露米各呼叫一次，所以用世界時間推算步數，不能自己累加
       const i = Math.round(world.time / SIM_DT);
       const p = world.players[0];
       const e = world.enemies.filter((x) => x.alive).sort((a, b) => dist(p.pos, a.pos) - dist(p.pos, b.pos))[0];
-      if (!e) return inp({ weaponSelect: i === 1 ? weapon : null });
+      if (!e) return inp();
       const d = dist(p.pos, e.pos) || 1;
       const far = d > 1.6 ? 1 : 0;
       return inp({ mx: ((e.pos.x - p.pos.x) / d) * far, mz: ((e.pos.z - p.pos.z) / d) * far, attack: d < 3 && i % 6 === 0 });

@@ -131,7 +131,17 @@
       #camp button i.lock { background: #9a90b5; }
       #camp .grid { display: grid; gap: 8px; }
       #camp-presets, #camp-crests { grid-template-columns: repeat(3, 1fr); }
-      #camp-enchants { grid-template-columns: repeat(4, 1fr); }
+      #tree-tabs, #crest-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 9px; }
+      #camp #tree-tabs button { padding: 4px; }
+      #camp #tree-tabs button.on { background: #3b3150; color: #fff; }
+      #camp #crest-slots .on { background: #d1f3f6; border-color: #358499; }
+      #camp-crests { margin-top: 10px; }
+      #camp #camp-crests button { padding: 13px 3px; }
+      #camp #camp-weapons button { padding-inline: 2px; }
+      #camp #camp-weapons .on small { color: #664410; }
+      #camp #camp-presets small { line-height: 1.25; }
+      #camp #camp-tree p { margin: 2px 0 6px; }
+      #camp-weapons, #camp-enchants { grid-template-columns: repeat(4, 1fr); }
       #camp .stat { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
       #camp .stat > b { width: 22px; font-size: 16px; }
       #camp .stat > span { width: 22px; text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
@@ -145,7 +155,38 @@
       #camp-desc { margin-top: 12px; min-height: 92px; background: #f4f1fa; border-radius: 12px; padding: 8px 14px; font-size: 13px; line-height: 1.55; }
       #camp-desc p { margin: 2px 0 0; color: #5a5075; font-weight: 600; }
       #camp-desc em { font-style: normal; font-weight: 800; color: #d23c4e; margin-left: 10px; }
-      #camp-actions { grid-template-columns: 1fr 1fr; margin-top: 10px; }
+      #camp-actions { grid-template-columns: repeat(3, 1fr); margin-top: 10px; }
+      #camp-actions button:first-child { background: #d1f3f6; border-color: #69b9c7; }
+      #blade-status { float: right; font-size: 12px; color: #64518e; }
+      #blade-status.ready { color: #953965; background: #ffe9a8; border-radius: 6px; padding: 0 5px; }
+      #tree-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+      #tree-grid > b { text-align: center; font-size: 15px; color: var(--path); }
+      #tree-grid > :nth-child(3n+1) { --path: #a04e37; --wash: #ffe2cf; }
+      #tree-grid > :nth-child(3n+2) { --path: #176f69; --wash: #ccf4ed; }
+      #tree-grid > :nth-child(3n) { --path: #6b4c9a; --wash: #e6dcff; }
+      .talent { display: flex; position: relative; align-items: center; gap: 3px; }
+      .talent:before { content: ''; position: absolute; height: 9px; width: 2px; top: -9px; left: 58%; background: #d4cde3; }
+      .talent.learned:before { background: var(--path); }
+      #camp .talent button { padding: 4px 2px; border-width: 2px; font-size: 13px; border-radius: 9px; }
+      #camp .talent button:first-child { width: 24px; }
+      #camp .talent button:last-child { flex: 1; }
+      #camp .talent button.on { background: var(--wash); border-color: var(--path); color: var(--path); }
+      #camp .talent.core button:last-child { border-radius: 24px; }
+      #camp-tree p { font-size: 13px; margin: 6px 0 10px; color: #61547d; }
+      @media (max-height: 780px) {
+        #camp .talent button { padding-block: 1px; }
+        #camp .card:has(#camp-tree:not([hidden])) #camp-desc { min-height: 74px; margin-top: 7px; }
+        #camp .card:has(#camp-tree:not([hidden])) { padding-block: 10px; }
+      }
+      @media (max-width: 540px) {
+        #camp .card { padding: 12px 8px; }
+        #camp .talent button { font-size: 11px; }
+        #camp .talent button:first-child { width: 19px; }
+        #tree-grid { gap: 9px 4px; }
+      }
+      #camp .card:has(#camp-tree:not([hidden])) #camp-owned,
+      #camp .card:has(#camp-tree:not([hidden])) #camp-owned + h3 { display: none; }
+      #camp .card:has(#camp-tree:not([hidden])) #camp-presets { margin-top: 6px; }
       #camp #camp-close { position: absolute; right: 16px; top: 14px; }
 
       /* 波次 */
@@ -350,8 +391,8 @@
       <div id="world-ui"></div>
       <div id="flash"></div>
       <div id="player-panel">
-        <div class="name">緹婭<small>破岩重刃</small></div>
-        <div class="weapon"><span id="weapon-name"></span><em id="weapon-tag"></em><small>Q / E · 1–4 切換</small></div>
+        <div class="name">緹婭<small>星紋劍士</small><span id="blade-status"></span></div>
+        <div class="weapon"><span id="weapon-name"></span><em id="weapon-tag"></em><small>營地裝備</small></div>
         <div class="bar"><i id="hp-fill"></i></div>
         <div class="bar-label"><span>HP</span><span id="hp-text"></span></div>
         <div class="bar"><i id="res-fill"></i></div>
@@ -395,13 +436,12 @@
         <div><b>移動</b><kbd>WASD</kbd> / 左搖桿</div>
         <div><b>普攻（三段）</b><kbd>J</kbd> / 左鍵 / <kbd>X</kbd></div>
         <div><b>蓄力重擊</b>按住 <kbd>K</kbd> / 右鍵 / <kbd>Y</kbd>，放開出招</div>
-        <div><b>換武器</b><kbd>Q</kbd> <kbd>E</kbd> / <kbd>1</kbd>–<kbd>4</kbd> / <kbd>LB</kbd> <kbd>RB</kbd></div>
         <div><b>露米型態</b><kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> / <kbd>F</kbd> 輪替 / 十字鍵</div>
         <div><b>聯攜技</b><kbd>V</kbd> / 中鍵 / <kbd>RT</kbd>（共鳴滿＋敵人星碎中）</div>
         <div><b>武技紋章</b><kbd>U</kbd> <kbd>I</kbd> / 滑鼠側鍵 / <kbd>LT</kbd> <kbd>B</kbd></div>
         <div><b>閃避</b><kbd>Space</kbd> / <kbd>Shift</kbd> / <kbd>A</kbd></div>
         <div><b>扶起隊友</b>按住 <kbd>H</kbd> / <kbd>Y</kbd></div>
-        <div><b>營地</b><kbd>Tab</kbd> / 十字鍵下：換紋章、附魔、配點</div>
+        <div><b>營地</b><kbd>Tab</kbd> / 十字鍵下：武器裝備、技能樹、附魔、配點</div>
         <div><b>訓練</b><kbd>T</kbd> 雜兵戰、<kbd>B</kbd> Boss 戰（<kbd>Back</kbd> / <kbd>L3</kbd>）</div>
         <div><b>單人探索</b><kbd>M</kbd> 蕨光之森</div>
         <div><b>試煉</b><kbd>G</kbd> / <kbd>R3</kbd> 進入；試煉中為暫停（或 <kbd>Esc</kbd>）</div>
@@ -421,13 +461,27 @@
           <div id="camp-owned"></div>
           <h3>配置</h3>
           <div class="grid" id="camp-presets"></div>
-          <h3>武技紋章（裝備 2 個）</h3>
-          <div class="grid" id="camp-crests"></div>
+          <div class="grid" id="tree-tabs"></div>
+          <section id="camp-active" hidden>
+            <h3>施放欄位<span>先選欄位，再選武技</span></h3>
+            <div class="grid" id="crest-slots"></div>
+            <h3>武技紋章<span>基礎武技與進階武技</span></h3>
+            <div class="grid" id="camp-crests"></div>
+          </section>
+          <section id="camp-tree" hidden>
+            <h3>星紋覺醒<span id="tree-points"></span></h3>
+            <p>普攻第三段、蓄力重擊命中或完美閃避獲得一層星紋。滿三層時下次重擊增傷 50%。</p>
+            <div class="grid" id="tree-grid"></div>
+          </section>
+          <section id="camp-gear">
+          <h3>武器裝備<span>每組配置裝備一把</span></h3>
+          <div class="grid" id="camp-weapons"></div>
           <h3>武器附魔</h3>
           <div class="grid" id="camp-enchants"></div>
           <h3>配點<span id="camp-points"></span></h3>
           <div id="camp-stats"></div>
-          <div id="camp-desc"></div>
+          </section>
+          <div id="camp-desc" aria-live="polite"></div>
           <div class="grid" id="camp-actions"></div>
         </div>
       </div>

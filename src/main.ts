@@ -246,7 +246,6 @@ const profile = new Profile(loaded.data);
 let saveFailed = false;
 
 function save(): void {
-  profile.data.weapon = player.weaponIndex;
   profile.data.lumi = lumi.formIndex;
   if (writeSave(profile.data) || saveFailed) return;
   saveFailed = true;
@@ -256,14 +255,12 @@ function save(): void {
 /** 把目前的配置套到角色身上並存檔 */
 function applyLoadout(): void {
   player.setLoadout(profile.loadout);
+  hud.setWeapon(player.weapon.name, player.weapon.tag);
   lobby.session?.setLoadout(profile.loadout);
   save();
 }
 
 const camp = new Camp(profile, applyLoadout);
-world.bus.on('weaponChanged', (e) => {
-  if (e.actor === player.id) save();
-});
 world.bus.on('lumiForm', (e) => {
   if (e.owner === player.id) save();
 });
@@ -428,7 +425,6 @@ function resetAll(): void {
 }
 
 player.setLoadout(profile.loadout);
-player.setWeapon(profile.data.weapon, true);
 lumi.setForm(profile.data.lumi, true);
 resetAll();
 if (loaded.status === 'broken') hud.banner('存檔讀不出來，已另外備份並重新開始', 'info');
@@ -436,7 +432,6 @@ else if (loaded.status === 'unavailable') hud.banner('瀏覽器不允許存檔�
 hud.setWeapon(player.weapon.name, player.weapon.tag);
 
 // ───────────── 調整面板 ─────────────
-let syncWeaponSel = () => {};
 const gui = import.meta.env.DEV ? createTuningPanel() : null;
 
 function createTuningPanel(): GUI {
@@ -569,12 +564,6 @@ function createTuningPanel(): GUI {
   }
   {
     const f = gui.addFolder('武器倍率');
-    const sel = { weapon: player.weapon.id as string };
-    const ids = Object.fromEntries(T.weapons.map((w) => [`${w.name}（${w.tag}）`, w.id]));
-    f.add(sel, 'weapon', ids).name('目前武器').onChange((id: string) => {
-      player.setWeapon(T.weapons.findIndex((w) => w.id === id), true);
-    }).listen();
-    syncWeaponSel = () => (sel.weapon = player.weapon.id);
     for (const w of T.weapons) {
       const wf = f.addFolder(w.name);
       wf.add(w, 'speed', 0.3, 3, 0.05).name('攻速');
@@ -810,7 +799,6 @@ function frame(): void {
   practice.update(covered || session ? undefined : trainingDummy(world));
   updatePrompt();
   lobby.update();
-  syncWeaponSel();
 
   // 畫面：每幀插值
   party.update(alpha, simDt);
@@ -851,6 +839,7 @@ function frame(): void {
   sun.position.copy(camTarget).add(SUN_OFFSET);
   sun.target.position.copy(camTarget);
 
+  hud.setBlade(player.blade);
   hud.setPlayer(player.hp, player.maxHp, player.resonance, player.stats.maxResonance);
   const en = player.loadout.enchant;
   hud.setSkills(

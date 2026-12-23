@@ -4,6 +4,7 @@ import type { HitResult, Hittable } from '../core/types';
 import { EMPTY_LOADOUT, cloneLoadout, deriveStats, type BuildStats, type Loadout } from '../progress/build';
 import { applyWeapon } from '../combat/weapons';
 import { angleDiff, angleTo, circleHit, DEG, dist, facingVec, sectorHit, type Vec2 } from '../combat/shapes';
+import { Starblade, lightMove } from './starblade';
 import { CrestCtl } from './crest';
 import { addFireZone, areaDamage, lightning } from './effects';
 import type { PlayerInput, SimWorld } from './world';
@@ -55,7 +56,6 @@ export class PlayerSim implements Targetable {
   state: PlayerState = 'idle';
   /** 目前狀態已經過的時間 */
   t = 0;
-  weaponIndex = 0;
   /** 由其他電腦操作的隊友：這裡只套用傳來的狀態，不模擬也不判定 */
   remote = false;
   /** 自己的頓幀剩餘時間（只凍結自己，不凍結世界） */
@@ -73,8 +73,11 @@ export class PlayerSim implements Targetable {
   /** 受到傷害前的修正（露米盾之型），回傳實際承受的傷害 */
   damageFilter: ((damage: number) => number) | null = null;
 
+  blade!: Starblade;
+  private landed = false;
   private _spec: AttackSpec | null = null;
   private comboIndex = 0;
+  private lightSpeed = 1;
   /** 第幾次揮擊（連線時讓隊友的畫面知道出了新的一招） */
   private swingNo = 0;
   private nextCombo = 0;
@@ -118,6 +121,10 @@ export class PlayerSim implements Targetable {
     return this.hp > 0;
   }
 
+  get weaponIndex(): number {
+    return this.loadout.weapon;
+  }
+
   get weapon(): WeaponDef {
     return T.weapons[this.weaponIndex];
   }
@@ -133,8 +140,17 @@ export class PlayerSim implements Targetable {
   /** 換上一套配置：HP 依比例換算，紋章冷卻歸零 */
   setLoadout(l: Loadout): void {
     const ratio = this.hp / this.maxHp;
+    if (l.weapon !== this.weaponIndex && ['charge', 'attack', 'heavy'].includes(this.state)) {
+      this.enter('idle');
+      this._spec = null;
+      this.bufAttack = this.bufHeavy = 0;
+    }
     this.loadout = cloneLoadout(l);
     this.stats = deriveStats(l.points);
+    this.resetBlade();
+    const tree = this.blade.tree;
+    this.stats.maxHp = Math.round(this.stats.maxHp * [1, 1.04, 1.07, 1.10][tree.vigor ?? 0]);
+    this.stats.perfectBonus += (tree.sense ?? 0) * 0.015;
     this.hp = Math.round(this.maxHp * ratio);
     this.resonance = Math.min(this.resonance, this.stats.maxResonance);
     this.thunderT = 0;
@@ -169,23 +185,16 @@ export class PlayerSim implements Targetable {
     return Math.round(this.hp - before);
   }
 
-  /** 換武器：只在可自由行動時生效 */
-  setWeapon(index: number, force = false): boolean {
-    const n = T.weapons.length;
-    const i = ((index % n) + n) % n;
-    if (i === this.weaponIndex) return false;
-    if (!force && this.state !== 'idle' && this.state !== 'move') return false;
-    this.weaponIndex = i;
-    this.nextCombo = 0;
-    this.comboTimer = 0;
-    this.world.bus.emit('weaponChanged', { actor: this.id, weapon: i, x: this.pos.x, z: this.pos.z });
-    return true;
+  private resetBlade(): void {
+    this.blade = new Starblade(this.loadout.talents ?? {}, this.world, this);
+    this.nextCombo = this.comboTimer = 0;
   }
 
   reset(x = 0, z = 4): void {
     this.pos.set(x, 0, z);
     this.prevPos.copy(this.pos);
     this.facing = this.prevFacing = Math.PI;
+    this.resetBlade();
     this.hp = this.maxHp;
     this.resonance = 0;
     this.thunderT = 0;
@@ -224,15 +233,13 @@ export class PlayerSim implements Targetable {
     this.bufLink = Math.max(0, this.bufLink - dt);
     if (input.link) this.bufLink = T.combo.bufferWindow;
 
+    this.blade.tick(dt);
     this.crest.tick(dt);
     if (input.skill1) this.crest.press(0);
     if (input.skill2) this.crest.press(1);
     this.thunderT = Math.max(0, this.thunderT - dt);
     this.boostT = Math.max(0, this.boostT - dt);
     this.rescueCd = Math.max(0, this.rescueCd - dt);
-
-    if (input.weaponSelect !== null) this.setWeapon(input.weaponSelect);
-    else if (input.weaponCycle !== 0) this.setWeapon(this.weaponIndex + input.weaponCycle);
 
     // 自己的頓幀：凍結自己的狀態機
     let ldt = dt;
@@ -315,8 +322,8 @@ export class PlayerSim implements Targetable {
     if (this.tryActions(mv)) return;
     if (mv.len > 0.1) {
       if (this.state !== 'move') this.enter('move');
-      this.pos.x += mv.x * T.moveSpeed * dt;
-      this.pos.z += mv.z * T.moveSpeed * dt;
+      this.pos.x += mv.x * this.blade.moveSpeed * dt;
+      this.pos.z += mv.z * this.blade.moveSpeed * dt;
       this.turnToward(Math.atan2(mv.x, mv.z), T.turnSpeed * dt);
     } else if (this.state !== 'idle') {
       this.enter('idle');
@@ -385,7 +392,11 @@ export class PlayerSim implements Targetable {
 
   private startLight(index: number, mv: MoveInput): void {
     this.comboIndex = index;
-    this.startSwing(this.powered(applyWeapon(T.light[index], this.weapon)), false, mv);
+    this.lightSpeed = this.blade.speed;
+    const spec = applyWeapon(lightMove(index), { ...this.weapon, speed: this.weapon.speed * this.lightSpeed });
+    if (this.blade.chase) spec.lunge += (this.blade.tree.chase ?? 0) * 0.4;
+    this.blade.chase = false;
+    this.startSwing(this.powered(spec), false, mv);
     this.enter('attack');
   }
 
@@ -393,6 +404,7 @@ export class PlayerSim implements Targetable {
     this._spec = spec;
     this.swingNo++;
     this.isHeavy = heavy;
+    this.landed = false;
     this.hitSet.clear();
     this.activated = false;
     this.bufAttack = 0;
@@ -440,7 +452,7 @@ export class PlayerSim implements Targetable {
       if (this.bufDodge > 0 && this.dodgeCd <= 0) return this.startDodge(mv);
       if (this.state === 'attack' && this.bufHeavy > 0) return this.startCharge();
       if (this.bufAttack > 0) {
-        if (this.state === 'attack' && this.comboIndex < T.light.length - 1) return this.startLight(this.comboIndex + 1, mv);
+        if (this.state === 'attack' && this.comboIndex < this.blade.comboSize - 1) return this.startLight(this.comboIndex + 1, mv);
         if (this.state === 'heavy' && this.t >= b + s.recovery * 0.5) return this.startLight(0, mv);
       }
       if (mv.len > 0.1 && this.t >= b + s.recovery * T.combo.moveCancelAt) {
@@ -457,7 +469,7 @@ export class PlayerSim implements Targetable {
 
   private finishSwing(): void {
     if (this.state === 'attack') {
-      this.nextCombo = (this.comboIndex + 1) % T.light.length;
+      this.nextCombo = (this.comboIndex + 1) % this.blade.comboSize;
       this.comboTimer = this.nextCombo === 0 ? 0 : T.combo.resetTime;
     } else {
       this.nextCombo = 0;
@@ -477,7 +489,7 @@ export class PlayerSim implements Targetable {
       shape: s.shape,
       offset: s.offset,
       heavy: this.isHeavy,
-      speed: this.weapon.speed,
+      speed: this.weapon.speed * (this.isHeavy ? 1 : this.lightSpeed),
       active: s.active,
       enchant: this.isHeavy ? this.loadout.enchant : null,
     });
@@ -501,6 +513,10 @@ export class PlayerSim implements Targetable {
         breakBonus: w.breakBonus,
         breakExtend: w.breakExtend,
       });
+      if (!tg.prop && !this.landed) {
+        this.landed = true;
+        this.blade.firstHit(this.isHeavy, this.chargeLv, this.comboIndex, tg.pos);
+      }
     }
   }
 
@@ -509,12 +525,16 @@ export class PlayerSim implements Targetable {
     const dx = tg.pos.x - this.pos.x;
     const dz = tg.pos.z - this.pos.z;
     const dl = Math.hypot(dx, dz) || 1;
-    const crit = !tg.prop && tg.broken && this.stats.crit && this.world.rand() < T.stats.edge.critChance;
-    const s = crit ? { ...spec, damage: Math.round(spec.damage * T.stats.edge.critMul) } : spec;
+    const crit = !tg.prop && (this.blade.counterT > 0 || (tg.broken && this.stats.crit && this.world.rand() < T.stats.edge.critChance));
+    const back = tg.facing !== undefined && dx * Math.sin(tg.facing) + dz * Math.cos(tg.facing) > 0;
+    const mul = tg.prop ? 1 : this.blade.damage(back) * (crit ? T.stats.edge.critMul : 1);
+    const s = mul === 1 ? spec : { ...spec, damage: Math.round(spec.damage * mul) };
     const res = tg.receiveHit({ spec: s, dirX: dx / dl, dirZ: dz / dl, heavy: o.heavy, breakBonus: o.breakBonus ?? 1, breakExtend: o.breakExtend ?? 0 });
     // 攻擊方自己的頓幀（目標的頓幀由目標自己處理）
     this.hitstop = Math.max(this.hitstop, s.hitstop * (res.broke ? 2.2 : 1) * T.hitstopScale);
     if (tg.prop) return res;
+    this.blade.directHit();
+    if (res.broke && this.blade.tree.breaker) this.blade.instant = true;
 
     this.combatT = T.player.combatWindow;
     if (o.resonance) this.gainResonance(spec.damage * T.link.resonancePerDamage);
@@ -565,6 +585,11 @@ export class PlayerSim implements Targetable {
     this.bufAttack = 0;
     this.chargeT = 0;
     this.chargeLv = 0;
+    if (this.blade.instant) {
+      this.chargeLv = 2;
+      this.chargeT = T.heavy.chargeLv2 * this.weapon.charge;
+      this.world.bus.emit('chargeLevel', { actor: this.id, x: this.pos.x, z: this.pos.z, level: 2 });
+    }
     this.enter('charge');
   }
 
@@ -572,12 +597,12 @@ export class PlayerSim implements Targetable {
     if (this.bufDodge > 0 && this.dodgeCd <= 0) return this.startDodge(mv);
 
     if (!heavyDown) {
-      this.startSwing(this.powered(applyWeapon(T.heavy.levels[this.chargeLv], this.weapon)), true, mv);
+      this.startSwing(this.blade.heavy(this.powered(applyWeapon(T.heavy.levels[this.chargeLv], this.weapon))), true, mv);
       this.enter('heavy');
       return;
     }
 
-    this.chargeT += dt;
+    this.chargeT += dt * [1, 1.08, 1.14, 1.20][this.blade.tree.focus ?? 0];
     const ck = this.weapon.charge;
     const lv = this.chargeT >= T.heavy.chargeLv2 * ck ? 2 : this.chargeT >= T.heavy.chargeLv1 * ck ? 1 : 0;
     if (lv > this.chargeLv) {
@@ -586,7 +611,7 @@ export class PlayerSim implements Targetable {
     }
 
     if (mv.len > 0.1) {
-      const sp = T.moveSpeed * T.heavy.moveSpeedMul;
+      const sp = this.blade.moveSpeed * T.heavy.moveSpeedMul;
       this.pos.x += mv.x * sp * dt;
       this.pos.z += mv.z * sp * dt;
       this.turnToward(Math.atan2(mv.x, mv.z), T.turnSpeed * 0.5 * dt);
@@ -604,6 +629,7 @@ export class PlayerSim implements Targetable {
     }
     this.facing = Math.atan2(this.dodgeDir.x, this.dodgeDir.z);
     this.dodgeCd = T.dodge.duration + T.dodge.cooldown;
+    this.blade.chase = true;
     this.perfectThisDodge = false;
     this.nextCombo = 0;
     this.comboTimer = 0;
@@ -804,7 +830,8 @@ export class PlayerSim implements Targetable {
       // 同一次閃避躲過多個攻擊時，完美閃避只觸發一次
       if (this.t <= T.dodge.perfectWindow + this.stats.perfectBonus && !this.perfectThisDodge) {
         this.perfectThisDodge = true;
-        this.gainResonance(T.dodge.perfectResonance);
+        this.blade.perfect();
+        this.gainResonance(T.dodge.perfectResonance + (this.blade.tree.calm ?? 0) * 4);
         if (this.world.role !== 'solo' && this.world.players.length > 1) this.boostT = T.coop.dodgeTime;
         const healed = this.stats.dodgeHeal > 0 ? this.heal(this.stats.dodgeHeal) : 0;
         if (healed > 0) this.world.bus.emit('heal', { actor: this.id, x: this.pos.x, z: this.pos.z, amount: healed });
@@ -824,7 +851,9 @@ export class PlayerSim implements Targetable {
     }
     if (guard === 'dodged' || this.hurtInvulnT > 0) return 'dodged';
     this.combatT = T.player.combatWindow;
-    const dmg = this.damageFilter ? this.damageFilter(damage) : damage;
+    const filtered = this.damageFilter ? this.damageFilter(damage) : damage;
+    const dmg = this.state === 'charge' && this.blade.tree.brace
+      ? Math.round(filtered * (1 - 0.1 * this.blade.tree.brace)) : filtered;
     if (dmg <= 0) return 'blocked';
     this.hp = Math.max(0, this.hp - dmg);
     this.hurtInvulnT = T.player.hurtInvuln + (this.stats.tech ? T.stats.grit.techInvuln : 0);
@@ -832,6 +861,7 @@ export class PlayerSim implements Targetable {
     const down = this.hp <= 0;
     // 試煉中倒下就爬不起來；訓練場直接復原
     const revived = down && !this.world.trial.active;
+    if (down) this.resetBlade();
     if (revived) this.hp = this.maxHp;
     // 霸體中的紋章硬吃傷害，不會被打斷
     if (down || guard !== 'armor') {
@@ -846,8 +876,8 @@ export class PlayerSim implements Targetable {
 
   snap(): PlayerSnap {
     return {
-      id: this.id, x: this.pos.x, z: this.pos.z, facing: this.facing, state: this.state, t: this.t, hp: this.hp, weapon: this.weaponIndex,
-      swing: this.swingNo, combo: this.comboIndex, chargeLv: this.chargeLv, chargeT: this.chargeT, crest: this.crest.def?.id ?? null, countered: this.crest.countered,
+      id: this.id, x: this.pos.x, z: this.pos.z, facing: this.facing, state: this.state, t: this.t, hp: this.hp,
+      swing: this.swingNo, combo: this.comboIndex, lightSpeed: this.lightSpeed, chargeLv: this.chargeLv, chargeT: this.chargeT, crest: this.crest.def?.id ?? null, countered: this.crest.countered,
       linkForm: this.linkForm, elev: this.elev, invuln: this.hurtInvulnT, perfect: this.perfectThisDodge, thunder: this.thunderT, lumi: this.world.lumiOf(this).snap(),
     };
   }
@@ -859,7 +889,6 @@ export class PlayerSim implements Targetable {
     this.prevFacing = this.facing;
     blendPos(b, this.pos);
     this.facing = now.facing + (next ? angleDiff(next.facing, now.facing) * u : 0);
-    this.weaponIndex = now.weapon;
     this.chargeLv = now.chargeLv;
     this.chargeT = blendNum(b, (s) => s.chargeT);
     this.hp = now.hp;
@@ -868,7 +897,9 @@ export class PlayerSim implements Targetable {
     this.isHeavy = now.state === 'heavy';
     // 揮擊的動作資料由招式編號重建，每一招都要是新的物件，畫面才知道要重新擺姿勢
     if (now.swing !== this.swingNo || !this._spec) {
-      this._spec = applyWeapon(this.isHeavy ? T.heavy.levels[now.chargeLv] : T.light[now.combo], this.weapon);
+      this.lightSpeed = now.lightSpeed;
+      this._spec = this.isHeavy ? applyWeapon(T.heavy.levels[now.chargeLv], this.weapon)
+        : applyWeapon(lightMove(now.combo), { ...this.weapon, speed: this.weapon.speed * this.lightSpeed });
     }
     this.swingNo = now.swing;
     this.comboIndex = now.combo;

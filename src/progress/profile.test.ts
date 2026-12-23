@@ -101,14 +101,31 @@ describe('save', () => {
     }
   });
 
+  it('migrates the shared weapon, then saves equipment separately for each preset', () => {
+    const legacy = newSave();
+    const presets = legacy.presets.map(({ crests, enchant, points }) => ({ crests, enchant, points }));
+    const p = new Profile(readSave({ ...legacy, presets, weapon: 2 })!);
+    expect(p.data.presets.map(l => l.weapon)).toEqual([2, 2, 2]);
+    expect(p.equipWeapon(3)).toBe(true);
+    expect(p.equipWeapon(9)).toBe(false);
+    expect(p.equipWeapon(1.5)).toBe(false);
+    p.selectPreset(1);
+    p.equipWeapon(0);
+    p.equipCrest(1, 'dash');
+    const saved = readSave(JSON.parse(JSON.stringify(p.data)))!;
+    expect(saved.presets.map(l => l.weapon)).toEqual([3, 0, 2]);
+    expect(saved.presets[1].crests).toEqual(['whirl', 'dash']);
+    expect(saved.presets[0].crests).toEqual(legacy.presets[0].crests);
+  });
+
   it('cleans illegal values', () => {
     const s = readSave({
       v: 1, dust: 'x', gears: -3, crests: ['guard', 'nope'], active: 99, weapon: 1.7, lumi: NaN,
       presets: [{ crests: ['starRush', 'guard'], enchant: 'poison', points: { edge: 99, grit: 3 } }, { crests: ['dash', 'dash'], enchant: 'ice', points: { star: 5 } }],
     })!;
-    expect(s).toMatchObject({ dust: 0, gears: 0, crests: ['smash', 'whirl', 'dash', 'guard'], active: 2, weapon: 1, lumi: 0 });
-    expect(s.presets[0]).toEqual({ crests: [null, 'guard'], enchant: null, points: { edge: 0, grit: 0, star: 0 } });
-    expect(s.presets[1]).toEqual({ crests: ['dash', null], enchant: 'ice', points: { edge: 0, grit: 0, star: 5 } });
+    expect(s).toMatchObject({ dust: 0, gears: 0, crests: ['smash', 'whirl', 'dash', 'guard'], active: 2, lumi: 0 });
+    expect(s.presets[0]).toEqual({ weapon: 1, crests: [null, 'guard'], enchant: null, points: { edge: 0, grit: 0, star: 0 } });
+    expect(s.presets[1]).toEqual({ weapon: 1, crests: ['dash', null], enchant: 'ice', points: { edge: 0, grit: 0, star: 5 } });
     expect(s.presets).toHaveLength(3);
     for (const l of s.presets) expect(pointsUsed(l)).toBeLessThanOrEqual(5);
   });

@@ -20,7 +20,7 @@ function build(l: { crests?: Loadout['crests']; enchant?: Loadout['enchant']; po
   const world = new SimWorld(3);
   const p = world.addPlayer('p1');
   world.lumiOf(p).setForm(1, true); // 癒之型：不會自己攻擊，測起來乾淨
-  p.setLoadout({ crests: l.crests ?? [null, null], enchant: l.enchant ?? null, points: { edge: 0, grit: 0, star: 0, ...l.points } });
+  p.setLoadout({ weapon: 0, crests: l.crests ?? [null, null], enchant: l.enchant ?? null, points: { edge: 0, grit: 0, star: 0, ...l.points } });
   p.reset(0, 0);
   const seen: { name: EventName; e: any }[] = [];
   const watch = (...names: EventName[]) => names.forEach((n) => world.bus.on(n, (e: EventMap[EventName]) => seen.push({ name: n, e })));
@@ -316,7 +316,7 @@ describe('stat tiers', () => {
     expect(lumi.switchCd).toBe(5);
     b.p.gainResonance(999);
     expect(b.p.resonance).toBe(200);
-    b.p.setLoadout({ crests: [null, null], enchant: null, points: { edge: 0, grit: 0, star: 0 } });
+    b.p.setLoadout({ weapon: 0, crests: [null, null], enchant: null, points: { edge: 0, grit: 0, star: 0 } });
     expect(b.p.resonance).toBe(100);
   });
 });

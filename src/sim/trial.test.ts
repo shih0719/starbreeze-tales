@@ -252,7 +252,7 @@ describe('trial flow', () => {
 /** 從入口打到結算的機器人；skill = 看到預警時閃得掉的比例 */
 function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadout?: Loadout) {
   const { world, p, trial } = setup(seed);
-  if (loadout) p.setLoadout(loadout);
+  p.setLoadout({ ...(loadout ?? p.loadout), weapon });
   const log: string[] = [];
   world.bus.on('roomClear', (e) => log.push(`${e.stage}@${trial.time.toFixed(0)}`));
   world.bus.on('trialFail', () => log.push(`fail@${trial.time.toFixed(0)}`));
@@ -295,7 +295,7 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadou
     const i = Math.round(world.time / SIM_DT);
     // 預警快結束時先停手，慢武器才來得及閃
     const tick = i % 6 === 0 && !world.enemies.some((e) => leadOf(e) < 0.45 && dist(e.pos, p.pos) < 7);
-    if (i <= 1) return inp({ weaponSelect: weapon, lumiSelect: form });
+    if (i <= 1) return inp({ lumiSelect: form });
     if (evade()) return inp({ dodge: true, mx: Math.cos(p.facing), mz: -Math.sin(p.facing) });
     if (trial.phase === 'fight') {
       const dark = trial.activeLamps.filter((l) => !l.lit).sort((a, b) => dist(a.pos, p.pos) - dist(b.pos, p.pos))[0];

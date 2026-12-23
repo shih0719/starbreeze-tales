@@ -1,3 +1,4 @@
+import { validTree } from '../progress/talents';
 import { T } from '../tuning';
 import { CREST_IDS, ENCHANT_IDS, pointsUsed, type Loadout } from '../progress/build';
 import { also, int, list, nullable, num, obj, oneOf, pair, str, type Check } from './check';
@@ -9,7 +10,7 @@ import type { TrialResult } from '../sim/trial';
 // 房主與訪客之間的訊息格式。訊息是 JSON 文字，收到後一律先經過 decode 檢查。
 
 /** 訊息格式有不相容的改動時加 1 */
-export const PROTOCOL = 2;
+export const PROTOCOL = 4;
 
 /** 協定支援的人數上限（p1 固定是房主） */
 export const SLOTS = ['p1', 'p2', 'p3', 'p4'] as const;
@@ -72,12 +73,13 @@ export type HostMsg = Tagged<HostMsgs>;
 type Checks<M> = { [K in keyof M]: Check<M[K]> };
 
 export const loadoutCheck: Check<Loadout> = also(
-  obj<Loadout>({
+  obj<Omit<Loadout, 'talents'>>({
+    weapon: int(0, T.weapons.length - 1),
     crests: pair(nullable(oneOf(...CREST_IDS))),
     enchant: nullable(oneOf(...ENCHANT_IDS)),
     points: obj({ edge: int(0, T.growth.statMax), grit: int(0, T.growth.statMax), star: int(0, T.growth.statMax) }),
   }),
-  (l) => pointsUsed(l) <= T.growth.maxPoints && (l.crests[0] === null || l.crests[0] !== l.crests[1]),
+  (l: Loadout) => (l.talents === undefined || validTree(l.talents)) && pointsUsed(l) <= T.growth.maxPoints && (l.crests[0] === null || l.crests[0] !== l.crests[1]),
 );
 
 const slot = oneOf(...SLOTS);

@@ -31,8 +31,6 @@ export interface PlayerInput {
   dodge: boolean;
   /** 聯攜技 */
   link: boolean;
-  weaponSelect: number | null;
-  weaponCycle: -1 | 0 | 1;
   /** 武技紋章（兩個技能格） */
   skill1: boolean;
   skill2: boolean;
@@ -52,8 +50,6 @@ export const NO_INPUT: Readonly<PlayerInput> = {
   link: false,
   skill1: false,
   skill2: false,
-  weaponSelect: null,
-  weaponCycle: 0,
   lumiSelect: null,
   lumiCycle: false,
   rescue: false,

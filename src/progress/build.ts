@@ -1,6 +1,7 @@
+import type { Tree } from './talents';
 import { T, type CrestId, type EnchantId, type StatId } from '../tuning';
 
-// 一套配置（紋章 ×2 ＋ 附魔 ＋ 三維配點）與它換算出的能力。
+// 一套配置（武器 ＋ 紋章 ×2 ＋ 附魔 ＋ 三維配點）與它換算出的能力。
 // 全部是純資料與純函式：可以存檔，之後多人連線也能直接傳送。
 
 export const CREST_IDS: readonly CrestId[] = ['smash', 'whirl', 'dash', 'guard', 'starRush', 'windmill'];
@@ -8,14 +9,16 @@ export const ENCHANT_IDS: readonly EnchantId[] = ['fire', 'ice', 'thunder'];
 export const STAT_IDS: readonly StatId[] = ['edge', 'grit', 'star'];
 
 export interface Loadout {
+  weapon: number;
+  talents?: Tree;
   crests: [CrestId | null, CrestId | null];
   enchant: EnchantId | null;
   points: Record<StatId, number>;
 }
 
-export const EMPTY_LOADOUT: Readonly<Loadout> = { crests: [null, null], enchant: null, points: { edge: 0, grit: 0, star: 0 } };
+export const EMPTY_LOADOUT: Readonly<Loadout> = { weapon: 0, crests: [null, null], enchant: null, points: { edge: 0, grit: 0, star: 0 } };
 
-export const cloneLoadout = (l: Loadout): Loadout => ({ crests: [...l.crests], enchant: l.enchant, points: { ...l.points } });
+export const cloneLoadout = (l: Loadout): Loadout => ({ weapon: l.weapon, ...(l.talents && { talents: { ...l.talents } }), crests: [...l.crests], enchant: l.enchant, points: { ...l.points } });
 
 export const pointsUsed = (l: Loadout): number => STAT_IDS.reduce((n, id) => n + l.points[id], 0);
 

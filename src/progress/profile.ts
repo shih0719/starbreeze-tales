@@ -1,3 +1,4 @@
+import { validTree, treeError, talentBudget, type Talent } from './talents';
 import { T, type CrestId, type StatId } from '../tuning';
 import { GLADES, type SiteId } from '../sim/forest';
 import { CREST_IDS, ENCHANT_IDS, STAT_IDS, cloneLoadout, pointsUsed, type Loadout } from './build';
@@ -15,7 +16,6 @@ export interface SaveData {
   crests: CrestId[];
   presets: Loadout[];
   active: number;
-  weapon: number;
   lumi: number;
   forest: SiteId[];
   best: { time: number; stars: number } | null;
@@ -29,12 +29,11 @@ export function newSave(): SaveData {
     gears: 0,
     crests: ['smash', 'whirl', 'dash'],
     presets: [
-      { crests: ['smash', 'dash'], enchant: 'fire', points: { edge: 5, grit: 0, star: 0 } },
-      { crests: ['whirl', 'smash'], enchant: 'ice', points: { edge: 0, grit: 5, star: 0 } },
-      { crests: ['dash', 'whirl'], enchant: 'thunder', points: { edge: 0, grit: 0, star: 5 } },
+      { weapon: 0, crests: ['smash', 'dash'], enchant: 'fire', points: { edge: 5, grit: 0, star: 0 } },
+      { weapon: 0, crests: ['whirl', 'smash'], enchant: 'ice', points: { edge: 0, grit: 5, star: 0 } },
+      { weapon: 0, crests: ['dash', 'whirl'], enchant: 'thunder', points: { edge: 0, grit: 0, star: 5 } },
     ],
     active: 0,
-    weapon: 0,
     lumi: 2,
     forest: [],
     best: null,
@@ -50,7 +49,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const count = (v: unknown, max = Number.MAX_SAFE_INTEGER): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, Math.floor(v))) : 0;
 
-function readLoadout(raw: unknown, unlocked: readonly CrestId[], points: number, fallback: Loadout): Loadout {
+function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, fallback: Loadout): Loadout {
   if (!isObj(raw)) return cloneLoadout(fallback);
   const src = Array.isArray(raw.crests) ? raw.crests : [];
   const pick = (v: unknown): CrestId | null => unlocked.find((c) => c === v) ?? null;
@@ -58,12 +57,14 @@ function readLoadout(raw: unknown, unlocked: readonly CrestId[], points: number,
   const b = pick(src[1]);
   const pts = isObj(raw.points) ? raw.points : {};
   const out: Loadout = {
+    weapon: count(raw.weapon ?? fallback.weapon, T.weapons.length - 1),
     crests: [a, b === a ? null : b],
     enchant: ENCHANT_IDS.find((e) => e === raw.enchant) ?? null,
     points: { edge: count(pts.edge, T.growth.statMax), grit: count(pts.grit, T.growth.statMax), star: count(pts.star, T.growth.statMax) },
   };
   // 點數超過擁有的量（存檔被改過，或日後調整了規則）：全部退回重配
-  if (pointsUsed(out) > points) out.points = { edge: 0, grit: 0, star: 0 };
+  if (validTree(raw.talents, talentBudget(dust))) out.talents = { ...raw.talents };
+  if (pointsUsed(out) > pointsFor(dust)) out.points = { edge: 0, grit: 0, star: 0 };
   return out;
 }
 
@@ -77,6 +78,8 @@ export function readSave(raw: unknown): SaveData | null {
   const visited = Array.isArray(raw.forest) ? raw.forest : [];
   const forest: SiteId[] = GLADES.filter(id => visited.includes(id));
   if (forest.length === GLADES.length && visited.includes('shrine')) forest.push('shrine');
+  // 舊存檔的武器是全角色共用，第一次讀取時沿用到每一組配置。
+  const legacyWeapon = count(raw.weapon, T.weapons.length - 1);
   const presets = Array.isArray(raw.presets) ? raw.presets : [];
   const best = isObj(raw.best) && typeof raw.best.time === 'number' && raw.best.time > 0 ? { time: raw.best.time, stars: count(raw.best.stars, 3) } : null;
   return {
@@ -84,9 +87,8 @@ export function readSave(raw: unknown): SaveData | null {
     dust,
     gears: count(raw.gears),
     crests,
-    presets: base.presets.map((d, i) => readLoadout(presets[i], crests, pointsFor(dust), d)),
+    presets: base.presets.map((d, i) => readLoadout(presets[i], crests, dust, { ...d, weapon: legacyWeapon })),
     active: count(raw.active, PRESET_COUNT - 1),
-    weapon: count(raw.weapon, T.weapons.length - 1),
     lumi: count(raw.lumi, 2),
     forest,
     best,
@@ -139,6 +141,12 @@ export class Profile {
     return true;
   }
 
+  equipWeapon(index: number): boolean {
+    if (!Number.isInteger(index) || !T.weapons[index]) return false;
+    this.loadout.weapon = index;
+    return true;
+  }
+
   setEnchant(id: Loadout['enchant']): void {
     this.loadout.enchant = id;
   }
@@ -149,6 +157,17 @@ export class Profile {
     if (next < 0 || next > T.growth.statMax || (delta > 0 && this.pointsLeft <= 0)) return false;
     p[id] = next;
     return true;
+  }
+
+  changeTalent(id: Talent, delta: 1 | -1): string {
+    const tree = { ...this.loadout.talents };
+    const next = (tree[id] ?? 0) + delta;
+    if (next < 0) return '尚未學習';
+    if (next) tree[id] = next;
+    else delete tree[id];
+    const error = treeError(tree, talentBudget(this.data.dust));
+    if (!error) this.loadout.talents = tree;
+    return error;
   }
 
   resetPoints(): void {

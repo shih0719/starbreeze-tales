@@ -179,15 +179,6 @@ export function attachPresentation(d: PresentationDeps): () => void {
       if (local(e.actor)) sfx.heal();
     }),
 
-    bus.on('weaponChanged', (e) => {
-      fx.shockwave(e, 1.4, COLOR.physical, 0.25);
-      if (!local(e.actor)) return;
-      const w = T.weapons[e.weapon];
-      hud.setWeapon(w.name, w.tag);
-      hud.banner(`${w.name}・攻速${w.tag}`, 'info');
-      sfx.charge(1);
-    }),
-
     bus.on('lumiForm', (e) => {
       const f = LUMI_FORMS[e.form];
       fx.shockwave(e, 1.6, f.color, 0.35);
@@ -410,6 +401,10 @@ export function attachPresentation(d: PresentationDeps): () => void {
     bus.on('lightning', (e) => {
       soundBy(e.actor, () => sfx.thunder());
       shakeBy(e.actor, 0.3);
+    }),
+    bus.on('mirror', (e) => {
+      fx.afterimage(at(e.x - Math.sin(e.facing), 0, e.z - Math.cos(e.facing)), e.facing);
+      fx.shockwave(e, e.radius, COLOR.perfect, 0.28);
     }),
     bus.on('shock', (e) => fx.shockwave(e, e.radius, COLOR.charge2, 0.45)),
   );

@@ -15,7 +15,7 @@ import type { EndReason } from './session';
 import { Timeline } from './timeline';
 
 const BAD: LinkQuality = { latency: 0.075, jitter: 0.03, loss: 0.05 };
-const LOADOUT: Loadout = { crests: ['smash', 'whirl'], enchant: 'fire', points: { edge: 0, grit: 0, star: 0 } };
+const LOADOUT: Loadout = { weapon: 0, crests: ['smash', 'whirl'], enchant: 'fire', points: { edge: 0, grit: 0, star: 0 } };
 type Hands = (w: SimWorld) => Partial<PlayerInput>;
 const idle: Hands = () => ({});
 
@@ -91,6 +91,19 @@ describe('加入與離開', () => {
     expect(r.b.world.enemies.map((e) => e.id)).toEqual(r.a.world.enemies.map((e) => e.id));
     expect(r.a.world.players[1].loadout).toEqual(LOADOUT);
     expect(r.guest.members.map((m) => m.name)).toEqual(['房主', '訪客']);
+  });
+
+  it('雙方武器跟隨營地配置，後續動作快照不覆蓋裝備', () => {
+    const r = room({}, { ...LOADOUT, weapon: 3 });
+    const remoteWeapon = (m: Machine) => m.world.players.find(p => p.remote)?.weaponIndex;
+    expect(remoteWeapon(r.a)).toBe(3);
+    r.a.me.setLoadout({ ...LOADOUT, weapon: 2 });
+    r.host.setLoadout(r.a.me.loadout);
+    r.b.me.setLoadout({ ...LOADOUT, weapon: 1 });
+    r.guest.setLoadout(r.b.me.loadout);
+    r.step(1);
+    expect(remoteWeapon(r.b)).toBe(2);
+    expect(remoteWeapon(r.a)).toBe(1);
   });
 
   it('訪客離開後，雙方都恢復成一個人', () => {

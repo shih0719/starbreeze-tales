@@ -17,6 +17,7 @@ export function areaDamage(world: SimWorld, owner: PlayerSim, c: Vec2, radius: n
     const dz = e.pos.z - owner.pos.z;
     const d = Math.hypot(dx, dz) || 1;
     const res = e.receiveHit({ spec, dirX: dx / d, dirZ: dz / d, heavy: false, breakBonus: 1, breakExtend: 0 });
+    if (res.broke && owner.blade.tree.breaker) owner.blade.instant = true;
     world.bus.emit('hit', {
       source: 'effect', attacker: owner.id, target: e.id, x: e.pos.x, z: e.pos.z, dirX: dx / d, dirZ: dz / d,
       damage: res.damage, broke: res.broke, wasBroken: res.wasBroken, heavy: false, crit: false, shake: 0, knockback: 0,
