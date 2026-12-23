@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BurstPool, ICE_BURST, WeaponTrail, thunderBurst, type BladePose } from './vfx';
+import { BurstPool, ICE_BURST, WeaponTrail, WindVortex, thunderBurst, type BladePose } from './vfx';
 
 const REACH = 2;
 const pose = (yaw: number): BladePose => ({ pos: new THREE.Vector3(1, 0.8, -3), yaw, pitch: 0 });
@@ -41,6 +41,13 @@ describe('weapon trail', () => {
     for (let i = 0; i < 30; i++) trail.update(1 / 60, pose(1), false, REACH, 0xffffff);
     expect(rim()).toHaveLength(0);
   });
+});
+
+it('keeps the visible wind vortex when trimming the legacy runtime', () => {
+  const wind = new WindVortex(1);
+  wind.update(1 / 60);
+  expect(wind.group.children.some((o) => o.visible && o instanceof THREE.Mesh)).toBe(true);
+  wind.dispose();
 });
 
 describe('burst pool', () => {

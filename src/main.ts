@@ -178,8 +178,8 @@ const lobby = new Lobby(world, {
   prepare: () => world.removePlayer(MATE_ID),
   changed: () => {
     // 雙方數值必須相同，連線中不能調整
-    if (lobby.session) gui.hide();
-    else gui.show();
+    if (lobby.session) gui?.hide();
+    else gui?.show();
     ticker.enable(lobby.session !== null);
     closePanels();
     time.reset();
@@ -290,7 +290,7 @@ function startForest(): void {
   world.removePlayer(MATE_ID);
   world.forest.start(profile.data.forest);
   if (!world.forest.active) return;
-  gui.hide();
+  gui?.hide();
   hud.banner('蕨光之森', 'link');
 }
 
@@ -414,7 +414,7 @@ function updatePrompt(): void {
 }
 
 function resetAll(): void {
-  if (world.forest.active) gui.show();
+  if (world.forest.active) gui?.show();
   time.reset();
   loop.reset();
   fx.clear();
@@ -433,292 +433,297 @@ hud.setWeapon(player.weapon.name, player.weapon.tag);
 
 // ───────────── 調整面板 ─────────────
 let syncWeaponSel = () => {};
-const gui = new GUI({ title: '手感調整' });
-gui.close();
-{
-  const f = gui.addFolder('移動 / 閃避');
-  f.add(T, 'moveSpeed', 2, 12, 0.1).name('移動速度');
-  f.add(T, 'turnSpeed', 4, 40, 1).name('轉身速度');
-  f.add(T, 'softLockRange', 0, 8, 0.1).name('軟鎖定距離');
-  f.add(T, 'lungeAssist', 0, 4, 0.1).name('攻擊吸附距離');
-  f.add(T.dodge, 'distance', 1, 8, 0.1).name('閃避距離');
-  f.add(T.dodge, 'duration', 0.1, 0.6, 0.01).name('閃避時間');
-  f.add(T.dodge, 'iframes', 0, 0.6, 0.01).name('無敵時間');
-  f.add(T.dodge, 'perfectWindow', 0, 0.4, 0.01).name('完美閃避窗口');
-  f.add(T.dodge, 'slowmo', 0, 1.5, 0.05).name('子彈時間長度');
-  f.add(T.dodge, 'slowmoScale', 0.05, 1, 0.05).name('子彈時間倍率');
-  f.add(T.combo, 'bufferWindow', 0, 0.6, 0.01).name('輸入緩衝');
-  f.add(T.combo, 'moveCancelAt', 0, 1, 0.05).name('後搖移動取消點');
-  f.close();
-}
-{
-  const f = gui.addFolder('打擊感');
-  f.add(T, 'hitstopScale', 0, 3, 0.05).name('頓幀倍率');
-  f.add(T, 'shakeScale', 0, 3, 0.05).name('震屏倍率');
-  f.add(T.debug, 'timeScale', 0.1, 1.5, 0.05).name('全域時間');
-  f.add(T.debug, 'showHitboxes').name('顯示判定範圍');
-}
-const addAttackFolder = (parent: GUI, spec: (typeof T.light)[number]) => {
-  const f = parent.addFolder(spec.name);
-  f.add(spec, 'startup', 0, 0.6, 0.01).name('前搖');
-  f.add(spec, 'active', 0.01, 0.4, 0.01).name('判定時間');
-  f.add(spec, 'recovery', 0, 1, 0.01).name('後搖');
-  f.add(spec, 'damage', 0, 150, 1).name('傷害');
-  f.add(spec, 'stagger', 0, 100, 1).name('破防值');
-  f.add(spec, 'range', 0.5, 5, 0.1).name('範圍');
-  if (spec.shape === 'sector') f.add(spec, 'arcDeg', 10, 360, 5).name('角度');
-  f.add(spec, 'lunge', 0, 3, 0.05).name('前衝距離');
-  f.add(spec, 'hitstop', 0, 0.3, 0.005).name('頓幀');
-  f.add(spec, 'shake', 0, 1, 0.01).name('震屏');
-  f.close();
-};
-{
-  const f = gui.addFolder('普攻三段');
-  T.light.forEach((s) => addAttackFolder(f, s));
-  f.close();
-}
-{
-  const f = gui.addFolder('蓄力重擊');
-  f.add(T.heavy, 'chargeLv1', 0.1, 2, 0.05).name('Lv1 蓄力時間');
-  f.add(T.heavy, 'chargeLv2', 0.2, 3, 0.05).name('Lv2 蓄力時間');
-  f.add(T.heavy, 'moveSpeedMul', 0, 1, 0.05).name('蓄力移速倍率');
-  T.heavy.levels.forEach((s) => addAttackFolder(f, s));
-  f.close();
-}
-{
-  const f = gui.addFolder('木樁 / 破防');
-  f.add(T.dummy, 'attackEnabled').name('木樁會攻擊');
-  f.add(T.dummy, 'attackInterval', 0.5, 8, 0.1).name('攻擊間隔');
-  f.add(T.dummy, 'telegraph', 0.2, 2, 0.05).name('預警時間');
-  f.add(T.dummy, 'attackRadius', 1, 6, 0.1).name('攻擊半徑');
-  f.add(T.dummy, 'attackDamage', 0, 50, 1).name('攻擊傷害');
-  f.add(T.stagger, 'max', 20, 300, 5).name('破防條上限');
-  f.add(T.stagger, 'breakDuration', 1, 10, 0.5).name('星碎持續');
-  f.add(T.stagger, 'breakDamageMul', 1, 3, 0.05).name('星碎傷害倍率');
-  f.add(T.stagger, 'maxExtend', 0, 5, 0.1).name('星碎最多延長');
-  f.add(T.stagger, 'decayDelay', 0, 6, 0.1).name('破防回復延遲');
-  f.add(T.stagger, 'decayRate', 0, 60, 1).name('破防回復速度');
-  f.close();
-}
-{
-  const f = gui.addFolder('雜兵');
-  f.add(T.mobs, 'maxAttackers', 1, 6, 1).name('同時出手上限');
-  f.add(T.mobs, 'knockback', 0, 30, 0.5).name('擊退力度');
-  f.add(T.mobs, 'stunTime', 0, 1.5, 0.05).name('受擊硬直');
-  f.add(T.mobs, 'blockStun', 0, 5, 0.1).name('格擋暈眩');
-  f.add(T.player, 'hurtInvuln', 0, 2, 0.05).name('玩家受傷後無敵');
-  for (const kind of ['charger', 'shooter', 'brute'] as const) {
-    const m = T.mobs[kind];
-    const mf = f.addFolder(m.name);
-    mf.add(m, 'maxHp', 10, 1000, 5).name('血量');
-    mf.add(m.stagger, 'max', 10, 300, 5).name('破防條上限');
-    mf.add(m, 'moveSpeed', 0, 8, 0.1).name('移動速度');
-    mf.add(m, 'telegraph', 0.2, 2, 0.05).name('預警時間');
-    mf.add(m, 'aimLock', 0, 1, 0.05).name('鎖定方向時間');
-    mf.add(m, 'recovery', 0, 3, 0.05).name('攻擊後空檔');
-    mf.add(m, 'cooldown', 0.5, 8, 0.1).name('攻擊間隔');
-    mf.add(m, 'damage', 0, 60, 1).name('傷害');
-    mf.add(m, 'attackRadius', 0.1, 5, 0.05).name('判定半徑');
-    mf.add(m, 'knockbackTaken', 0, 2, 0.05).name('被擊退倍率');
-    if (kind === 'charger') mf.add(m, 'dashDist', 1, 12, 0.5).name('衝撞距離');
-    if (kind === 'shooter') mf.add(m, 'projectileSpeed', 2, 20, 0.5).name('孢子速度');
-    mf.close();
+const gui = import.meta.env.DEV ? createTuningPanel() : null;
+
+function createTuningPanel(): GUI {
+  const gui = new GUI({ title: '手感調整' });
+  gui.close();
+  {
+    const f = gui.addFolder('移動 / 閃避');
+    f.add(T, 'moveSpeed', 2, 12, 0.1).name('移動速度');
+    f.add(T, 'turnSpeed', 4, 40, 1).name('轉身速度');
+    f.add(T, 'softLockRange', 0, 8, 0.1).name('軟鎖定距離');
+    f.add(T, 'lungeAssist', 0, 4, 0.1).name('攻擊吸附距離');
+    f.add(T.dodge, 'distance', 1, 8, 0.1).name('閃避距離');
+    f.add(T.dodge, 'duration', 0.1, 0.6, 0.01).name('閃避時間');
+    f.add(T.dodge, 'iframes', 0, 0.6, 0.01).name('無敵時間');
+    f.add(T.dodge, 'perfectWindow', 0, 0.4, 0.01).name('完美閃避窗口');
+    f.add(T.dodge, 'slowmo', 0, 1.5, 0.05).name('子彈時間長度');
+    f.add(T.dodge, 'slowmoScale', 0.05, 1, 0.05).name('子彈時間倍率');
+    f.add(T.combo, 'bufferWindow', 0, 0.6, 0.01).name('輸入緩衝');
+    f.add(T.combo, 'moveCancelAt', 0, 1, 0.05).name('後搖移動取消點');
+    f.close();
   }
-  f.close();
-}
-{
-  const f = gui.addFolder('Boss 卡隆');
-  const B = T.boss;
-  f.add(B, 'maxHp', 200, 10000, 100).name('血量');
-  f.add(B.stagger, 'max', 20, 400, 5).name('破防條上限');
-  f.add(B.stagger, 'breakDuration', 1, 12, 0.5).name('星碎持續');
-  f.add(B, 'phase2At', 0, 1, 0.05).name('二階段血量比例');
-  f.add(B, 'turnSpeed', 0.5, 8, 0.1).name('轉身速度');
-  f.add(B, 'moveSpeed', 0, 8, 0.1).name('移動速度');
-  f.add(B, 'cooldown', 0, 5, 0.1).name('攻擊間隔');
-  f.add(B, 'recovery', 0, 3, 0.05).name('攻擊後空檔');
-  f.add(B, 'ventEvery', 1, 10, 1).name('幾次攻擊後核心外露');
-  f.add(B, 'ventTime', 1, 10, 0.5).name('核心外露秒數');
-  f.add(B, 'closedCoreMul', 0, 1, 0.05).name('核心半閉破防倍率');
-  f.add(B, 'dizzyTime', 0, 8, 0.5).name('格擋衝撞暈眩');
-  f.add(B.sweep, 'telegraph', 0.3, 2, 0.05).name('掃擊預警');
-  f.add(B.sweep, 'damage', 0, 80, 1).name('掃擊傷害');
-  f.add(B.charge, 'telegraph', 0.3, 2, 0.05).name('衝撞預警');
-  f.add(B.charge, 'damage', 0, 80, 1).name('衝撞傷害');
-  f.add(B.quake, 'telegraph', 0.3, 2, 0.05).name('震地預警');
-  f.add(B.quake, 'damage', 0, 80, 1).name('震地傷害');
-  f.add(B.gale, 'count', 1, 8, 1).name('旋風數量');
-  f.add(B.gale, 'speed', 0.5, 8, 0.1).name('旋風速度');
-  f.add(B.gale, 'damage', 0, 50, 1).name('旋風傷害');
-  f.close();
-}
-{
-  const f = gui.addFolder('試煉');
-  f.add(T.trial, 'lampBurn', 3, 40, 1).name('星燈持續秒數');
-  f.add(T.trial, 'turnTime', 0.3, 3, 0.1).name('浮橋轉動時間');
-  f.add(T.trial, 'flowerHeal', 0, 100, 5).name('風鈴花回復量');
-  f.add(T.trial, 'parTime', 60, 900, 10).name('第三顆星秒數');
-  f.close();
-}
-{
-  const f = gui.addFolder('武器倍率');
-  const sel = { weapon: player.weapon.id as string };
-  const ids = Object.fromEntries(T.weapons.map((w) => [`${w.name}（${w.tag}）`, w.id]));
-  f.add(sel, 'weapon', ids).name('目前武器').onChange((id: string) => {
-    player.setWeapon(T.weapons.findIndex((w) => w.id === id), true);
-  }).listen();
-  syncWeaponSel = () => (sel.weapon = player.weapon.id);
-  for (const w of T.weapons) {
-    const wf = f.addFolder(w.name);
-    wf.add(w, 'speed', 0.3, 3, 0.05).name('攻速');
-    wf.add(w, 'damage', 0.1, 3, 0.05).name('傷害');
-    wf.add(w, 'stagger', 0, 3, 0.05).name('破防');
-    wf.add(w, 'range', 0.3, 2, 0.05).name('範圍');
-    wf.add(w, 'arc', 0.3, 2, 0.05).name('角度');
-    wf.add(w, 'lunge', 0, 3, 0.05).name('前衝');
-    wf.add(w, 'hitstop', 0, 3, 0.05).name('頓幀');
-    wf.add(w, 'shake', 0, 3, 0.05).name('震屏');
-    wf.add(w, 'charge', 0.3, 3, 0.05).name('蓄力時間');
-    wf.add(w, 'breakBonus', 1, 3, 0.05).name('星碎追加傷害');
-    wf.add(w, 'breakExtend', 0, 0.5, 0.01).name('命中延長星碎');
-    wf.close();
+  {
+    const f = gui.addFolder('打擊感');
+    f.add(T, 'hitstopScale', 0, 3, 0.05).name('頓幀倍率');
+    f.add(T, 'shakeScale', 0, 3, 0.05).name('震屏倍率');
+    f.add(T.debug, 'timeScale', 0.1, 1.5, 0.05).name('全域時間');
+    f.add(T.debug, 'showHitboxes').name('顯示判定範圍');
   }
-}
-{
-  const f = gui.addFolder('露米');
-  const sel = { form: lumi.formIndex };
-  f.add(sel, 'form', { 盾之型: 0, 癒之型: 1, 鋒之型: 2 }).name('型態（無冷卻）').onChange((i: number) => lumi.setForm(i, true));
-  f.add(T.lumi, 'switchCooldown', 0, 20, 0.5).name('切換冷卻');
-  f.add(T.lumi.shield, 'reduction', 0, 0.9, 0.05).name('盾：減傷比例');
-  f.add(T.lumi.shield, 'blockRecharge', 1, 30, 0.5).name('盾：格擋充能');
-  f.add(T.lumi.heal, 'interval', 0.5, 6, 0.1).name('癒：回復間隔');
-  f.add(T.lumi.heal, 'amount', 1, 30, 1).name('癒：回復量');
-  f.add(T.lumi.blade, 'interval', 0.3, 4, 0.1).name('鋒：追擊間隔');
-  f.add(T.lumi.blade, 'damage', 0, 30, 1).name('鋒：傷害');
-  f.add(T.lumi.blade, 'stagger', 0, 30, 1).name('鋒：破防值');
-  f.add(T.lumi.blade, 'range', 2, 15, 0.5).name('鋒：索敵範圍');
-  f.add(T.player, 'combatWindow', 1, 15, 0.5).name('戰鬥中判定秒數');
-  f.close();
-}
-{
-  const f = gui.addFolder('聯攜技');
-  f.add(T.link, 'cost', 0, 100, 5).name('消耗共鳴');
-  f.add(T.link, 'resonancePerDamage', 0, 2, 0.05).name('每點傷害累積共鳴');
-  f.add(T.link, 'resonancePerLumiHit', 0, 10, 0.5).name('露米追擊累積共鳴');
-  f.add(T.link, 'range', 2, 12, 0.5).name('發動範圍');
-  for (const [key, label] of [['shield', '盾・風壁破城'], ['heal', '癒・花嵐迴斬'], ['blade', '鋒・星狐天墜']] as const) {
-    const m = T.link.moves[key];
-    const mf = f.addFolder(label);
-    m.hits.forEach((h, i) => mf.add(h, 'damage', 0, 300, 1).name(h.final ? '最後一擊傷害' : `第 ${i + 1} 段傷害`));
-    if (m.heal > 0) mf.add(m, 'heal', 0, 100, 1).name('回復量');
-    mf.close();
+  const addAttackFolder = (parent: GUI, spec: (typeof T.light)[number]) => {
+    const f = parent.addFolder(spec.name);
+    f.add(spec, 'startup', 0, 0.6, 0.01).name('前搖');
+    f.add(spec, 'active', 0.01, 0.4, 0.01).name('判定時間');
+    f.add(spec, 'recovery', 0, 1, 0.01).name('後搖');
+    f.add(spec, 'damage', 0, 150, 1).name('傷害');
+    f.add(spec, 'stagger', 0, 100, 1).name('破防值');
+    f.add(spec, 'range', 0.5, 5, 0.1).name('範圍');
+    if (spec.shape === 'sector') f.add(spec, 'arcDeg', 10, 360, 5).name('角度');
+    f.add(spec, 'lunge', 0, 3, 0.05).name('前衝距離');
+    f.add(spec, 'hitstop', 0, 0.3, 0.005).name('頓幀');
+    f.add(spec, 'shake', 0, 1, 0.01).name('震屏');
+    f.close();
+  };
+  {
+    const f = gui.addFolder('普攻三段');
+    T.light.forEach((s) => addAttackFolder(f, s));
+    f.close();
   }
-  f.close();
-}
-{
-  const f = gui.addFolder('音效');
-  f.add(T.audio, 'enabled').name('開啟');
-  f.add(T.audio, 'volume', 0, 1, 0.05).name('音量');
-  f.close();
-}
-{
-  const f = gui.addFolder('養成');
-  for (const id of CREST_IDS) {
-    const c = T.crests[id];
-    const cf = f.addFolder(`紋章・${c.name}`);
-    cf.add(c, 'cooldown', 0, 30, 0.5).name('冷卻');
-    if (c.cost > 0) cf.add(c, 'cost', 0, 100, 5).name('消耗共鳴');
-    c.hits.forEach((h, i) => cf.add(h, 'damage', 0, 200, 1).name(c.hits.length > 1 ? `第 ${i + 1} 下傷害` : '傷害'));
-    cf.close();
+  {
+    const f = gui.addFolder('蓄力重擊');
+    f.add(T.heavy, 'chargeLv1', 0.1, 2, 0.05).name('Lv1 蓄力時間');
+    f.add(T.heavy, 'chargeLv2', 0.2, 3, 0.05).name('Lv2 蓄力時間');
+    f.add(T.heavy, 'moveSpeedMul', 0, 1, 0.05).name('蓄力移速倍率');
+    T.heavy.levels.forEach((s) => addAttackFolder(f, s));
+    f.close();
   }
-  const e = T.enchants;
-  f.add(e.fire, 'life', 1, 12, 0.5).name('火：燃燒秒數');
-  f.add(e.ice, 'time', 1, 12, 0.5).name('冰：緩速秒數');
-  f.add(e.ice, 'slow', 0.1, 1, 0.05).name('冰：動作速度倍率');
-  f.add(e.thunder, 'damage', 0, 200, 1).name('雷：落雷傷害');
-  f.add(e.thunder, 'window', 1, 15, 0.5).name('雷：蓄電秒數');
-  const test = {
-    unlock: () => {
-      const g = T.growth;
-      profile.data.dust = Math.max(profile.data.dust, (g.maxPoints - g.startPoints) * g.dustPerPoint);
-      profile.data.crests = [...CREST_IDS];
-      save();
-      hud.banner(`已解鎖全部紋章與 ${pointsFor(profile.data.dust)} 點`, 'info');
+  {
+    const f = gui.addFolder('木樁 / 破防');
+    f.add(T.dummy, 'attackEnabled').name('木樁會攻擊');
+    f.add(T.dummy, 'attackInterval', 0.5, 8, 0.1).name('攻擊間隔');
+    f.add(T.dummy, 'telegraph', 0.2, 2, 0.05).name('預警時間');
+    f.add(T.dummy, 'attackRadius', 1, 6, 0.1).name('攻擊半徑');
+    f.add(T.dummy, 'attackDamage', 0, 50, 1).name('攻擊傷害');
+    f.add(T.stagger, 'max', 20, 300, 5).name('破防條上限');
+    f.add(T.stagger, 'breakDuration', 1, 10, 0.5).name('星碎持續');
+    f.add(T.stagger, 'breakDamageMul', 1, 3, 0.05).name('星碎傷害倍率');
+    f.add(T.stagger, 'maxExtend', 0, 5, 0.1).name('星碎最多延長');
+    f.add(T.stagger, 'decayDelay', 0, 6, 0.1).name('破防回復延遲');
+    f.add(T.stagger, 'decayRate', 0, 60, 1).name('破防回復速度');
+    f.close();
+  }
+  {
+    const f = gui.addFolder('雜兵');
+    f.add(T.mobs, 'maxAttackers', 1, 6, 1).name('同時出手上限');
+    f.add(T.mobs, 'knockback', 0, 30, 0.5).name('擊退力度');
+    f.add(T.mobs, 'stunTime', 0, 1.5, 0.05).name('受擊硬直');
+    f.add(T.mobs, 'blockStun', 0, 5, 0.1).name('格擋暈眩');
+    f.add(T.player, 'hurtInvuln', 0, 2, 0.05).name('玩家受傷後無敵');
+    for (const kind of ['charger', 'shooter', 'brute'] as const) {
+      const m = T.mobs[kind];
+      const mf = f.addFolder(m.name);
+      mf.add(m, 'maxHp', 10, 1000, 5).name('血量');
+      mf.add(m.stagger, 'max', 10, 300, 5).name('破防條上限');
+      mf.add(m, 'moveSpeed', 0, 8, 0.1).name('移動速度');
+      mf.add(m, 'telegraph', 0.2, 2, 0.05).name('預警時間');
+      mf.add(m, 'aimLock', 0, 1, 0.05).name('鎖定方向時間');
+      mf.add(m, 'recovery', 0, 3, 0.05).name('攻擊後空檔');
+      mf.add(m, 'cooldown', 0.5, 8, 0.1).name('攻擊間隔');
+      mf.add(m, 'damage', 0, 60, 1).name('傷害');
+      mf.add(m, 'attackRadius', 0.1, 5, 0.05).name('判定半徑');
+      mf.add(m, 'knockbackTaken', 0, 2, 0.05).name('被擊退倍率');
+      if (kind === 'charger') mf.add(m, 'dashDist', 1, 12, 0.5).name('衝撞距離');
+      if (kind === 'shooter') mf.add(m, 'projectileSpeed', 2, 20, 0.5).name('孢子速度');
+      mf.close();
+    }
+    f.close();
+  }
+  {
+    const f = gui.addFolder('Boss 卡隆');
+    const B = T.boss;
+    f.add(B, 'maxHp', 200, 10000, 100).name('血量');
+    f.add(B.stagger, 'max', 20, 400, 5).name('破防條上限');
+    f.add(B.stagger, 'breakDuration', 1, 12, 0.5).name('星碎持續');
+    f.add(B, 'phase2At', 0, 1, 0.05).name('二階段血量比例');
+    f.add(B, 'turnSpeed', 0.5, 8, 0.1).name('轉身速度');
+    f.add(B, 'moveSpeed', 0, 8, 0.1).name('移動速度');
+    f.add(B, 'cooldown', 0, 5, 0.1).name('攻擊間隔');
+    f.add(B, 'recovery', 0, 3, 0.05).name('攻擊後空檔');
+    f.add(B, 'ventEvery', 1, 10, 1).name('幾次攻擊後核心外露');
+    f.add(B, 'ventTime', 1, 10, 0.5).name('核心外露秒數');
+    f.add(B, 'closedCoreMul', 0, 1, 0.05).name('核心半閉破防倍率');
+    f.add(B, 'dizzyTime', 0, 8, 0.5).name('格擋衝撞暈眩');
+    f.add(B.sweep, 'telegraph', 0.3, 2, 0.05).name('掃擊預警');
+    f.add(B.sweep, 'damage', 0, 80, 1).name('掃擊傷害');
+    f.add(B.charge, 'telegraph', 0.3, 2, 0.05).name('衝撞預警');
+    f.add(B.charge, 'damage', 0, 80, 1).name('衝撞傷害');
+    f.add(B.quake, 'telegraph', 0.3, 2, 0.05).name('震地預警');
+    f.add(B.quake, 'damage', 0, 80, 1).name('震地傷害');
+    f.add(B.gale, 'count', 1, 8, 1).name('旋風數量');
+    f.add(B.gale, 'speed', 0.5, 8, 0.1).name('旋風速度');
+    f.add(B.gale, 'damage', 0, 50, 1).name('旋風傷害');
+    f.close();
+  }
+  {
+    const f = gui.addFolder('試煉');
+    f.add(T.trial, 'lampBurn', 3, 40, 1).name('星燈持續秒數');
+    f.add(T.trial, 'turnTime', 0.3, 3, 0.1).name('浮橋轉動時間');
+    f.add(T.trial, 'flowerHeal', 0, 100, 5).name('風鈴花回復量');
+    f.add(T.trial, 'parTime', 60, 900, 10).name('第三顆星秒數');
+    f.close();
+  }
+  {
+    const f = gui.addFolder('武器倍率');
+    const sel = { weapon: player.weapon.id as string };
+    const ids = Object.fromEntries(T.weapons.map((w) => [`${w.name}（${w.tag}）`, w.id]));
+    f.add(sel, 'weapon', ids).name('目前武器').onChange((id: string) => {
+      player.setWeapon(T.weapons.findIndex((w) => w.id === id), true);
+    }).listen();
+    syncWeaponSel = () => (sel.weapon = player.weapon.id);
+    for (const w of T.weapons) {
+      const wf = f.addFolder(w.name);
+      wf.add(w, 'speed', 0.3, 3, 0.05).name('攻速');
+      wf.add(w, 'damage', 0.1, 3, 0.05).name('傷害');
+      wf.add(w, 'stagger', 0, 3, 0.05).name('破防');
+      wf.add(w, 'range', 0.3, 2, 0.05).name('範圍');
+      wf.add(w, 'arc', 0.3, 2, 0.05).name('角度');
+      wf.add(w, 'lunge', 0, 3, 0.05).name('前衝');
+      wf.add(w, 'hitstop', 0, 3, 0.05).name('頓幀');
+      wf.add(w, 'shake', 0, 3, 0.05).name('震屏');
+      wf.add(w, 'charge', 0.3, 3, 0.05).name('蓄力時間');
+      wf.add(w, 'breakBonus', 1, 3, 0.05).name('星碎追加傷害');
+      wf.add(w, 'breakExtend', 0, 0.5, 0.01).name('命中延長星碎');
+      wf.close();
+    }
+  }
+  {
+    const f = gui.addFolder('露米');
+    const sel = { form: lumi.formIndex };
+    f.add(sel, 'form', { 盾之型: 0, 癒之型: 1, 鋒之型: 2 }).name('型態（無冷卻）').onChange((i: number) => lumi.setForm(i, true));
+    f.add(T.lumi, 'switchCooldown', 0, 20, 0.5).name('切換冷卻');
+    f.add(T.lumi.shield, 'reduction', 0, 0.9, 0.05).name('盾：減傷比例');
+    f.add(T.lumi.shield, 'blockRecharge', 1, 30, 0.5).name('盾：格擋充能');
+    f.add(T.lumi.heal, 'interval', 0.5, 6, 0.1).name('癒：回復間隔');
+    f.add(T.lumi.heal, 'amount', 1, 30, 1).name('癒：回復量');
+    f.add(T.lumi.blade, 'interval', 0.3, 4, 0.1).name('鋒：追擊間隔');
+    f.add(T.lumi.blade, 'damage', 0, 30, 1).name('鋒：傷害');
+    f.add(T.lumi.blade, 'stagger', 0, 30, 1).name('鋒：破防值');
+    f.add(T.lumi.blade, 'range', 2, 15, 0.5).name('鋒：索敵範圍');
+    f.add(T.player, 'combatWindow', 1, 15, 0.5).name('戰鬥中判定秒數');
+    f.close();
+  }
+  {
+    const f = gui.addFolder('聯攜技');
+    f.add(T.link, 'cost', 0, 100, 5).name('消耗共鳴');
+    f.add(T.link, 'resonancePerDamage', 0, 2, 0.05).name('每點傷害累積共鳴');
+    f.add(T.link, 'resonancePerLumiHit', 0, 10, 0.5).name('露米追擊累積共鳴');
+    f.add(T.link, 'range', 2, 12, 0.5).name('發動範圍');
+    for (const [key, label] of [['shield', '盾・風壁破城'], ['heal', '癒・花嵐迴斬'], ['blade', '鋒・星狐天墜']] as const) {
+      const m = T.link.moves[key];
+      const mf = f.addFolder(label);
+      m.hits.forEach((h, i) => mf.add(h, 'damage', 0, 300, 1).name(h.final ? '最後一擊傷害' : `第 ${i + 1} 段傷害`));
+      if (m.heal > 0) mf.add(m, 'heal', 0, 100, 1).name('回復量');
+      mf.close();
+    }
+    f.close();
+  }
+  {
+    const f = gui.addFolder('音效');
+    f.add(T.audio, 'enabled').name('開啟');
+    f.add(T.audio, 'volume', 0, 1, 0.05).name('音量');
+    f.close();
+  }
+  {
+    const f = gui.addFolder('養成');
+    for (const id of CREST_IDS) {
+      const c = T.crests[id];
+      const cf = f.addFolder(`紋章・${c.name}`);
+      cf.add(c, 'cooldown', 0, 30, 0.5).name('冷卻');
+      if (c.cost > 0) cf.add(c, 'cost', 0, 100, 5).name('消耗共鳴');
+      c.hits.forEach((h, i) => cf.add(h, 'damage', 0, 200, 1).name(c.hits.length > 1 ? `第 ${i + 1} 下傷害` : '傷害'));
+      cf.close();
+    }
+    const e = T.enchants;
+    f.add(e.fire, 'life', 1, 12, 0.5).name('火：燃燒秒數');
+    f.add(e.ice, 'time', 1, 12, 0.5).name('冰：緩速秒數');
+    f.add(e.ice, 'slow', 0.1, 1, 0.05).name('冰：動作速度倍率');
+    f.add(e.thunder, 'damage', 0, 200, 1).name('雷：落雷傷害');
+    f.add(e.thunder, 'window', 1, 15, 0.5).name('雷：蓄電秒數');
+    const test = {
+      unlock: () => {
+        const g = T.growth;
+        profile.data.dust = Math.max(profile.data.dust, (g.maxPoints - g.startPoints) * g.dustPerPoint);
+        profile.data.crests = [...CREST_IDS];
+        save();
+        hud.banner(`已解鎖全部紋章與 ${pointsFor(profile.data.dust)} 點`, 'info');
+      },
+      wipe: () => {
+        if (world.trial.active || menu.open || camp.open) return;
+        menu.show({
+          title: '清除存檔？',
+          body: '星塵、紋章、三組配置、探索進度和最佳成績都會消失，無法復原。',
+          items: [
+            { label: '取消', run: () => {} },
+            { label: '清除', run: () => {
+              profile.data = newSave();
+              applyLoadout();
+            } },
+          ],
+        });
+      },
+    };
+    f.add(test, 'unlock').name('全部解鎖（測試用）');
+    f.add(test, 'wipe').name('清除存檔');
+    f.close();
+  }
+  const actions = {
+    startTrial: () => void enterMap('trial'),
+    addDummy: () => {
+      const a = Math.random() * Math.PI * 2;
+      world.addDummy(Math.cos(a) * 5, Math.sin(a) * 5, false);
     },
-    wipe: () => {
-      if (world.trial.active || menu.open || camp.open) return;
-      menu.show({
-        title: '清除存檔？',
-        body: '星塵、紋章、三組配置、探索進度和最佳成績都會消失，無法復原。',
-        items: [
-          { label: '取消', run: () => {} },
-          { label: '清除', run: () => {
-            profile.data = newSave();
-            applyLoadout();
-          } },
-        ],
-      });
+    removeExtras: () => {
+      if (world.trial.active) return;
+      for (const e of world.enemies.slice(1)) world.removeEnemy(e);
+    },
+    toggleWaves,
+    toggleBoss,
+    reset: () => {
+      closePanels();
+      resetAll();
+    },
+    toggleMate: () => {
+      if (world.trial.active || lobby.session) return;
+      if (world.players.some((p) => p.id === MATE_ID)) return world.removePlayer(MATE_ID);
+      const mate = world.addPlayer(MATE_ID);
+      mate.setLoadout(profile.loadout);
+      mate.reset(player.pos.x + 1.5, player.pos.z);
+    },
+    fillResonance: () => {
+      player.resonance = player.stats.maxResonance;
+    },
+    resetTuning: () => {
+      assignDeep(T, DEFAULTS);
+      gui.controllersRecursive().forEach((c) => c.updateDisplay());
+    },
+    exportTuning: () => {
+      const json = JSON.stringify(T, null, 2);
+      void navigator.clipboard?.writeText(json).then(
+        () => hud.banner('數值已複製到剪貼簿', 'info'),
+        () => console.log(json),
+      );
     },
   };
-  f.add(test, 'unlock').name('全部解鎖（測試用）');
-  f.add(test, 'wipe').name('清除存檔');
-  f.close();
+  gui.add(actions, 'startTrial').name('進入試煉（G）');
+  gui.add(actions, 'toggleWaves').name('雜兵戰 開始／結束（T）');
+  gui.add(actions, 'toggleBoss').name('Boss 戰 開始／結束（B）');
+  for (const kind of ['charger', 'shooter', 'brute'] as MobKind[]) {
+    const spawn = () => {
+      const a = Math.random() * Math.PI * 2;
+      world.addMobAwayFromPlayers(kind, Math.cos(a), Math.sin(a));
+    };
+    gui.add({ spawn }, 'spawn').name(`＋ ${T.mobs[kind].name}`);
+  }
+  gui.add(actions, 'addDummy').name('＋ 新增木樁（不攻擊）');
+  gui.add(actions, 'removeExtras').name('移除額外敵人');
+  gui.add(actions, 'toggleMate').name('練習夥伴 加入／離開（測試用）');
+  gui.add(actions, 'fillResonance').name('共鳴補滿（測試用）');
+  gui.add(actions, 'reset').name('重置場地（R）');
+  gui.add(actions, 'resetTuning').name('數值還原預設');
+  gui.add(actions, 'exportTuning').name('匯出數值 JSON');
+  return gui;
 }
-const actions = {
-  startTrial: () => void enterMap('trial'),
-  addDummy: () => {
-    const a = Math.random() * Math.PI * 2;
-    world.addDummy(Math.cos(a) * 5, Math.sin(a) * 5, false);
-  },
-  removeExtras: () => {
-    if (world.trial.active) return;
-    for (const e of world.enemies.slice(1)) world.removeEnemy(e);
-  },
-  toggleWaves,
-  toggleBoss,
-  reset: () => {
-    closePanels();
-    resetAll();
-  },
-  toggleMate: () => {
-    if (world.trial.active || lobby.session) return;
-    if (world.players.some((p) => p.id === MATE_ID)) return world.removePlayer(MATE_ID);
-    const mate = world.addPlayer(MATE_ID);
-    mate.setLoadout(profile.loadout);
-    mate.reset(player.pos.x + 1.5, player.pos.z);
-  },
-  fillResonance: () => {
-    player.resonance = player.stats.maxResonance;
-  },
-  resetTuning: () => {
-    assignDeep(T, DEFAULTS);
-    gui.controllersRecursive().forEach((c) => c.updateDisplay());
-  },
-  exportTuning: () => {
-    const json = JSON.stringify(T, null, 2);
-    void navigator.clipboard?.writeText(json).then(
-      () => hud.banner('數值已複製到剪貼簿', 'info'),
-      () => console.log(json),
-    );
-  },
-};
-gui.add(actions, 'startTrial').name('進入試煉（G）');
-gui.add(actions, 'toggleWaves').name('雜兵戰 開始／結束（T）');
-gui.add(actions, 'toggleBoss').name('Boss 戰 開始／結束（B）');
-for (const kind of ['charger', 'shooter', 'brute'] as MobKind[]) {
-  const spawn = () => {
-    const a = Math.random() * Math.PI * 2;
-    world.addMobAwayFromPlayers(kind, Math.cos(a), Math.sin(a));
-  };
-  gui.add({ spawn }, 'spawn').name(`＋ ${T.mobs[kind].name}`);
-}
-gui.add(actions, 'addDummy').name('＋ 新增木樁（不攻擊）');
-gui.add(actions, 'removeExtras').name('移除額外敵人');
-gui.add(actions, 'toggleMate').name('練習夥伴 加入／離開（測試用）');
-gui.add(actions, 'fillResonance').name('共鳴補滿（測試用）');
-gui.add(actions, 'reset').name('重置場地（R）');
-gui.add(actions, 'resetTuning').name('數值還原預設');
-gui.add(actions, 'exportTuning').name('匯出數值 JSON');
 
 function lumiStatus(): string {
   const cd = lumi.switchCd > 0 ? `切換冷卻 ${lumi.switchCd.toFixed(1)}s` : '可切換';

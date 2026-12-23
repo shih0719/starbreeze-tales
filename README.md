@@ -10,7 +10,7 @@
 
 ## 快速開始
 
-需要 Node.js 20 以上。
+建議使用 Node.js 24，與部署環境相同。
 
 ```bash
 npm install
@@ -20,7 +20,7 @@ npm run dev      # 開發伺服器，預設 http://localhost:5173
 | 指令 | 用途 |
 |---|---|
 | `npm run dev` | 啟動開發伺服器（熱更新） |
-| `npm run build` | 型別檢查並建置到 `dist/` |
+| `npm run build` | 型別檢查、建置到 `dist/`，並壓縮角色貼圖 |
 | `npm run preview` | 在本機檢查建置結果（網址含 `/starbreeze-tales/`） |
 | `npm run typecheck` | 只做型別檢查 |
 | `npm test` | 執行單元測試（Vitest） |
@@ -50,7 +50,13 @@ npm run dev      # 開發伺服器，預設 http://localhost:5173
 | 扶起隊友（連線時） | 按住 `H` | 按住 `Y` |
 | 重置（試煉中為暫停） | `R` | `Start` |
 
-畫面右上角的調整面板（lil-gui）可以即時調整所有手感數值，並匯出成 JSON。
+開發模式下，畫面右上角的調整面板（lil-gui）可以即時調整手感數值，並匯出成 JSON。正式版會移除此面板。
+
+## 正式版資源
+
+- `npm run build` 會用 `scripts/model.mjs` 將 `dist/models/tia.glb` 內的 PNG 編碼成同解析度的 WebP（品質 90）。`public/models/tia.glb` 保留原始貼圖。用 `npm run preview` 檢查壓縮後的外觀。
+- Three.js 核心、渲染器和特效各自分包。訓練場先載入，進入森林或試煉時才載入對應場景。連線雙方會在建立連線前先載入試煉場景。
+- 新增使用 `runtime/legacy.js` 的特效時，需同步檢查 `scripts/legacy-vfx.mjs` 的特效清單和保留的程式分支，再執行 `npm test` 與 `npm run build`。
 
 ## 系統
 
