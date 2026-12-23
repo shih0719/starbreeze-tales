@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { SwingKind } from '../tuning';
 import type { Vec2 } from '../combat/shapes';
 import { DEG } from '../combat/shapes';
+import { BurstPool, ICE_BURST, WeaponTrail, WindVortex, thunderBurst } from './vfx';
+import { laneTelegraph, radialTelegraph } from './telegraph';
 
 // 短暫特效。全部以遊戲時間更新，所以頓幀時會一起凍結（增加打擊感）。
 
@@ -13,6 +15,9 @@ interface Effect {
 /** 元素/意圖色票（設計文件中的顏色辨識規範） */
 export const COLOR = {
   physical: 0xfff1c2,
+  /** 刀光：淺色地面上要看得清楚，所以不用淡色 */
+  trail: 0x4b8dff,
+  trailHeavy: 0xffa726,
   physicalCore: 0xffffff,
   charge1: 0xffd166,
   charge2: 0xfff6d8,
@@ -42,6 +47,12 @@ function additive(color: number, opacity = 1): THREE.MeshBasicMaterial {
 
 export class Fx {
   private list: Effect[] = [];
+  private readonly thunders = new BurstPool(thunderBurst(ELEMENT.thunder));
+  private readonly ices = new BurstPool(ICE_BURST);
+  /** 正在播冰刺的敵人 */
+  private readonly iced = new Set<number>();
+  /** 預先編譯用的樣本，不放進場景 */
+  private readonly warm = new THREE.Group();
 
   constructor(private readonly scene: THREE.Scene) {}
 
@@ -157,33 +168,32 @@ export class Fx {
     }, [mat]);
   }
 
-  /** 落雷：由天而降的折線 */
-  bolt(pos: Vec2, color: number): void {
-    const g = new THREE.Group();
-    const mat = additive(color, 1);
-    const core = additive(0xffffff, 1);
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const up = new THREE.Vector3(0, 1, 0);
-    let a = new THREE.Vector3(0, 0, 0);
-    for (let i = 1; i <= 7; i++) {
-      const b = new THREE.Vector3((Math.random() - 0.5) * 0.9, i * 1.1, (Math.random() - 0.5) * 0.4);
-      const d = b.clone().sub(a);
-      for (const [m, w] of [[mat, 0.24], [core, 0.09]] as const) {
-        const seg = new THREE.Mesh(geo, m);
-        seg.position.copy(a).addScaledVector(d, 0.5);
-        seg.scale.set(w, d.length() * 1.05, w);
-        seg.quaternion.setFromUnitVectors(up, d.clone().normalize());
-        g.add(seg);
-      }
-      a = b;
-    }
-    g.position.set(pos.x, 0, pos.z);
-    this.timed(g, 0.28, (u) => {
-      // 閃兩下再消失
-      const k = u < 0.25 ? 1 : u < 0.4 ? 0.25 : 1 - (u - 0.4) / 0.6;
-      mat.opacity = k;
-      core.opacity = k;
-    }, [geo, mat, core]);
+  /** 落雷 */
+  thunder(pos: Vec2): void {
+    this.list.push(this.thunders.play(this.scene, pos.x, pos.z, 0.85));
+  }
+
+  /** 冰刺從敵人腳下竄出。連續命中同一個敵人時，播完才會再播 */
+  ice(target: number, pos: Vec2, enemyRadius: number): void {
+    if (this.iced.has(target)) return;
+    this.iced.add(target);
+    const e = this.ices.play(this.scene, pos.x, pos.z, 0.15 + enemyRadius * 0.95);
+    this.list.push({
+      update: e.update,
+      dispose: () => {
+        e.dispose();
+        this.iced.delete(target);
+      },
+    });
+  }
+
+  /** 載入時先編譯外部特效的 shader，否則第一次播放會卡住。樣本要一直留著，釋放後就得重新編譯 */
+  async prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): Promise<void> {
+    const telegraphs = [radialTelegraph(), radialTelegraph(90), laneTelegraph()];
+    for (const t of telegraphs) t.group.visible = true;
+    new WeaponTrail(this.warm);
+    this.warm.add(new WindVortex(1).group, ...telegraphs.map((t) => t.group), ...this.thunders.fill(3), ...this.ices.fill(4));
+    await renderer.compileAsync(this.warm, camera, this.scene);
   }
 
   /** 除錯：顯示攻擊判定範圍 */

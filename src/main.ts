@@ -77,6 +77,7 @@ const sfx = new Sfx();
 const hud = new Hud(camera);
 const menu = new Menu();
 const fx = new Fx(scene);
+void fx.prewarm(renderer, camera);
 let shakeAmt = 0;
 /** 鏡頭拉近：目前倍率、目標倍率、維持秒數 */
 let zoom = 1;
@@ -108,6 +109,7 @@ attachPresentation({
   },
   localId: () => player.id,
   singlePlayer: () => !coop(),
+  enemyRadius: (id) => world.enemies.find((e) => e.id === id)?.radius ?? 0.5,
   cameraZoom: (scale, seconds) => {
     zoomTarget = scale;
     zoomHold = seconds;

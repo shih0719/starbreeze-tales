@@ -7,6 +7,7 @@ import type { EventBus } from '../sim/events';
 import { toon, toonMesh } from '../render/toon';
 import { loadToonModel } from '../render/model';
 import { COLOR, ELEMENT, type Fx } from '../render/fx';
+import { WeaponTrail } from '../render/vfx';
 
 // 緹婭的畫面層：讀取 PlayerSim 的狀態來擺姿勢，訂閱事件做閃光。不修改任何邏輯狀態。
 
@@ -31,6 +32,14 @@ const AURA: Record<WeaponId, [number, number, number]> = {
   longsword: [0.88, 1.35, 0.22],
   dagger: [0.5, 0.75, 0.2],
 };
+
+/** 武器支點（模型右手掌的位置） */
+const GRIP = new THREE.Vector3(-0.25, 0.83, -0.1);
+/** 橫掃的刀光外緣離地至少多高 */
+const TRAIL_LIFT = 0.14;
+/** 縱劈的刀光平面往側邊傾斜的程度；完全直立時，正對鏡頭只看得到一條線 */
+const TRAIL_TILT = 0.38;
+const UP = new THREE.Vector3(0, 1, 0);
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/tia.glb`;
 
@@ -59,6 +68,10 @@ export class PlayerView {
   private readonly mats: THREE.MeshToonMaterial[] = [];
   private readonly weaponMeshes = new Map<WeaponId, THREE.Group>();
   private readonly unsubs: (() => void)[] = [];
+  private readonly trail: WeaponTrail;
+  /** 累計的朝向：跨過 ±180° 時不會跳一整圈，刀光才不會多掃一圈 */
+  private turn = 0;
+  private readonly blade = { pos: new THREE.Vector3(), yaw: 0, pitch: 0 };
 
   private shownWeapon = -1;
   private pose: Pose = { ...REST };
@@ -122,7 +135,7 @@ export class PlayerView {
     void this.loadModel();
 
     this.pivot.rotation.order = 'YXZ';
-    this.pivot.position.set(-0.25, 0.83, -0.1); // 模型右手掌的位置
+    this.pivot.position.copy(GRIP);
     this.buildWeapons(m);
     this.pivot.add(this.aura);
     this.body.add(this.pivot);
@@ -142,6 +155,7 @@ export class PlayerView {
 
     this.group.add(this.body, this.chargeRing);
     scene.add(this.group);
+    this.trail = new WeaponTrail(scene);
 
     this.unsubs.push(
       bus.on('chargeLevel', (e) => {
@@ -247,6 +261,8 @@ export class PlayerView {
 
     let lean = 0;
     let squash = 1;
+    /** 這一幀刀刃正在劃過的攻擊範圍；0 = 沒有刀光 */
+    let cut = 0;
     switch (sim.state) {
       case 'attack':
       case 'heavy': {
@@ -261,6 +277,7 @@ export class PlayerView {
           const u = Math.min(1, (t - b) / s.recovery);
           this.pose = u < 0.5 ? { ...P.end } : lerpPose(P.end, REST, easeInOut((u - 0.5) / 0.5));
         }
+        if (t >= a && t < b) cut = s.shape === 'circle' ? 2.4 : s.range;
         lean = t < b ? 0.25 : 0.12;
         if (sim.state === 'heavy' && t >= a && t < b + 0.1) squash = 0.9;
         break;
@@ -302,15 +319,18 @@ export class PlayerView {
           const last = def.hits[def.hits.length - 1].at;
           if (t < last - 0.12) approach({ x: 0.5, y: 0.2 }, 20);
           else this.pose = lerpPose(SWING_POSES.v.wind, SWING_POSES.v.end, easeOut(Math.min(1, (t - last + 0.12) / 0.15)));
+          if (t >= last - 0.1 && t < last + 0.03) cut = 2.4;
           lean = 0.35;
         } else if (def.motion === 'spin') {
           // 迴旋斬：武器水平伸出，身體由邏輯層的朝向旋轉
           approach({ x: 0.3, y: 1.6 }, 25);
+          if (t > 0.1 && t <= def.hits[def.hits.length - 1].at) cut = def.hits[0].radius;
           lean = 0.15;
         } else {
           // 星狐天墜：升空時舉劍，落地瞬間下劈
           if (t < 0.7) approach(CHARGE_POSE, 14);
           else this.pose = lerpPose(SWING_POSES.v.wind, SWING_POSES.v.end, easeOut(Math.min(1, (t - 0.7) / 0.15)));
+          if (t >= 0.72 && t < 0.85) cut = 2.4;
           lean = t < 0.7 ? -0.2 : 0.4;
           squash = t >= 0.8 && t < 1.0 ? 0.85 : 1;
         }
@@ -327,13 +347,16 @@ export class PlayerView {
         const chop = (at: number) => {
           if (t < at - 0.1) approach(CHARGE_POSE, 16);
           else this.pose = lerpPose(SWING_POSES.v.wind, SWING_POSES.v.end, easeOut(Math.min(1, (t - at + 0.1) / 0.13)));
+          if (t >= at - 0.08 && t < at + 0.03) cut = 2.4;
           lean = t < at - 0.1 ? -0.18 : 0.38;
         };
         if (def.spin > 0) {
           approach({ x: 0.3, y: 1.6 }, 25);
+          if (t > 0.08 && t <= def.hits[def.hits.length - 1].at) cut = def.hits[0].radius;
           lean = 0.12;
         } else if (def.id === 'dash') {
           this.pose = lerpPose(SWING_POSES.hR.wind, SWING_POSES.hR.end, easeOut(Math.min(1, t / def.moveTime)));
+          if (t < def.moveTime) cut = 2;
           lean = t < def.moveTime ? 0.5 : 0.2;
         } else if (def.id === 'guard' && !sim.crest.countered) {
           // 武器橫在身前
@@ -344,6 +367,7 @@ export class PlayerView {
           this.chargeMat.opacity = t < T.crest.guardWindow ? 0.9 : 0.15;
         } else if (def.id === 'guard') {
           this.pose = lerpPose(SWING_POSES.hL.wind, SWING_POSES.hL.end, easeOut(Math.min(1, t / 0.18)));
+          if (t < 0.18) cut = def.hits[0].radius;
           lean = 0.25;
         } else {
           chop(def.hits[0].at);
@@ -380,6 +404,7 @@ export class PlayerView {
     this.group.position.copy(this.drawPos);
     this.body.position.y += sim.elev;
     this.group.rotation.y = facing;
+    this.updateTrail(dt, facing, cut);
 
     // 閃避、疾踏與星裂衝的殘影
     const rushing = sim.crest.passing || (crest?.id === 'starRush' && sim.t < crest.moveTime);
@@ -401,6 +426,24 @@ export class PlayerView {
     for (const mat of this.mats) mat.emissive.copy(this.flashColor).multiplyScalar(k);
   }
 
+  /** 刀光畫到攻擊判定的邊緣，所以比武器本身長 */
+  private updateTrail(dt: number, facing: number, range: number): void {
+    const { sim, blade } = this;
+    const [z, len] = AURA[sim.weapon.id];
+    const reach = Math.max(range, z + len / 2);
+    blade.pos.copy(GRIP).applyAxisAngle(UP, facing).add(this.drawPos);
+    blade.pos.y += sim.elev;
+    this.turn += angleDiff(facing, this.turn);
+    // 橫掃時武器略往下壓，加長後的刀光會插進地面，所以限制俯角
+    const flat = Math.abs(this.pose.y) > 0.05;
+    blade.pitch = flat ? Math.min(this.pose.x, Math.asin(Math.min(1, (GRIP.y - TRAIL_LIFT) / reach))) : this.pose.x;
+    // 劈到底時與武器重合，越往上越偏
+    blade.yaw = this.turn + this.pose.y + (flat ? 0 : (SWING_POSES.v.end.x - this.pose.x) * TRAIL_TILT);
+    const en = sim.loadout.enchant;
+    const color = sim.state === 'attack' ? COLOR.trail : en ? ELEMENT[en] : sim.state === 'link' ? LUMI_FORMS[sim.linkForm].color : COLOR.trailHeavy;
+    this.trail.update(sim.hitstop > 0 ? 0 : dt, blade, range > 0, reach, color);
+  }
+
   private updateAura(): void {
     const { sim } = this;
     const en = sim.loadout.enchant;
@@ -420,6 +463,7 @@ export class PlayerView {
     this.disposed = true;
     for (const u of this.unsubs) u();
     this.group.removeFromParent();
+    this.trail.dispose();
     this.group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.geometry.dispose();

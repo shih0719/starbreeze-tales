@@ -6,13 +6,14 @@ import type { EventMap } from '../sim/events';
 import type { SimWorld } from '../sim/world';
 import { toonMesh } from '../render/toon';
 import type { Hud } from '../ui/hud';
+import { radialTelegraph } from '../render/telegraph';
 import { EnemyView } from './enemyView';
 
 // 木樁的畫面層：模型、被打晃動、攻擊預警圈。
 
 export class DummyView extends EnemyView {
   private readonly tiltGroup = new THREE.Group();
-  private readonly tele = this.makeCircleTelegraph();
+  private readonly tele = this.addTelegraph(radialTelegraph());
   private readonly tilt = new THREE.Vector2();
   private readonly tiltVel = new THREE.Vector2();
   private yaw = 0;
