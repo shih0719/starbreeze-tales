@@ -222,8 +222,8 @@ export class SimWorld {
     return this.addMob(kind, p.x, p.z);
   }
 
-  addProjectile(x: number, z: number, dir: Vec2, speed: number, radius: number, damage: number): void {
-    this.projectiles.push(new ProjectileSim(this, ++this.projectileSeq, x, z, dir, speed, radius, damage));
+  addProjectile(x: number, z: number, dir: Vec2, speed: number, radius: number, damage: number, arrow = false): void {
+    this.projectiles.push(new ProjectileSim(this, ++this.projectileSeq, x, z, dir, speed, radius, damage, arrow));
   }
 
   clearEnemies(): void {

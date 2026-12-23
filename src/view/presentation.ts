@@ -278,7 +278,7 @@ export function attachPresentation(d: PresentationDeps): () => void {
       sfx.mobShoot();
       fx.spark(at(e.x, 0.85, e.z), COLOR.danger, 6, 3);
     }),
-    bus.on('projectileHit', (e) => fx.spark(at(e.x, 0.85, e.z), COLOR.danger, 10, 5)),
+    bus.on('projectileHit', (e) => e.arrow ? fx.arrowImpact(at(e.x, 0.85, e.z)) : fx.spark(at(e.x, 0.85, e.z), COLOR.danger, 10, 5)),
     bus.on('bossIntro', (e) => {
       hud.banner(T.boss.name, 'break');
       sfx.bossRoar();

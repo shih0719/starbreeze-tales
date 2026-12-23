@@ -101,6 +101,7 @@ export type EnemySnap = MobSnap | BossSnap | DummySnap;
 export type EnemyCommon = EnemyBase;
 
 export interface ShotSnap {
+  arrow: boolean;
   id: number;
   x: number;
   z: number;

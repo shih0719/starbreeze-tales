@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import createArrow from '../vendor/vfx/effects/projectiles/electric-magic-arrow-strike';
 import createSmear from '../vendor/vfx/effects/area/weapon-smear';
 import createIce from '../vendor/vfx/effects/explosions/ice-shatter';
 import createThunder from '../vendor/vfx/effects/explosions/thunder-strike';
@@ -163,4 +164,14 @@ export class WindVortex {
   dispose(): void {
     this.fx.dispose();
   }
+}
+
+// Vendor model faces +X. Keep its tip at the simulated contact point.
+const ARROW_SIZE = 0.65;
+export function lightningArrow(parent: THREE.Object3D, dx: number, dz: number) {
+  const fx = createArrow({ size: ARROW_SIZE });
+  fx.setDirection(new THREE.Vector3(dx, 0, dz), 0);
+  fx.group.position.set(-dx * 1.7 * ARROW_SIZE, 0, -dz * 1.7 * ARROW_SIZE);
+  parent.add(fx.group);
+  return fx;
 }

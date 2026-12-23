@@ -1,3 +1,4 @@
+import { T } from '../tuning';
 import * as THREE from 'three';
 import { circleHit, type Vec2 } from '../combat/shapes';
 import { inCircle } from './trialMap';
@@ -21,22 +22,25 @@ export class ProjectileSim {
     readonly id: number,
     x: number,
     z: number,
-    private readonly dir: Vec2,
+    readonly dir: Vec2,
     private readonly speed: number,
     readonly radius: number,
     private readonly damage: number,
+    readonly arrow = false,
   ) {
     this.pos = new THREE.Vector3(x, 0, z);
     this.prevPos = this.pos.clone();
   }
 
   update(dt: number): void {
+    if (this.removed) return;
     this.prevPos.copy(this.pos);
     this.t += dt;
     this.pos.x += this.dir.x * this.speed * dt;
     this.pos.z += this.dir.z * this.speed * dt;
     this.judge();
-    if (this.t >= LIFE || !inCircle(this.pos, this.world.area, 1)) this.removed = true;
+    const life = this.arrow ? (T.boss.arrow.range - T.boss.arrow.muzzle) / this.speed : LIFE;
+    if (this.t >= life || !inCircle(this.pos, this.world.area, 1)) this.removed = true;
   }
 
   /** 有沒有碰到這台電腦負責的玩家 */
@@ -50,14 +54,14 @@ export class ProjectileSim {
       if (r === 'hit' || r === 'blocked') {
         this.removed = true;
         if (this.world.role === 'guest') this.world.outbox.push({ k: 'met', what: 'shot', id: this.id, atk: 0 });
-        this.world.bus.emit('projectileHit', { x: this.pos.x, z: this.pos.z });
+        this.world.bus.emit('projectileHit', { arrow: this.arrow, x: this.pos.x, z: this.pos.z });
         return;
       }
     }
   }
 
   snap(): ShotSnap {
-    return { id: this.id, x: this.pos.x, z: this.pos.z, dx: this.dir.x, dz: this.dir.z, r: this.radius, damage: this.damage };
+    return { id: this.id, x: this.pos.x, z: this.pos.z, dx: this.dir.x, dz: this.dir.z, r: this.radius, damage: this.damage, arrow: this.arrow };
   }
 
   load(b: Blend<ShotSnap>): void {

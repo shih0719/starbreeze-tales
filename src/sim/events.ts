@@ -93,7 +93,7 @@ export interface EventMap {
   mobDash: { enemy: number; x: number; z: number; facing: number };
   /** 燈籠蕈射出孢子 */
   mobShoot: { enemy: number; x: number; z: number; facing: number };
-  projectileHit: { x: number; z: number };
+  projectileHit: { arrow: boolean; x: number; z: number };
   bossIntro: { enemy: number; x: number; z: number };
   /** Boss 進入第二階段 */
   bossPhase: { enemy: number; x: number; z: number };

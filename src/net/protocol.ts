@@ -9,7 +9,7 @@ import type { TrialResult } from '../sim/trial';
 // 房主與訪客之間的訊息格式。訊息是 JSON 文字，收到後一律先經過 decode 檢查。
 
 /** 訊息格式有不相容的改動時加 1 */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 /** 協定支援的人數上限（p1 固定是房主） */
 export const SLOTS = ['p1', 'p2', 'p3', 'p4'] as const;

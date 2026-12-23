@@ -360,6 +360,7 @@ export const T = {
     dizzyTime: 3,
     stagger: { max: 120, breakDuration: 6, decayDelay: 12, decayRate: 5 },
     sweep: { telegraph: 0.95, followTelegraph: 0.6, range: 4.4, arcDeg: 170, damage: 16 },
+    arrow: { telegraph: 1.2, minGap: 7, range: 22, speed: 16, radius: 0.55, damage: 18, cooldown: 8, muzzle: 2.2 },
     charge: { telegraph: 1.0, minGap: 5.5, dist: 9, time: 0.6, radius: 1.5, damage: 20 },
     quake: { telegraph: 0.9, radius: 3.6, damage: 14 },
     gale: { telegraph: 1.2, count: 3, cooldown: 14, life: 8, armTime: 0.6, speed: 3, turnSpeed: 1.3, radius: 0.8, damage: 10 },

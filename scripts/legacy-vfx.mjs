@@ -1,6 +1,7 @@
 // 00GameDevs 的 legacy.js 是預先打包的 IIFE，打包器看不到哪些工廠沒有用到。
-// 從原廠標記擷取需要的兩個模組。保留原檔，開發、測試和正式版使用同一份裁剪結果。
+// 從原廠標記擷取需要的模組。保留原檔，開發、測試和正式版使用同一份裁剪結果。
 const presets = new Map([
+  ['electric-magic-arrow-strike', [0, 7]],
   ['weapon-smear', [2, 11]],
   ['ice-shatter', [3, 3]],
   ['thunder-strike', [3, 5]],
@@ -44,7 +45,9 @@ export function legacyVfx() {
         import * as three from 'three';
         ${factory}
         ${region('weapon-smear')}
+        ${region('electric-arrow')}
         export function createEffect(spec, options = {}) {
+          if (spec.id === 'electric-magic-arrow-strike') return createElectricArrowEffect(three, spec, options);
           return spec.id === 'weapon-smear' ? createWeaponSmearEffect(three, spec, options) : createBaseEffect(spec, options);
         }
       `;

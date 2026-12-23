@@ -58,7 +58,7 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
   enemyDizzy: obj({ ...enemy, ...at }),
   mobDash: obj({ ...enemy, ...at, facing: angle }),
   mobShoot: obj({ ...enemy, ...at, facing: angle }),
-  projectileHit: obj(at),
+  projectileHit: obj({ ...at, arrow: bool }),
   bossIntro: obj({ ...enemy, ...at }),
   bossPhase: obj({ ...enemy, ...at }),
   bossSweep: obj({ ...enemy, ...at, facing: angle, range: len, side: oneOf(1, -1) }),

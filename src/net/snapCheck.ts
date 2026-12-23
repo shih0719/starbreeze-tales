@@ -29,7 +29,7 @@ const t = num(-1, 1e5);
 const mob = obj<MobSnap>({ ...enemy, t, kind: oneOf('charger', 'shooter', 'brute'), state: oneOf('spawn', 'chase', 'tele', 'attack', 'recover', 'stun', 'broken', 'dead'), stun: num(0, 100) });
 const boss = obj<BossSnap>({
   ...enemy, t, kind: oneOf('boss'), state: oneOf('intro', 'stalk', 'tele', 'charge', 'recover', 'vent', 'dizzy', 'broken', 'phase', 'dead'),
-  move: oneOf('sweep', 'charge', 'quake', 'gale'), side: oneOf(1, -1), phase: oneOf(1, 2), follow: bool,
+  move: oneOf('sweep', 'charge', 'quake', 'gale', 'arrow'), side: oneOf(1, -1), phase: oneOf(1, 2), follow: bool,
 });
 const dummy = obj<DummySnap>({ ...enemy, t, kind: oneOf('dummy'), state: oneOf('wait', 'tele'), respawn: num(-1, 100) });
 const anyEnemy: Check<EnemySnap> = (v): v is EnemySnap => mob(v) || boss(v) || dummy(v);
@@ -43,7 +43,7 @@ export const worldCheck: Check<WorldSnap> = obj<WorldSnap>({
   time: num(0, 1e7),
   players: list(playerCheck, 4),
   enemies: list(anyEnemy, 64),
-  shots: list(obj<ShotSnap>({ id, ...at, dx: num(-1.01, 1.01), dz: num(-1.01, 1.01), r: num(0, 10), damage: num(0, 1000) }), 64),
+  shots: list(obj<ShotSnap>({ arrow: bool, id, ...at, dx: num(-1.01, 1.01), dz: num(-1.01, 1.01), r: num(0, 10), damage: num(0, 1000) }), 64),
   winds: list(obj<WindSnap>({ id, ...at, t }), 32),
   pickups: list(obj<PickupSnap>({ id, ...at, t, kind: oneOf('dust', 'gear') }), 128),
   trial,

@@ -48,7 +48,7 @@ export class Replica {
 
     this.sync(this.enemies, now.enemies, world.enemies, (s) => this.makeEnemy(s), (sim, s) => loadEnemy(sim, blendOf(b, s, next?.enemies), dt));
     world.boss = world.enemies.find((e): e is BossSim => e instanceof BossSim) ?? null;
-    this.sync(this.shots, now.shots, world.projectiles, (s) => new ProjectileSim(world, s.id, s.x, s.z, { x: s.dx, z: s.dz }, 0, s.r, s.damage), (sim, s) => sim.load(blendOf(b, s, next?.shots)));
+    this.sync(this.shots, now.shots, world.projectiles, (s) => new ProjectileSim(world, s.id, s.x, s.z, { x: s.dx, z: s.dz }, 0, s.r, s.damage, s.arrow), (sim, s) => sim.load(blendOf(b, s, next?.shots)));
     this.sync(this.winds, now.winds, world.hazards, (s) => new WhirlwindSim(world, s.x, s.z, 0), (sim, s) => sim.load(blendOf(b, s, next?.winds)));
     this.sync(this.pickups, now.pickups, world.trial.pickups, (s) => new PickupSim(world, s.kind, 0, s.x, s.z, 0, 0), (sim, s) => sim.load(blendOf(b, s, next?.pickups)));
     this.applyMates(b, me);

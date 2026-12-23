@@ -6,6 +6,7 @@ import type { SimWorld } from '../sim/world';
 import { toonMesh } from '../render/toon';
 import type { Hud } from '../ui/hud';
 import { laneTelegraph, radialTelegraph } from '../render/telegraph';
+import { lightningArrow } from '../render/vfx';
 import { EnemyView } from './enemyView';
 
 // 齒輪守衛 卡隆：黃銅軀幹、背後的大齒輪與核心、兩隻鐵拳。模型面向 +Z。
@@ -15,6 +16,8 @@ const CORE_CLOSED = new THREE.Color(0x3f6f86);
 const CORE_OPEN = new THREE.Color(0x8ffcff);
 
 export class BossView extends EnemyView {
+  private readonly muzzle = new THREE.Group();
+  private readonly arrow = this.track(lightningArrow(this.muzzle, 0, 1));
   private readonly torso = new THREE.Group();
   private readonly arms: THREE.Group[] = [];
   private readonly gears: THREE.Object3D[] = [];
@@ -43,7 +46,9 @@ export class BossView extends EnemyView {
     const dark = this.mat(0x6d5a7e);
     const stone = this.mat(0xe9e2f2);
     const roof = this.mat(0xff7b6b);
-    this.root.add(this.torso);
+    this.muzzle.position.set(0, 0.85, T.boss.arrow.muzzle);
+    this.muzzle.visible = false;
+    this.root.add(this.torso, this.muzzle);
 
     const part = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D, outline: number | false = 1.05) => {
       const m = toonMesh(this.track(geo), mat, { outline });
@@ -211,7 +216,13 @@ export class BossView extends EnemyView {
     const { x, z } = this.root.position;
     this.circle.group.visible = warn && (sim.move === 'quake' || sim.move === 'gale');
     this.sector.group.visible = warn && sim.move === 'sweep';
-    this.lane.group.visible = warn && sim.move === 'charge';
+    const aiming = warn && sim.move === 'arrow';
+    if (aiming) {
+      if (!this.muzzle.visible || sim.t < this.arrow.elapsed) this.arrow.reset();
+      this.arrow.update(sim.t - this.arrow.elapsed);
+    }
+    this.muzzle.visible = aiming;
+    this.lane.group.visible = aiming || (warn && sim.move === 'charge');
     if (this.circle.group.visible) {
       this.circle.group.position.set(x, 0, z);
       // 召喚旋風本身沒有傷害，只用小圈提示
@@ -225,7 +236,8 @@ export class BossView extends EnemyView {
     if (this.lane.group.visible) {
       this.lane.group.position.set(x, 0, z);
       this.lane.group.rotation.y = this.root.rotation.y;
-      this.lane.set(B.charge.radius * 2, B.charge.dist + B.charge.radius, tele);
+      if (aiming) this.lane.set(B.arrow.radius * 2, B.arrow.range, tele);
+      else this.lane.set(B.charge.radius * 2, B.charge.dist + B.charge.radius, tele);
     }
   }
 }

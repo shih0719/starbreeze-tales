@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { SwingKind } from '../tuning';
 import type { Vec2 } from '../combat/shapes';
 import { DEG } from '../combat/shapes';
-import { BurstPool, ICE_BURST, WeaponTrail, WindVortex, thunderBurst } from './vfx';
+import { lightningArrow, BurstPool, ICE_BURST, WeaponTrail, WindVortex, thunderBurst } from './vfx';
 import { laneTelegraph, radialTelegraph } from './telegraph';
 
 // 短暫特效。全部以遊戲時間更新，所以頓幀時會一起凍結（增加打擊感）。
@@ -55,6 +55,20 @@ export class Fx {
   private readonly warm = new THREE.Group();
 
   constructor(private readonly scene: THREE.Scene) {}
+
+  arrowImpact(point: THREE.Vector3): void {
+    const arrow = lightningArrow(this.scene, 1, 0);
+    arrow.group.position.add(point);
+    arrow.update(arrow.lifecycle.start ?? 1.2);
+    arrow.hit(point);
+    this.list.push({
+      update(dt) {
+        arrow.update(dt);
+        return !arrow.finished;
+      },
+      dispose: () => arrow.dispose(),
+    });
+  }
 
   update(dt: number): void {
     for (let i = this.list.length - 1; i >= 0; i--) {

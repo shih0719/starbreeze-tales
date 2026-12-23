@@ -15,7 +15,7 @@ import type { SimWorld } from './world';
 //   P2：掃擊變成來回兩下，並會召喚追人的旋風；旋風可以被露米的盾擋掉
 
 export type BossState = 'intro' | 'stalk' | 'tele' | 'charge' | 'recover' | 'vent' | 'dizzy' | 'broken' | 'phase' | 'dead';
-export type BossMove = 'sweep' | 'charge' | 'quake' | 'gale';
+export type BossMove = 'sweep' | 'charge' | 'quake' | 'gale' | 'arrow';
 
 const DEAD_TIME = 2.6;
 
@@ -28,6 +28,7 @@ export class BossSim extends EnemySim {
   side: 1 | -1 = 1;
   phase: 1 | 2 = 1;
   private cd = 0;
+  private arrowCd = 0;
   private galeCd = 0;
   /** 距離上次核心外露已經出手幾次 */
   private attacks = 0;
@@ -73,6 +74,7 @@ export class BossSim extends EnemySim {
   protected die(): void {
     this.enter('dead');
     this.world.hazards.length = 0;
+    for (const shot of this.world.projectiles) if (shot.arrow) shot.removed = true;
   }
 
   /** 攻擊是否來自背後（攻擊方向與卡隆面向大致相同） */
@@ -104,6 +106,7 @@ export class BossSim extends EnemySim {
     const ldt = this.tick(dt);
     this.t += ldt;
     this.cd -= ldt;
+    this.arrowCd -= ldt;
     this.galeCd -= ldt;
 
     const tg = selectTarget(this.pos, this.world.players, 60, T.lumi.shield.tauntRange);
@@ -199,6 +202,7 @@ export class BossSim extends EnemySim {
     if (gap <= T.boss.quake.radius && off > 100 * DEG) return 'quake';
     if (off > 35 * DEG) return null;
     if (gap <= T.boss.sweep.range) return 'sweep';
+    if (gap >= T.boss.arrow.minGap && gap <= T.boss.arrow.range && this.arrowCd <= 0) return 'arrow';
     if (gap >= T.boss.charge.minGap) return 'charge';
     return null;
   }
@@ -244,6 +248,14 @@ export class BossSim extends EnemySim {
         this.enter('charge');
         bus.emit('mobDash', { ...at, facing: this.facing });
         break;
+      case 'arrow': {
+        const a = T.boss.arrow;
+        const f = facingVec(this.facing);
+        this.world.addProjectile(at.x + f.x * a.muzzle, at.z + f.z * a.muzzle, f, a.speed, a.radius, a.damage, true);
+        this.arrowCd = a.cooldown;
+        this.endAttack();
+        break;
+      }
       case 'gale': {
         const g = T.boss.gale;
         this.galeCd = g.cooldown;

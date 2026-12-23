@@ -34,6 +34,21 @@ function windUp(b: BossSim, move: BossSim['move']): void {
 }
 
 describe('boss', () => {
+  it('fires a delayed lightning arrow at range and keeps the locked heading', () => {
+    for (const dodge of [false, true]) {
+      const { world, p, b } = setup();
+      p.reset(0, 9);
+      run(world, T.boss.arrow.telegraph - 0.15);
+      expect(b.move).toBe('arrow');
+      expect(world.projectiles).toHaveLength(0);
+      if (dodge) p.pos.x = 3;
+      run(world, 0.25);
+      expect(world.projectiles[0].snap().arrow).toBe(true);
+      run(world, 0.5);
+      expect(p.hp).toBe(T.player.maxHp - (dodge ? 0 : T.boss.arrow.damage));
+    }
+  });
+
   it('stagger only builds from behind, in full only while the core is open', () => {
     const { b } = setup();
     hit(b, -1);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BurstPool, ICE_BURST, WeaponTrail, WindVortex, thunderBurst, type BladePose } from './vfx';
+import { lightningArrow, BurstPool, ICE_BURST, WeaponTrail, WindVortex, thunderBurst, type BladePose } from './vfx';
 
 const REACH = 2;
 const pose = (yaw: number): BladePose => ({ pos: new THREE.Vector3(1, 0.8, -3), yaw, pitch: 0 });
@@ -70,4 +70,16 @@ describe('burst pool', () => {
     expect(b.group.scale.x).toBeCloseTo(a.group.scale.x);
     expect(a.frames).toBeLessThan(60);
   });
+});
+
+it('charges, fires and drains the golden lightning arrow', () => {
+  const scene = new THREE.Scene();
+  const arrow = lightningArrow(scene, 0, 1);
+  arrow.update(1.2);
+  expect(arrow.phase).toBe('active');
+  arrow.hit(new THREE.Vector3(0, 0.85, 5));
+  arrow.update(1.5);
+  expect(arrow.finished).toBe(true);
+  arrow.dispose();
+  expect(scene.children).toHaveLength(0);
 });
