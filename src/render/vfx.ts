@@ -34,9 +34,13 @@ export class WeaponTrail {
   }
 
   /** cutting：刀刃正在劃過；reach：刀光外緣離握把的距離 */
-  update(dt: number, now: BladePose, cutting: boolean, reach: number, color: number, width = 0.62): void {
+  update(dt: number, now: BladePose, cutting: boolean, reach: number, color: number, width = 0.62, tier?: number): void {
     if (cutting && !this.on) {
-      this.fx.setOptions({ color: css(color) });
+      this.fx.setOptions({
+        color: css(color),
+        density: tier === undefined ? 0.4 : 0.25 * (tier + 1),
+        detail: tier === undefined ? 1 : 0.85 + tier * 0.23,
+      });
       this.fx.attachWeapon(this.blade, { base: [0, 0, reach * (1 - width)], tip: [0, 0, reach] });
     }
     // 結束的那一幀也要取樣，才會畫到收刀的位置
@@ -47,6 +51,15 @@ export class WeaponTrail {
     this.last.pos.copy(now.pos);
     this.last.yaw = now.yaw;
     this.last.pitch = now.pitch;
+  }
+
+  /** 換裝要移除上一把武器尚未消散的殘光。 */
+  clear(): void {
+    this.on = false;
+    this.fx.detachWeapon();
+    this.fx.reset();
+    this.fx.stop();
+    this.fx.update(1);
   }
 
   private sweep(dt: number, now: BladePose): void {

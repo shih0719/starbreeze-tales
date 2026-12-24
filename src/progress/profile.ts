@@ -1,6 +1,8 @@
 import { validTree, treeError, talentBudget, type Talent } from './talents';
 import { T, type CrestId, type StatId } from '../tuning';
+import { emptyEquipment, forgeBudget, validEquipment, sets, slots, type SetId } from './equipment';
 import { GLADES, type SiteId } from '../sim/forest';
+import { copyItem, newWorkshop, readWorkshop, type Workshop } from './smith';
 import { CREST_IDS, ENCHANT_IDS, STAT_IDS, cloneLoadout, pointsUsed, type Loadout } from './build';
 
 // 玩家的養成進度：星塵、齒輪核心、已解鎖的紋章、三組配置。只有規則，不碰畫面與儲存空間。
@@ -13,6 +15,7 @@ export interface SaveData {
   dust: number;
   /** 還沒用掉的齒輪核心 */
   gears: number;
+  workshop: Workshop;
   crests: CrestId[];
   presets: Loadout[];
   active: number;
@@ -27,6 +30,7 @@ export function newSave(): SaveData {
     v: 1,
     dust: 0,
     gears: 0,
+    workshop: newWorkshop(),
     crests: ['smash', 'whirl', 'dash'],
     presets: [
       { weapon: 0, crests: ['smash', 'dash'], enchant: 'fire', points: { edge: 5, grit: 0, star: 0 } },
@@ -49,7 +53,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const count = (v: unknown, max = Number.MAX_SAFE_INTEGER): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, Math.floor(v))) : 0;
 
-function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, fallback: Loadout): Loadout {
+function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, fallback: Loadout, shop: Workshop): Loadout {
   if (!isObj(raw)) return cloneLoadout(fallback);
   const src = Array.isArray(raw.crests) ? raw.crests : [];
   const pick = (v: unknown): CrestId | null => unlocked.find((c) => c === v) ?? null;
@@ -64,6 +68,16 @@ function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, f
   };
   // 點數超過擁有的量（存檔被改過，或日後調整了規則）：全部退回重配
   if (validTree(raw.talents, talentBudget(dust))) out.talents = { ...raw.talents };
+  if (validEquipment(raw.equipment, forgeBudget(dust))) out.equipment = raw.equipment.map(p => p && { ...p });
+  // 配置只依編號從收藏還原，避免同件物品在三套配置中出現相異詞綴。
+  for (const key of ['forged', 'relic'] as const) {
+    const ref = raw[key];
+    if (!isObj(ref)) continue;
+    const item = shop.items.find(t => t.id === ref.id);
+    if (!item) continue;
+    if (key === 'forged' && item.kind === 'weapon' && item.base === out.weapon) out.forged = copyItem(item);
+    if (key === 'relic' && item.kind === 'relic') out.relic = copyItem(item);
+  }
   if (pointsUsed(out) > pointsFor(dust)) out.points = { edge: 0, grit: 0, star: 0 };
   return out;
 }
@@ -81,13 +95,15 @@ export function readSave(raw: unknown): SaveData | null {
   // 舊存檔的武器是全角色共用，第一次讀取時沿用到每一組配置。
   const legacyWeapon = count(raw.weapon, T.weapons.length - 1);
   const presets = Array.isArray(raw.presets) ? raw.presets : [];
+  const workshop = readWorkshop(raw.workshop);
   const best = isObj(raw.best) && typeof raw.best.time === 'number' && raw.best.time > 0 ? { time: raw.best.time, stars: count(raw.best.stars, 3) } : null;
   return {
     v: 1,
     dust,
     gears: count(raw.gears),
     crests,
-    presets: base.presets.map((d, i) => readLoadout(presets[i], crests, dust, { ...d, weapon: legacyWeapon })),
+    workshop,
+    presets: base.presets.map((d, i) => readLoadout(presets[i], crests, dust, { ...d, weapon: legacyWeapon }, workshop)),
     active: count(raw.active, PRESET_COUNT - 1),
     lumi: count(raw.lumi, 2),
     forest,
@@ -144,11 +160,46 @@ export class Profile {
   equipWeapon(index: number): boolean {
     if (!Number.isInteger(index) || !T.weapons[index]) return false;
     this.loadout.weapon = index;
+    delete this.loadout.forged;
+    return true;
+  }
+
+  toggleTreasure(id: number): boolean {
+    const item = this.data.workshop.items.find(t => t.id === id);
+    if (!item) return false;
+    const key = item.kind === 'weapon' ? 'forged' : 'relic';
+    if (this.loadout[key]?.id === id) delete this.loadout[key];
+    else {
+      this.loadout[key] = copyItem(item);
+      if (key === 'forged') this.loadout.weapon = item.base;
+    }
     return true;
   }
 
   setEnchant(id: Loadout['enchant']): void {
     this.loadout.enchant = id;
+  }
+
+  equip(slot: number, set: SetId | null): void {
+    if (!Number.isInteger(slot) || !slots[slot] || (set !== null && !sets.includes(set))) return;
+    const gear = this.loadout.equipment ??= emptyEquipment();
+    gear[slot] = set && { set, rank: gear[slot]?.rank ?? 0 };
+  }
+
+  forge(slot: number, delta: 1 | -1): string {
+    if (!Number.isInteger(slot) || !slots[slot]) return '無效的部位';
+    const gear = this.loadout.equipment;
+    const p = gear?.[slot];
+    if (!gear || !p) return '請先穿戴裝備';
+    const next = gear.slice();
+    next[slot] = { ...p, rank: p.rank + delta };
+    if (!validEquipment(next, forgeBudget(this.data.dust))) return delta < 0 ? '已是基礎等級' : '已達上限或強化點不足';
+    this.loadout.equipment = next;
+    return '';
+  }
+
+  resetForge(): void {
+    for (const p of this.loadout.equipment ?? []) if (p) p.rank = 0;
   }
 
   addPoint(id: StatId, delta: 1 | -1): boolean {

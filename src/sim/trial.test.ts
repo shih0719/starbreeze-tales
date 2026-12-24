@@ -222,6 +222,9 @@ describe('trial flow', () => {
 
   it('killing the boss drops rewards and leads to the results', () => {
     const { world, p, trial } = jump(STAGE.boss);
+    const rewards: number[] = [];
+    world.bus.on('trainingLoot', () => rewards.push(-1));
+    world.bus.on('trialBank', e => rewards.push(e.gears));
     p.pos.set(0, 0, -80);
     run(world, 0.1);
     expect(trial.phase).toBe('boss');
@@ -233,6 +236,7 @@ describe('trial flow', () => {
     expect(world.boss).toBeNull();
     expect(world.enemies).toHaveLength(0); // 不會冒出訓練木樁
     expect(trial.result).toMatchObject({ stars: [true, true, true], gears: 1, dust: T.trial.dust.boss + 3 * T.trial.starBonus });
+    expect(rewards).toEqual([1]);
   });
 
   it('leaving at any point puts everything back to training', () => {

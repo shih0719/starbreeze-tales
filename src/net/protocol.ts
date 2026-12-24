@@ -1,4 +1,6 @@
 import { validTree } from '../progress/talents';
+import { equipmentRules, validEquipment } from '../progress/equipment';
+import { smithRules, validTreasure } from '../progress/smith';
 import { T } from '../tuning';
 import { CREST_IDS, ENCHANT_IDS, pointsUsed, type Loadout } from '../progress/build';
 import { also, int, list, nullable, num, obj, oneOf, pair, str, type Check } from './check';
@@ -10,7 +12,7 @@ import type { TrialResult } from '../sim/trial';
 // 房主與訪客之間的訊息格式。訊息是 JSON 文字，收到後一律先經過 decode 檢查。
 
 /** 訊息格式有不相容的改動時加 1 */
-export const PROTOCOL = 4;
+export const PROTOCOL = 6;
 
 /** 協定支援的人數上限（p1 固定是房主） */
 export const SLOTS = ['p1', 'p2', 'p3', 'p4'] as const;
@@ -73,13 +75,16 @@ export type HostMsg = Tagged<HostMsgs>;
 type Checks<M> = { [K in keyof M]: Check<M[K]> };
 
 export const loadoutCheck: Check<Loadout> = also(
-  obj<Omit<Loadout, 'talents'>>({
+  obj<Omit<Loadout, 'talents' | 'equipment' | 'forged' | 'relic'>>({
     weapon: int(0, T.weapons.length - 1),
     crests: pair(nullable(oneOf(...CREST_IDS))),
     enchant: nullable(oneOf(...ENCHANT_IDS)),
     points: obj({ edge: int(0, T.growth.statMax), grit: int(0, T.growth.statMax), star: int(0, T.growth.statMax) }),
   }),
-  (l: Loadout) => (l.talents === undefined || validTree(l.talents)) && pointsUsed(l) <= T.growth.maxPoints && (l.crests[0] === null || l.crests[0] !== l.crests[1]),
+  (l: Loadout) => (l.equipment === undefined || validEquipment(l.equipment)) &&
+    (l.forged === undefined || (validTreasure(l.forged) && l.forged.kind === 'weapon' && l.forged.base === l.weapon)) &&
+    (l.relic === undefined || (validTreasure(l.relic) && l.relic.kind === 'relic' && l.relic.id !== l.forged?.id)) &&
+    (l.talents === undefined || validTree(l.talents)) && pointsUsed(l) <= T.growth.maxPoints && (l.crests[0] === null || l.crests[0] !== l.crests[1]),
 );
 
 const slot = oneOf(...SLOTS);
@@ -151,7 +156,7 @@ export function helloVersion(data: string): number | null {
 export function tuningHash(): string {
   const { audio: _a, debug: _d, shakeScale: _s, ...rules } = T;
   let h = 0x811c9dc5;
-  for (const c of JSON.stringify(rules)) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  for (const c of JSON.stringify([rules, equipmentRules, smithRules])) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
   return h.toString(16);
 }
 

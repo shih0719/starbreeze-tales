@@ -19,6 +19,21 @@ function setup() {
 }
 
 describe('weapon trail', () => {
+  it('clears the previous tier immediately and restores plain weapon settings', () => {
+    const scene = new THREE.Scene();
+    const trail = new WeaponTrail(scene);
+    const mesh = scene.children[0].children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    trail.update(0.02, pose(0), false, REACH, 0xffffff);
+    trail.update(0.02, pose(1), true, REACH, 0xffcc00, 0.5, 3);
+    expect(mesh.material.uniforms.uDensity.value).toBe(1);
+    expect(mesh.geometry.drawRange.count).toBeGreaterThan(0);
+    trail.clear();
+    expect(mesh.geometry.drawRange.count).toBe(0);
+    trail.update(0.02, pose(0), true, REACH, 0xffffff);
+    expect(mesh.material.uniforms.uDensity.value).toBe(0.4);
+    expect(mesh.material.uniforms.uDetail.value).toBe(1);
+    trail.dispose();
+  });
   it('stays round when one frame covers a large angle', () => {
     const { trail, rim } = setup();
     trail.update(1 / 60, pose(-1), false, REACH, 0xffffff);

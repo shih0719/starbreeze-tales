@@ -124,6 +124,7 @@ export interface EventMap {
   pickup: { kind: 'dust' | 'gear'; amount: number; x: number; z: number };
   /** 帶回獎勵：通關，或離開試煉時已經通過的區域 */
   trialBank: { dust: number; gears: number };
+  trainingLoot: { enemy: number };
   trialFail: { stage: number };
   trialClear: { time: number; stars: number };
 }

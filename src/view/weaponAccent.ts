@@ -17,7 +17,7 @@ export class WeaponAccent extends THREE.Group {
   }
 
   /** t 從判定開始算起，停頓或取消時跟著角色動作一起停。 */
-  show(move: WeaponMove, spec: AttackSpec, t: number, color: number, heavy: boolean): void {
+  show(move: WeaponMove, spec: AttackSpec, t: number, color: number, heavy: boolean, coreColor = 0xfff7db): void {
     const u = t / (spec.active + (move.accent === 'stab' ? 0 : Math.min(spec.recovery * 0.45, heavy ? 0.22 : 0.12)));
     this.visible = u >= 0 && u < 1;
     if (!this.visible) return;
@@ -27,6 +27,7 @@ export class WeaponAccent extends THREE.Group {
     const reach = spec.range;
     const side = Math.sign(move.end.y) || 1;
     this.tint.color.setHex(color);
+    this.core.color.setHex(coreColor);
     this.tint.opacity = 0.8 * fade;
     this.core.opacity = 0.96 * fade;
     const line = (i: number, x: number, y: number, z: number, r: number, length: number) => {

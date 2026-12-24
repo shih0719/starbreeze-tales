@@ -5,6 +5,7 @@ import type { EventBus } from '../sim/events';
 import { LUMI_FORMS } from '../sim/lumi';
 import { COLOR, ELEMENT, type Fx } from '../render/fx';
 import { LINK_VARIANT } from '../progress/text';
+import { finishFor } from './weaponFinish';
 import type { CrestId } from '../tuning';
 import type { Hud } from '../ui/hud';
 import type { Sfx } from '../core/sfx';
@@ -22,6 +23,8 @@ export interface PresentationDeps {
   shake: (amount: number) => void;
   /** 本機操作的玩家 id（加入別人的房間時會改變） */
   localId: () => string;
+  /** 以出招者為準，區分角色自己的武器與隊友配置。 */
+  weaponTier?: (actor: string) => number | undefined;
   /** 單機時完美閃避會真的放慢邏輯時間；多人時只保留畫面效果 */
   singlePlayer: () => boolean;
   /** 鏡頭拉近（1 = 原本距離），持續秒數 */
@@ -64,8 +67,9 @@ export function attachPresentation(d: PresentationDeps): () => void {
       const fxv = { x: Math.sin(e.facing), z: Math.cos(e.facing) };
       if (e.shape === 'circle') {
         const c = { x: e.x + fxv.x * e.offset, z: e.z + fxv.z * e.offset };
-        fx.shockwave(c, e.range, COLOR.charge2, 0.4);
-        fx.shockwave(c, e.range * 0.6, COLOR.charge1, 0.3);
+        const finish = finishFor(d.weaponTier?.(e.actor));
+        fx.shockwave(c, e.range, finish?.glow ?? COLOR.charge2, 0.4);
+        fx.shockwave(c, e.range * 0.6, finish?.trail ?? COLOR.charge1, 0.3);
         shakeBy(e.actor, 0.25);
         if (T.debug.showHitboxes) fx.debugCircle(c, e.range, e.active);
       } else {
@@ -79,7 +83,9 @@ export function attachPresentation(d: PresentationDeps): () => void {
       if (e.source === 'player') {
         soundBy(e.attacker, () => sfx.hit(Math.min(1, e.damage / 50)));
         shakeBy(e.attacker, e.shake);
-        fx.spark(at(e.x, 1.1, e.z), e.wasBroken ? COLOR.star : COLOR.physical, e.heavy ? 14 : 8, e.heavy ? 9 : 7);
+        const tier = d.weaponTier?.(e.attacker);
+        if (tier !== undefined) fx.forgedImpact(at(e.x, 1.1, e.z), tier, e.heavy, e.wasBroken);
+        else fx.spark(at(e.x, 1.1, e.z), e.wasBroken ? COLOR.star : COLOR.physical, e.heavy ? 14 : 8, e.heavy ? 9 : 7);
       }
     }),
 
@@ -123,7 +129,8 @@ export function attachPresentation(d: PresentationDeps): () => void {
     }),
 
     bus.on('chargeLevel', (e) => {
-      const c = e.level === 2 ? COLOR.charge2 : COLOR.charge1;
+      const style = finishFor(d.weaponTier?.(e.actor));
+      const c = e.level === 2 ? style?.glow ?? COLOR.charge2 : style?.trail ?? COLOR.charge1;
       if (local(e.actor)) sfx.charge(e.level);
       fx.shockwave(e, e.level === 2 ? 2.2 : 1.5, c, 0.25);
       fx.spark(at(e.x, 1.2, e.z), c, 10, 4);

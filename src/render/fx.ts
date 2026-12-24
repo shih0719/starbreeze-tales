@@ -4,6 +4,7 @@ import type { Vec2 } from '../combat/shapes';
 import { DEG } from '../combat/shapes';
 import { lightningArrow, WeaponTrail, WindVortex } from './vfx';
 import { laneTelegraph, radialTelegraph } from './telegraph';
+import { finishes } from '../view/weaponFinish';
 
 // 短暫特效。全部以遊戲時間更新，所以頓幀時會一起凍結（增加打擊感）。
 
@@ -27,8 +28,8 @@ export const COLOR = {
 };
 
 export const ELEMENT = { fire: 0xff8a4c, ice: 0x7fe9ff, thunder: 0xffd91f };
-// 聯攜技的元素色用一般混色，避免在淺色地面上變白。
-const SOLID = new Set(Object.values(ELEMENT));
+// 聯攜元素色與星鍛光效用一般混色，避免在淺色地面上變白。
+const SOLID = new Set([...Object.values(ELEMENT), ...finishes.flatMap(f => [f.trail, f.glow])]);
 
 const sparkGeo = new THREE.OctahedronGeometry(0.09);
 const ghostGeo = new THREE.CapsuleGeometry(0.34, 0.5, 4, 10);
@@ -152,6 +153,43 @@ export class Fx {
       });
       mat.opacity = 1 - u * u;
     }, [mat]);
+  }
+
+  /** 以命中點為中心的一批碎片。葉片、冰晶、旋星與放射星芒分別採不同軌跡。 */
+  forgedImpact(pos: THREE.Vector3, tier: number, heavy: boolean, broken: boolean, scale = 1): void {
+    const style = finishes[tier];
+    const count = [6, 8, 10, 12][tier];
+    const mat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+    const batch = new THREE.InstancedMesh(sparkGeo, mat, count);
+    batch.scale.setScalar(scale);
+    batch.position.copy(pos);
+    batch.frustumCulled = false;
+    const part = new THREE.Object3D();
+    const color = new THREE.Color();
+    const phase = Math.random() * Math.PI;
+    const size = heavy ? 1.28 : 0.9;
+    for (let i = 0; i < count; i++) {
+      batch.setColorAt(i, color.setHex(broken && i % 2 ? COLOR.star : i % 3 === 0 ? style.light : style.trail));
+    }
+    this.timed(batch, heavy ? 0.36 : 0.27, u => {
+      const fade = 1 - u * u;
+      const sweep = 1 - (1 - u) ** 3;
+      for (let i = 0; i < count; i++) {
+        const a = i * Math.PI * 2 / count + (tier === 3 ? 0 : phase) + (tier === 2 ? sweep * 1.12 : 0);
+        const major = tier === 3 && i % 3 === 0;
+        const r = (0.1 + sweep * (major ? 0.64 : 0.42 + 0.21 * (i % 2))) * size;
+        const dx = Math.sin(a), dy = Math.cos(a);
+        const y = tier === 0 ? u * (0.8 - u * 1.05) : tier === 1 ? -u * u * 0.44 : 0;
+        part.position.set(dx * r, dy * r * 0.8 + y, -dy * r * 0.61 + 0.08 * (i % 2));
+        part.rotation.set(-0.65, 0, -a + (tier === 0 ? u * 4 : tier === 2 ? 0.62 : 0));
+        const w = (tier === 0 ? 0.72 : 0.46) * fade * size;
+        part.scale.set(w, (major ? 3.6 : tier === 1 ? 2.65 : 1.65) * fade * size, w);
+        part.updateMatrix();
+        batch.setMatrixAt(i, part.matrix);
+      }
+      batch.instanceMatrix.needsUpdate = true;
+      mat.opacity = fade;
+    }, [batch, mat]);
   }
 
   shockwave(pos: Vec2, radius: number, color: number, life = 0.32): void {

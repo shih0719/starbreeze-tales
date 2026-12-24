@@ -80,6 +80,7 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
   lampsDone: obj({ ...at, r: len }),
   pickup: obj({ kind: oneOf('dust', 'gear'), amount, ...at }),
   trialBank: obj({ dust: int(0, 1e5), gears: int(0, 100) }),
+  trainingLoot: obj(enemy),
   trialFail: obj({ stage: int(0, 3) }),
   trialClear: obj({ time: secs, stars: int(0, 3) }),
 };

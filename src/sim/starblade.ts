@@ -1,5 +1,6 @@
 import { T, type AttackSpec } from '../tuning';
 import type { Tree } from '../progress/talents';
+import { applyHeavy } from '../progress/build';
 import { areaDamage } from './effects';
 import type { PlayerSim } from './player';
 import type { SimWorld } from './world';
@@ -47,12 +48,11 @@ export class Starblade {
     this.proc('phantom', this.owner.pos);
   }
 
-  heavy(spec: AttackSpec): AttackSpec {
+  heavy(spec: AttackSpec, full = false): AttackSpec {
     const empowered = this.marks === 3;
     if (empowered) this.marks = 0;
     this.instant = false;
-    return { ...spec, damage: Math.round(spec.damage * (empowered ? 1.5 : 1)),
-      stagger: spec.stagger * [1, 1.1, 1.18, 1.25][this.tree.crush ?? 0] };
+    return applyHeavy(spec, this.tree.crush ?? 0, empowered, full ? this.owner.stats.heavyMul : 1);
   }
 
   damage(back: boolean): number {

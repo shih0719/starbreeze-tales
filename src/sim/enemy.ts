@@ -134,6 +134,7 @@ export abstract class EnemySim implements Hittable {
       this.cancelAttack();
       this.die();
       this.world.bus.emit('kill', at);
+      if (this.kind === 'boss' && !this.world.trial.active) this.world.bus.emit('trainingLoot', { enemy: this.id });
     } else {
       this.onHit(h, broke);
     }

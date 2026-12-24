@@ -3,10 +3,11 @@ import { EventBus } from '../sim/events';
 import type { EnchantId } from '../tuning';
 import { ELEMENT } from '../render/fx';
 import { attachPresentation, type PresentationDeps } from './presentation';
+import { finishes } from './weaponFinish';
 
 // 隊友的動作不能震動自己的鏡頭，音效也要比較小聲。
 
-function setup(localId = 'p1') {
+function setup(localId = 'p1', weaponTier?: PresentationDeps['weaponTier']) {
   const bus = new EventBus();
   const shakes: number[] = [];
   const sounds: [string, number][] = [];
@@ -32,7 +33,7 @@ function setup(localId = 'p1') {
   );
   attachPresentation({
     bus, sfx, fx, hud: quiet, time: { addSlowmo: (s: number) => slow.push(s) }, shake: (a: number) => shakes.push(a),
-    localId: () => localId, singlePlayer: () => false, cameraZoom: () => {},
+    localId: () => localId, weaponTier, singlePlayer: () => false, cameraZoom: () => {},
   } as unknown as PresentationDeps);
   return { bus, shakes, sounds, slow, visuals };
 }
@@ -82,6 +83,17 @@ describe('enchantments', () => {
 });
 
 describe('presentation in a party', () => {
+  it('keeps forged charge and heavy hits specific to the attacker', () => {
+    const { bus, visuals } = setup('p1', id => id === 'p2' ? 0 : undefined);
+    attack(bus, 'p1');
+    expect(visuals.some(row => row[0] === 'forgedImpact')).toBe(false);
+    visuals.length = 0;
+    attack(bus, 'p2', 'ice');
+    bus.emit('chargeLevel', { actor: 'p2', x: 0, z: 0, level: 1 });
+    expect(visuals).toContainEqual(['forgedImpact', 0, true, false]);
+    expect(visuals).toContainEqual(['shockwave', 2, finishes[0].glow, 0.4]);
+    expect(visuals).toContainEqual(['shockwave', 1.5, finishes[0].trail, 0.25]);
+  });
   it('own actions shake the camera at full volume', () => {
     const { bus, shakes, sounds } = setup();
     act(bus, 'p1');

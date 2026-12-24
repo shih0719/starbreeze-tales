@@ -12,6 +12,9 @@ import { playerMotion } from './playerMotion';
 import { combatClips, combatMotion } from './combatMotion';
 import { DAGGER_TIP, weaponMoves, type Pose } from './weaponMotion';
 import { WeaponAccent } from './weaponAccent';
+import { ForgedWeapon } from './forgedWeapon';
+import { ChargeSeal } from './chargeSeal';
+import { finishFor } from './weaponFinish';
 import { daggerStab } from './daggerStab';
 
 // 緹婭的畫面層：讀取 PlayerSim 的狀態來擺姿勢，訂閱事件做閃光。不修改任何邏輯狀態。
@@ -75,6 +78,9 @@ export class PlayerView {
   private readonly chargeRing: THREE.Mesh;
   private readonly chargeMat: THREE.MeshBasicMaterial;
   private readonly chargeLines = new THREE.Group();
+  private readonly seal = new ChargeSeal();
+  private readonly threadMaterial = new THREE.MeshBasicMaterial({ color: 0xffedab, depthWrite: false });
+  private forged?: ForgedWeapon;
   private readonly mats: THREE.MeshToonMaterial[] = [];
   private readonly weaponMeshes = new Map<WeaponId, THREE.Group>();
   private readonly unsubs: (() => void)[] = [];
@@ -84,7 +90,7 @@ export class PlayerView {
   private turn = 0;
   private readonly blade = { pos: new THREE.Vector3(), yaw: 0, pitch: 0 };
 
-  private shownWeapon = -1;
+  private shownWeapon?: WeaponId;
   private pose: Pose = { ...REST };
   private poseFrom: Pose = { ...REST };
   private lastSpec: AttackSpec | null = null;
@@ -150,9 +156,8 @@ export class PlayerView {
     this.buildWeapons(m);
     this.pivot.add(this.aura);
     // 蓄力光絲沿武器往尖端聚攏，升階時逐對增加。
-    const chargeLineMat = new THREE.MeshBasicMaterial({ color: 0xffedab, depthWrite: false });
     const lineGeo = new THREE.OctahedronGeometry(1);
-    for (let i = 0; i < 6; i++) this.chargeLines.add(new THREE.Mesh(lineGeo, chargeLineMat));
+    for (let i = 0; i < 6; i++) this.chargeLines.add(new THREE.Mesh(lineGeo, this.threadMaterial));
     this.pivot.add(this.chargeLines);
     this.body.add(this.pivot);
 
@@ -169,7 +174,7 @@ export class PlayerView {
     this.chargeRing.position.y = 0.05;
     this.chargeRing.visible = false;
 
-    this.group.add(this.body, this.chargeRing, this.accent);
+    this.group.add(this.body, this.chargeRing, this.accent, this.seal);
     scene.add(this.group);
     this.trail = new WeaponTrail(scene);
 
@@ -177,7 +182,8 @@ export class PlayerView {
       bus.on('chargeLevel', (e) => {
         if (e.actor !== sim.id) return;
         this.chargeMat.color.setHex(e.level === 2 ? COLOR.charge2 : COLOR.charge1);
-        this.flash(e.level === 2 ? 0xfff2b0 : 0xffd166, 0.12);
+        const finish = finishFor(sim.loadout.forged?.tier);
+        this.flash(finish ? (e.level === 2 ? finish.light : finish.glow) : e.level === 2 ? 0xfff2b0 : 0xffd166, 0.12);
       }),
       bus.on('hurt', (e) => {
         if (e.actor === sim.id) this.flash(0xff5a6a, 0.2);
@@ -284,10 +290,19 @@ export class PlayerView {
     const sim = this.sim;
     this.time += dt;
 
-    if (sim.weaponIndex !== this.shownWeapon) {
-      this.shownWeapon = sim.weaponIndex;
-      for (const [id, g] of this.weaponMeshes) g.visible = id === sim.weapon.id;
-      if (sim.weapon.id === 'dagger') this.pose = { ...DAGGER_READY };
+    // 只需底型和品質，不逐幀重建星鍛武器的名稱與傷害資料。
+    const kind = T.weapons[sim.weaponIndex].id;
+    const tier = sim.loadout.forged?.tier;
+    if (kind !== this.shownWeapon || tier !== this.forged?.tier) {
+      const changedType = kind !== this.shownWeapon;
+      this.shownWeapon = kind;
+      this.forged?.dispose();
+      this.forged = tier === undefined ? undefined : new ForgedWeapon(kind, tier);
+      if (this.forged) this.pivot.add(this.forged);
+      this.trail.clear();
+      for (const [id, g] of this.weaponMeshes) g.visible = !this.forged && id === kind;
+      if (changedType) this.pose = { ...(kind === 'dagger' ? DAGGER_READY : REST) };
+      this.threadMaterial.color.setHex(this.forged?.style.light ?? 0xffedab);
     }
 
     // 新的一招或開始蓄力時，記下目前姿勢作為起點
@@ -295,8 +310,8 @@ export class PlayerView {
       this.poseFrom = { ...this.pose };
       this.lastSpec = sim.spec;
     }
-    const moves = weaponMoves[sim.weapon.id];
-    const rest = sim.weapon.id === 'dagger' ? DAGGER_READY : REST;
+    const moves = weaponMoves[kind];
+    const rest = kind === 'dagger' ? DAGGER_READY : REST;
     if (sim.state === 'charge' && this.lastState !== 'charge') {
       this.chargeMat.color.setHex(moves.heavy.color);
     }
@@ -350,7 +365,7 @@ export class PlayerView {
         const lift = THREE.MathUtils.smoothstep(sim.chargeT, 0, 0.24);
         this.pose = windPose(this.poseFrom, wind, lift);
         if (sim.chargeLv === 2) this.pose.x += Math.sin(sim.chargeT * 44) * 0.024;
-        lean = sim.weapon.id === 'hammer' ? -0.15 : sim.weapon.id === 'dagger' ? 0.2 : 0;
+        lean = kind === 'hammer' ? -0.15 : kind === 'dagger' ? 0.2 : 0;
         squash = 0.97 - sim.chargeLv * 0.02;
         const pulse = 1 + Math.sin(sim.chargeT * 18) * 0.06;
         this.chargeRing.scale.setScalar((1 + sim.chargeLv * 0.35) * pulse);
@@ -448,7 +463,7 @@ export class PlayerView {
         break;
       }
       case 'move':
-        approach(sim.weapon.id === 'dagger' ? DAGGER_READY : RUN_POSE, 14);
+        approach(kind === 'dagger' ? DAGGER_READY : RUN_POSE, 14);
         break;
       default:
         approach(rest, 14);
@@ -502,8 +517,9 @@ export class PlayerView {
     this.group.rotation.y = facing;
     // 只跟隨右手的位置，武器角度仍由攻擊姿勢決定。
     if (this.grip.parent) this.body.worldToLocal(this.grip.getWorldPosition(this.pivot.position));
-    if (combat && (sim.state === 'attack' || sim.state === 'heavy')) this.keepBladeAboveGround();
-    this.updateTrail(dt, facing, cut);
+    if (combat && (sim.state === 'attack' || sim.state === 'heavy')) this.keepBladeAboveGround(kind);
+    this.updateTrail(dt, facing, cut, kind);
+    this.forged?.animate(sim.hitstop > 0 ? 0 : dt, cut > 0 ? 1 : sim.state === 'charge' ? 0.32 + sim.chargeLv * 0.34 : 0);
 
     // 閃避、疾踏與星裂衝的殘影
     const rushing = sim.crest.passing || (crest?.id === 'starRush' && sim.t < crest.moveTime);
@@ -524,18 +540,18 @@ export class PlayerView {
     if (this.flashT > 0) this.flashT -= dt;
     const k = Math.min(1, Math.max(0, this.flashT) / 0.15);
     for (const mat of this.mats) mat.emissive.copy(this.flashColor).multiplyScalar(k);
-    this.updateCharge();
+    this.updateCharge(kind);
   }
 
   /** 下劈到地面後改沿側面收刀，避免刀尖從地下繞回身後。 */
-  private keepBladeAboveGround(): void {
-    const [z, length] = AURA[this.sim.weapon.id];
+  private keepBladeAboveGround(kind: WeaponId): void {
+    const [z, length] = AURA[kind];
     const limit = Math.asin(THREE.MathUtils.clamp((this.pivot.position.y - TRAIL_LIFT) / (z + length / 2), 0, 1));
     const { x, y } = this.pose;
     if (x <= limit || x >= Math.PI - limit) return;
     const u = THREE.MathUtils.smoothstep(x, Math.max(limit, SWING_POSES.v.end.x), Math.PI - limit);
     const spec = this.sim.spec!;
-    const moves = weaponMoves[this.sim.weapon.id];
+    const moves = weaponMoves[kind];
     const poses = this.sim.state === 'heavy' ? moves.heavy : moves[spec.swing];
     const side = this.sim.t < spec.startup ? poses.wind.y : poses.end.y;
     this.pivot.rotation.x = limit;
@@ -543,9 +559,9 @@ export class PlayerView {
   }
 
   /** 刀光畫到攻擊判定的邊緣，所以比武器本身長 */
-  private updateTrail(dt: number, facing: number, range: number): void {
+  private updateTrail(dt: number, facing: number, range: number, kind: WeaponId): void {
     const { sim, blade } = this;
-    const [z, len] = AURA[sim.weapon.id];
+    const [z, len] = AURA[kind];
     const reach = Math.max(range, z + len / 2);
     this.pivot.getWorldPosition(blade.pos);
     this.turn += angleDiff(facing, this.turn);
@@ -556,23 +572,30 @@ export class PlayerView {
     blade.pitch = flat ? Math.min(this.pose.x, Math.asin(THREE.MathUtils.clamp((height - TRAIL_LIFT) / reach, -1, 1))) : this.pose.x;
     // 劈到底時與武器重合，越往上越偏
     blade.yaw = this.turn + this.pose.y + (flat ? 0 : (SWING_POSES.v.end.x - this.pose.x) * TRAIL_TILT);
-    const moves = weaponMoves[sim.weapon.id];
+    const moves = weaponMoves[kind];
     const move = swinging ? (sim.state === 'heavy' ? moves.heavy : moves[sim.spec!.swing]) : null;
-    const color = move?.color ?? (sim.state === 'link' ? LUMI_FORMS[sim.linkForm].color : COLOR.trailHeavy);
+    const finish = move ? this.forged?.style : undefined;
+    const color = finish?.trail ?? move?.color ?? (sim.state === 'link' ? LUMI_FORMS[sim.linkForm].color : COLOR.trailHeavy);
     const width = (move?.width ?? 0.62) + (sim.state === 'heavy' ? sim.chargeLv * 0.08 : 0);
     if (move && sim.spec) {
       const anchor = move.accent === 'stab' ? this.pivot : this.group;
       if (this.accent.parent !== anchor) anchor.add(this.accent);
-      this.accent.show(move, sim.spec, sim.t - sim.spec.startup, color, sim.state === 'heavy');
+      this.accent.show(move, sim.spec, sim.t - sim.spec.startup, color, sim.state === 'heavy', finish?.light);
     }
-    this.trail.update(sim.hitstop > 0 ? 0 : dt, blade, range > 0 && move?.accent !== 'stab', reach, color, width);
+    this.trail.update(sim.hitstop > 0 ? 0 : dt, blade, range > 0 && move?.accent !== 'stab', reach, color, width, move ? this.forged?.tier : undefined);
   }
 
-  private updateCharge(): void {
+  private updateCharge(kind: WeaponId): void {
     const { sim } = this;
-    this.chargeLines.visible = this.aura.visible = sim.state === 'charge';
-    if (!this.aura.visible) return;
-    const [z, len, w] = AURA[sim.weapon.id];
+    this.chargeLines.visible = sim.state === 'charge';
+    this.seal.visible = false;
+    this.aura.visible = this.chargeLines.visible && !this.forged;
+    if (!this.chargeLines.visible) return;
+    if (this.forged) {
+      this.chargeRing.visible = false;
+      this.seal.show(this.forged.style, this.forged.tier, sim.chargeT, sim.chargeLv, this.chargeRing.scale.x);
+    }
+    const [z, len, w] = AURA[kind];
     this.chargeLines.children.forEach((line, i) => {
       line.visible = i < (sim.chargeLv + 1) * 2;
       const u = (sim.chargeT * 1.9 + Math.floor(i / 2) / 3) % 1;
@@ -582,10 +605,11 @@ export class PlayerView {
       const k = Math.sin(Math.PI * u);
       line.scale.set(0.035 * k, 0.035 * k, len * 0.15 * k);
     });
+    if (this.forged) return;
     this.aura.position.z = z;
     this.aura.scale.set(w * 1.25, 0.2, len);
     const mat = this.aura.material as THREE.MeshBasicMaterial;
-    mat.color.setHex(weaponMoves[sim.weapon.id].heavy.color);
+    mat.color.setHex(weaponMoves[kind].heavy.color);
     mat.opacity = 0.25 + sim.chargeLv * 0.18 + Math.sin(this.time * 5) * 0.06;
   }
 
@@ -598,6 +622,7 @@ export class PlayerView {
     for (const u of this.unsubs) u();
     this.group.removeFromParent();
     this.trail.dispose();
+    this.forged?.dispose();
     this.group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       if (o instanceof THREE.SkinnedMesh) skeletons.add(o.skeleton);

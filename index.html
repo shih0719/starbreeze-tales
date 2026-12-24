@@ -156,6 +156,106 @@
       #camp-desc p { margin: 2px 0 0; color: #5a5075; font-weight: 600; }
       #camp-desc em { font-style: normal; font-weight: 800; color: #d23c4e; margin-left: 10px; }
       #camp-actions { grid-template-columns: repeat(3, 1fr); margin-top: 10px; }
+      #camp-actions.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+      #camp #camp-actions.five button { padding-inline: 1px; }
+      #camp .smith-entry, #camp .smith-go { background: #ffe3b3; border-color: #bc7530; }
+      #camp-workshop { font-size: 13px; font-weight: 700; }
+      #camp-workshop [hidden] { display: none; }
+      #camp .card:has(#camp-workshop:not([hidden])) #camp-owned,
+      #camp .card:has(#camp-workshop:not([hidden])) #camp-owned + h3 { display: none; }
+      #camp .card:has(#camp-workshop:not([hidden])) #camp-presets { margin-top: 7px; }
+      #ingredients, #smith-odds { grid-template-columns: repeat(4,minmax(0,1fr)); }
+      #camp #ingredients button { padding-inline: 0; }
+      #recipe { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 0; }
+      #recipe b { border-radius: 10px; background: #fff0d4; border: 2px dashed #e4b570; min-width: 23%; text-align: center; padding: 7px 0; color: #774013; }
+      #smith-odds { text-align: center; padding: 9px 0; border-radius: 10px; background: #f4f1fa; font-variant-numeric: tabular-nums; }
+      #smith-odds p { grid-column: 1 / -1; margin: 0; line-height: 1.7; }
+      #smith-controls, #bag-filter, #bag-pages { grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: 8px; text-align: center; align-items: center; }
+      #smith-result, #worn { line-height: 1.6; border-radius: 10px; padding: 7px 12px; margin-top: 8px; background: #fff2dc; }
+      #camp-workshop .tier-0 { color: #376747; }
+      #camp-workshop .tier-1 { color: #1a5796; }
+      #camp-workshop .tier-2 { color: #803895; }
+      #camp-workshop .tier-3 { color: #a44909; }
+      #tree-tabs.workshop-tabs, #display-modes { grid-template-columns: repeat(3, minmax(0,1fr)); }
+      #display-weapons, #display-tiers { grid-template-columns: repeat(4,minmax(0,1fr)); }
+      #armory .grid { margin-top: 8px; }
+      #camp #armory button { padding: 5px 0; border-width: 2px; }
+      #camp #display-tiers .on { border-color: currentColor; }
+      #camp #display-tiers .tier-0.on { background: #d9f5e3; }
+      #camp #display-tiers .tier-1.on { background: #d8eeff; }
+      #camp #display-tiers .tier-2.on { background: #f5deff; }
+      #camp #display-tiers .tier-3.on { background: #ffebbb; }
+      #weapon-stage {
+        margin-top: 10px; position: relative; height: clamp(208px, 33vh, 300px);
+        display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
+        border-radius: 15px; overflow: hidden; isolation: isolate;
+        background: radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--shine) 16%, #292641), #191831 78%);
+      }
+      #weapon-stage:before, #weapon-stage:after {
+        content: ''; pointer-events: none; position: absolute; left: 50%; top: 50%; z-index: -1;
+        height: 78%; aspect-ratio: 1; border: 1px solid var(--shine); border-radius: 50%; opacity: .19;
+        transform: translate(-50%, -50%); box-shadow: 0 0 0 8px #ffffff1a, 0 0 0 24px #ffffff0d;
+      }
+      #weapon-stage:after { height: 73%; border: 2px dotted var(--shine); box-shadow: none; }
+      #weapon-stage.charging:before, #weapon-stage.charging:after { display: none; }
+      #forge-model { display: block; width: 100%; height: 100%; min-height: 0; touch-action: none; cursor: grab; }
+      #forge-model:active { cursor: grabbing; }
+      #weapon-stage header, #weapon-stage footer {
+        padding-inline: 14px; display: flex; align-items: center; justify-content: space-between;
+        pointer-events: none; font-size: 12px; color: #dfd9f0; font-weight: 600;
+      }
+      #weapon-stage header { padding-top: 8px; }
+      #weapon-stage footer { padding-bottom: 8px; justify-content: flex-end; }
+      #display-name { color: var(--shine); font-weight: 900; font-size: 15px; }
+      @media(max-width: 480px) {
+        #camp #tree-tabs.workshop-tabs button, #camp #armory button { font-size: 11px; padding: 5px 0; }
+        #camp #display-tiers button { letter-spacing: -.5px; }
+      }
+      #bag-items { margin-top: 8px; }
+      #camp #bag-items button { text-align: left; padding: 4px 10px; }
+      #camp-workshop:not([hidden]) ~ #camp-actions { position: sticky; bottom: 0; background: #fffdf8; padding: 4px 0; }
+      #camp-workshop:not([hidden]) ~ #camp-desc { margin-top: 8px; min-height: 84px; }
+      #camp-workshop:has(#armory:not([hidden])) ~ #camp-desc { min-height: 70px; font-size: 12px; line-height: 1.4; }
+      #camp-workshop:has(#armory:not([hidden])) ~ #camp-actions { position: static; margin-top: 5px; padding: 0; }
+      #camp .card:has(#armory:not([hidden])) #camp-presets button { padding: 3px 2px; }
+      #camp-equipment { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+      #ability-sheet, #set-list { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px 8px; }
+      #ability-sheet { background: #f1ecfa; border-radius: 12px; padding: 8px 12px; color: #65577e; }
+      #ability-sheet div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px; padding-right: 6px; }
+      #ability-sheet b { color: #35274f; }
+      #camp-equipment .ember { --tone: #9b422b; --wash: #ffe1ce; }
+      #camp-equipment .grove { --tone: #216753; --wash: #d6f4df; }
+      #camp-equipment .sky { --tone: #364e9c; --wash: #dce9ff; }
+      #equipment-grid > div { display: grid; align-items: center; grid-template-columns: 38px repeat(3,minmax(0,1fr)) 32px 32px; gap: 6px; margin-bottom: 6px; }
+      #equipment-grid b { text-align: center; }
+      #equipment-grid small { display: block; }
+      #camp #equipment-grid button { padding: 3px 0; border-width: 2px; font-size: 13px; }
+      #camp #equipment-grid button.on { background: var(--wash); color: var(--tone); border-color: var(--tone); }
+      #camp #equipment-grid button.on small { color: inherit; }
+      #camp #equipment-grid .forge { font-size: 17px; }
+      #set-list > div { background: var(--wash); border-radius: 10px; padding: 6px 10px; }
+      #set-list span { display: block; color: #615e70; font-size: 12px; }
+      #set-list b, #set-list .lit { color: var(--tone); font-weight: 900; }
+      #set-list .lit::before { content: '✓ '; }
+      body:has(#camp.show) .lil-gui.root { visibility: hidden; }
+      #camp-equipment:not([hidden]) ~ #camp-desc { min-height: 96px; margin-top: 7px; }
+      #camp-equipment:not([hidden]) ~ #camp-desc span, #camp-workshop:not([hidden]) ~ #camp-desc span { white-space: nowrap; display: inline-block; margin-right: 10px; }
+      #camp-equipment:not([hidden]) ~ #camp-actions { position: sticky; bottom: -1px; background: #fffdf8; padding: 4px 0; margin-top: 4px; }
+      @media (max-height: 830px), (max-width: 540px) {
+        #camp .card:has(#camp-equipment:not([hidden])) #camp-owned,
+        #camp .card:has(#camp-equipment:not([hidden])) #camp-owned + h3 { display: none; }
+        #camp .card:has(#camp-equipment:not([hidden])) #camp-presets { margin-top: 8px; }
+        #camp .card:has(#camp-equipment:not([hidden])) { padding-block: 10px; }
+        #camp #camp-equipment h3 { margin-top: 6px; }
+        #camp-equipment:not([hidden]) ~ #camp-desc { padding: 6px 10px; font-size: 12px; line-height: 1.35; }
+      }
+      @media(max-width: 540px) {
+        #camp-equipment, #camp #equipment-grid button, #camp-actions.five button, #camp-workshop, #camp #camp-workshop button { font-size: 11px; }
+        #camp-actions.five, #camp-workshop .grid { gap: 4px; }
+        #camp #equipment-grid small, #set-list span { font-size: 10px; }
+        #equipment-grid > div { grid-template-columns: 24px repeat(3,minmax(0,1fr)) 26px 26px; gap: 4px; }
+        #set-list > div, #camp-actions.five button { padding: 5px 2px; }
+      }
       #camp-actions button:first-child { background: #d1f3f6; border-color: #69b9c7; }
       #blade-status { float: right; font-size: 12px; color: #64518e; }
       #blade-status.ready { color: #953965; background: #ffe9a8; border-radius: 6px; padding: 0 5px; }
@@ -366,6 +466,14 @@
       #help b { display: inline-block; min-width: 92px; }
       #help kbd { background: #3b3150; color: #fff; border-radius: 4px; padding: 0 5px; font-size: 12px; font-family: inherit; }
       #help label { font-size: 12px; color: #6a5f88; }
+      /* 讓畫面中央的武器和蓄力紋樣避開操作說明。 */
+      @media (max-width: 1100px), (max-height: 720px) {
+        #help {
+          max-width: clamp(220px, 50vw - 110px, 400px); max-height: max(120px, 100vh - 370px); overflow-y: auto;
+          font-size: 12px; line-height: 1.5; padding: 7px 10px;
+        }
+        #help b { min-width: 78px; }
+      }
       #practice {
         position: absolute; right: 20px; bottom: 18px; width: 262px; pointer-events: auto;
         padding: 10px 12px 12px; border: 3px solid #3b3150; border-radius: 16px;
@@ -441,7 +549,7 @@
         <div><b>武技紋章</b><kbd>U</kbd> <kbd>I</kbd> / 滑鼠側鍵 / <kbd>LT</kbd> <kbd>B</kbd></div>
         <div><b>閃避</b><kbd>Space</kbd> / <kbd>Shift</kbd> / <kbd>A</kbd></div>
         <div><b>扶起隊友</b>按住 <kbd>H</kbd> / <kbd>Y</kbd></div>
-        <div><b>營地</b><kbd>Tab</kbd> / 十字鍵下：武器裝備、技能樹、附魔、配點</div>
+        <div><b>營地</b><kbd>Tab</kbd> / 十字鍵下　鍛造、圖鑑、裝備與養成</div>
         <div><b>訓練</b><kbd>T</kbd> 雜兵戰、<kbd>B</kbd> Boss 戰（<kbd>Back</kbd> / <kbd>L3</kbd>）</div>
         <div><b>單人探索</b><kbd>M</kbd> 蕨光之森</div>
         <div><b>試煉</b><kbd>G</kbd> / <kbd>R3</kbd> 進入；試煉中為暫停（或 <kbd>Esc</kbd>）</div>
@@ -473,8 +581,41 @@
             <p>普攻第三段、蓄力重擊命中或完美閃避獲得一層星紋。滿三層時下次重擊增傷 50%。</p>
             <div class="grid" id="tree-grid"></div>
           </section>
+          <section id="camp-workshop" hidden>
+            <section id="armory" hidden>
+              <div class="grid" id="display-weapons"></div>
+              <div class="grid" id="display-tiers"></div>
+              <div id="weapon-stage">
+                <header><b id="display-name"></b><span id="display-count"></span></header>
+                <canvas id="forge-model" role="img"></canvas>
+                <footer>拖曳旋轉</footer>
+              </div>
+              <div class="grid" id="display-modes"></div>
+            </section>
+            <section id="atelier" hidden>
+              <h3>素材庫<span>投入三份 · 可重複</span></h3>
+              <div class="grid" id="ingredients"></div>
+              <div id="recipe"></div>
+              <div class="grid" id="smith-odds"></div>
+              <div class="grid" id="smith-controls"></div>
+              <div id="smith-result" aria-live="polite"></div>
+            </section>
+            <section id="vault" hidden>
+              <div id="worn"></div>
+              <div class="grid" id="bag-filter"></div>
+              <div class="grid" id="bag-items"></div>
+              <div class="grid" id="bag-pages"></div>
+            </section>
+          </section>
+          <section id="camp-equipment" hidden>
+            <h3>能力與單擊預估<span>正面 · 無星紋、星碎與追擊</span></h3>
+            <div id="ability-sheet"></div>
+            <h3>裝備與強化<span id="forge-budget"></span></h3>
+            <div id="equipment-grid"></div>
+            <div id="set-list"></div>
+          </section>
           <section id="camp-gear">
-          <h3>武器裝備<span>每組配置裝備一把</span></h3>
+          <h3>基礎武器<span id="current-weapon"></span></h3>
           <div class="grid" id="camp-weapons"></div>
           <h3>武器附魔</h3>
           <div class="grid" id="camp-enchants"></div>

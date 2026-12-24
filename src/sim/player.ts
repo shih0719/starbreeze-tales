@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { T, makeAttack, type AttackSpec, type CrestId, type LinkDef, type LinkHitDef, type WeaponDef } from '../tuning';
 import type { HitResult, Hittable } from '../core/types';
-import { EMPTY_LOADOUT, cloneLoadout, deriveStats, type BuildStats, type Loadout } from '../progress/build';
+import { EMPTY_LOADOUT, applyPower, cloneLoadout, loadoutStats, type Loadout } from '../progress/build';
 import { applyWeapon } from '../combat/weapons';
+import { weaponFor } from '../progress/smith';
 import { angleDiff, angleTo, circleHit, DEG, dist, facingVec, sectorHit, type Vec2 } from '../combat/shapes';
 import { Starblade, lightMove } from './starblade';
 import { CrestCtl } from './crest';
@@ -47,7 +48,7 @@ export class PlayerSim implements Targetable {
   facing = Math.PI;
   /** 目前的配置與換算出的能力；用 setLoadout 更換 */
   loadout: Loadout = cloneLoadout(EMPTY_LOADOUT);
-  stats: BuildStats = deriveStats(EMPTY_LOADOUT.points);
+  stats = loadoutStats(EMPTY_LOADOUT);
   readonly crest: CrestCtl;
   /** 雷附魔：下一擊落雷的剩餘時間 */
   thunderT = 0;
@@ -126,7 +127,7 @@ export class PlayerSim implements Targetable {
   }
 
   get weapon(): WeaponDef {
-    return T.weapons[this.weaponIndex];
+    return weaponFor(this.loadout);
   }
 
   get maxHp(): number {
@@ -140,17 +141,14 @@ export class PlayerSim implements Targetable {
   /** 換上一套配置：HP 依比例換算，紋章冷卻歸零 */
   setLoadout(l: Loadout): void {
     const ratio = this.hp / this.maxHp;
-    if (l.weapon !== this.weaponIndex && ['charge', 'attack', 'heavy'].includes(this.state)) {
+    if ((l.weapon !== this.weaponIndex || l.forged?.id !== this.loadout.forged?.id) && ['charge', 'attack', 'heavy'].includes(this.state)) {
       this.enter('idle');
       this._spec = null;
       this.bufAttack = this.bufHeavy = 0;
     }
     this.loadout = cloneLoadout(l);
-    this.stats = deriveStats(l.points);
+    this.stats = loadoutStats(l);
     this.resetBlade();
-    const tree = this.blade.tree;
-    this.stats.maxHp = Math.round(this.stats.maxHp * [1, 1.04, 1.07, 1.10][tree.vigor ?? 0]);
-    this.stats.perfectBonus += (tree.sense ?? 0) * 0.015;
     this.hp = Math.round(this.maxHp * ratio);
     this.resonance = Math.min(this.resonance, this.stats.maxResonance);
     this.thunderT = 0;
@@ -158,11 +156,9 @@ export class PlayerSim implements Targetable {
     this.crest.reset();
   }
 
-  /** 把三維的倍率套到招式上 */
+  /** 套用三維、裝備及雙人閃避增益 */
   powered(spec: AttackSpec): AttackSpec {
-    const { damageMul, staggerMul } = this.stats;
-    const boost = this.boostT > 0 ? T.coop.dodgeDamage : 1;
-    return { ...spec, damage: Math.round(spec.damage * damageMul * boost), stagger: spec.stagger * staggerMul };
+    return applyPower(spec, this.stats, this.boostT > 0 ? T.coop.dodgeDamage : 1);
   }
 
   get inCombat(): boolean {
@@ -597,7 +593,8 @@ export class PlayerSim implements Targetable {
     if (this.bufDodge > 0 && this.dodgeCd <= 0) return this.startDodge(mv);
 
     if (!heavyDown) {
-      this.startSwing(this.blade.heavy(this.powered(applyWeapon(T.heavy.levels[this.chargeLv], this.weapon))), true, mv);
+      const swing = this.blade.heavy(this.powered(applyWeapon(T.heavy.levels[this.chargeLv], this.weapon)), this.chargeLv === 2);
+      this.startSwing(swing, true, mv);
       this.enter('heavy');
       return;
     }
@@ -793,6 +790,7 @@ export class PlayerSim implements Targetable {
     const cx = this.pos.x + f.x * h.offset;
     const cz = this.pos.z + f.z * h.offset;
     const spec = this.powered(makeAttack({ name: def.name, damage: h.damage, stagger: h.stagger, hitstop: h.hitstop, knockback: h.final ? 1.2 : 0.4 }));
+    spec.damage = Math.round(spec.damage * this.stats.linkMul);
     const en = this.loadout.enchant;
     const bolts: Vec2[] = [];
     for (const tg of this.world.targets) {

@@ -13,6 +13,8 @@ import { PracticePanel, trainingDummy } from './ui/practice';
 import { Profile, newSave, pointsFor } from './progress/profile';
 import { loadSave, writeSave } from './progress/save';
 import { CREST_IDS } from './progress/build';
+import { forgeBudget } from './progress/equipment';
+import { bossLoot, itemName, itemText, materials } from './progress/smith';
 import { CREST_ICON, ENCHANT_ICON, ENCHANT_NAME } from './progress/text';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './sim/world';
 import { DummySim } from './sim/dummy';
@@ -113,6 +115,10 @@ attachPresentation({
     shakeAmt = Math.max(shakeAmt, a * T.shakeScale);
   },
   localId: () => player.id,
+  weaponTier: (id) => {
+    const p = world.players.find(actor => actor.id === id);
+    return p?.state === 'link' || p?.state === 'skill' ? undefined : p?.loadout.forged?.tier;
+  },
   singlePlayer: () => !coop(),
   cameraZoom: (scale, seconds) => {
     zoomTarget = scale;
@@ -245,11 +251,14 @@ const loaded = loadSave();
 const profile = new Profile(loaded.data);
 let saveFailed = false;
 
-function save(): void {
+function save(): boolean {
   profile.data.lumi = lumi.formIndex;
-  if (writeSave(profile.data) || saveFailed) return;
-  saveFailed = true;
-  hud.banner('無法寫入存檔，進度不會保留', 'info');
+  if (writeSave(profile.data)) return true;
+  if (!saveFailed) {
+    saveFailed = true;
+    hud.banner('無法寫入存檔，進度不會保留', 'info');
+  }
+  return false;
 }
 
 /** 把目前的配置套到角色身上並存檔 */
@@ -260,15 +269,30 @@ function applyLoadout(): void {
   save();
 }
 
-const camp = new Camp(profile, applyLoadout);
+const camp = new Camp(profile, applyLoadout, save);
 world.bus.on('lumiForm', (e) => {
   if (e.owner === player.id) save();
 });
 
 /** 這次試煉帶回的獎勵換到幾點配點（結算畫面用） */
 let gainedPoints = 0;
+let gainedForge = 0;
+let trialTreasure = '';
+function collectKaronLoot(trial: boolean) {
+  const { drops, relic } = bossLoot(profile.data.workshop, trial);
+  const loot = drops.map(i => materials[i]).join('、');
+  return loot + (relic ? '　' + itemName(relic) + (trial ? '<br>' + itemText(relic) : '') : '');
+}
+world.bus.on('trainingLoot', () => {
+  const reward = collectKaronLoot(false);
+  hud.banner('卡隆擊破！' + reward, 'link');
+  save();
+});
 world.bus.on('trialBank', (e) => {
+  trialTreasure = e.gears > 0 ? collectKaronLoot(true) : '';
+  const before = forgeBudget(profile.data.dust);
   gainedPoints = profile.addReward(e.dust, e.gears);
+  gainedForge = forgeBudget(profile.data.dust) - before;
   save();
   if (e.gears === 0) hud.banner(`帶回星塵 ✦ ${e.dust}`, 'info');
 });
@@ -336,6 +360,8 @@ function showResult(): void {
   const record = !coop() && profile.record(r.time, r.stars.filter(Boolean).length);
   save();
   const news = [record ? '刷新最佳成績！' : '', gainedPoints > 0 ? `獲得 ${gainedPoints} 點配點` : '', CREST_IDS.some((c) => !profile.unlocked(c)) ? '齒輪核心可以在營地解鎖新的紋章' : ''].filter(Boolean);
+  if (gainedForge) news.push(`裝備強化點 +${gainedForge}，可到營地強化個別部位`);
+  if (trialTreasure) news.push('卡隆掉落　' + trialTreasure);
   const labels = ['通關', '沒有重試', `${formatTime(T.trial.parTime)} 內`];
   menu.show({
     title: '試煉通過！',
@@ -751,7 +777,7 @@ function frame(): void {
   input.poll();
   // 選單開著時，邏輯暫停，按鍵只操作選單。連線時不能暫停，只是角色不動
   const paused = menu.open || camp.open || lobby.open || loadingMap;
-  if (camp.open) camp.update(input.sampleMenu());
+  if (camp.open) camp.update(input.sampleMenu(), document.hidden ? 0 : realDt);
   else if (menu.open) menu.update(realDt, input.sampleMenu());
   if (input.consumeCamp() && !paused) {
     if (world.forest.active) hud.banner('請回訓練場調整配置', 'info');

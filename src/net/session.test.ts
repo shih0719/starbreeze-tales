@@ -4,6 +4,7 @@ import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from '../sim/world';
 import type { EventMap, EventName } from '../sim/events';
 import type { MobSim } from '../sim/mob';
 import type { Loadout } from '../progress/build';
+import { craft, bossLoot, newWorkshop } from '../progress/smith';
 import { mateInput } from '../sim/mate';
 import { STAGE } from '../sim/trial';
 import { PLATES, ROOM_A, ROOM_B, ROOM_BOSS } from '../sim/trialMap';
@@ -106,6 +107,49 @@ describe('加入與離開', () => {
     expect(remoteWeapon(r.a)).toBe(1);
   });
 
+  it('加入和換裝後，雙方的套裝與強化數值一致', () => {
+    const r = room(BAD, { ...LOADOUT, equipment: [0, 2, 0, 0].map(rank => ({ set: 'grove', rank })) });
+    const remote = (m: Machine) => m.world.players.find(p => p.remote)!;
+    expect(remote(r.a).maxHp).toBe(133);
+    expect(remote(r.a).stats.dodgeHeal).toBe(8);
+    r.a.me.setLoadout({ ...LOADOUT, equipment: [0, 0, 1, 0].map(rank => ({ set: 'sky', rank })) });
+    r.host.setLoadout(r.a.me.loadout);
+    r.b.me.setLoadout(LOADOUT);
+    r.guest.setLoadout(r.b.me.loadout);
+    r.step(2);
+    expect(remote(r.a).stats).toEqual(r.b.me.stats);
+    expect(remote(r.b).stats).toEqual(r.a.me.stats);
+    expect(remote(r.b).stats.linkMul).toBe(1.25);
+  });
+
+  it('鍛造主屬性及遺物跟隨訪客配置，卸下後還原', () => {
+    const shop = newWorkshop();
+    const forged = craft(shop, [0, 0, 0], () => 0.999)!;
+    const relic = bossLoot(shop, true, () => 0.999).relic!;
+    const r = room(BAD, { ...LOADOUT, weapon: forged.base, forged, relic });
+    const remote = r.a.world.players.find(p => p.remote)!;
+    expect(remote.loadout).toEqual(r.b.me.loadout);
+    expect(remote.weapon.damage).toBeCloseTo(T.weapons[3].damage * 1.08);
+    expect(remote.stats.linkMul).toBeCloseTo(1.14);
+    r.b.me.setLoadout(LOADOUT);
+    r.guest.setLoadout(LOADOUT);
+    r.step(1);
+    expect(remote.weapon).toEqual(T.weapons[0]);
+    expect(remote.stats).toEqual(r.b.me.stats);
+  });
+
+  it('訓練場卡隆倒下，兩端各收到一次素材通知', () => {
+    const r = room(BAD);
+    const b = r.a.world.startBoss();
+    r.step(0.5);
+    b.receiveHit({ spec: { ...T.light[0], damage: 99999 }, dirX: 0, dirZ: 1, heavy: false, breakBonus: 1, breakExtend: 0 });
+    r.step(4);
+    for (const machine of [r.a, r.b]) {
+      expect(machine.events('trainingLoot')).toEqual([{ enemy: b.id }]);
+      expect(machine.events('trialBank')).toHaveLength(0);
+    }
+  });
+
   it('訪客離開後，雙方都恢復成一個人', () => {
     const r = room();
     r.guest.leave();
@@ -187,11 +231,13 @@ describe('加入與離開', () => {
     g('{{{');
     g(JSON.stringify({ t: 'acts', ep, list: [{ k: 'hit', target: 1, damage: 1e9 }] }));
     g(encode({ t: 'ev', at: 0, ep, list: [['hurt', { actor: 'p1', x: 0, z: 0, damage: 99, down: true, revived: false }], ['trialBank', { dust: 999, gears: 9 }]] }));
+    g(encode({ t: 'ev', at: 0, ep, list: [['trainingLoot', { enemy: 1 }]] }));
     g(encode({ t: 'state', at: 1e6, ep, me: { ...r.a.me.snap(), hp: 0 } }));
     r.step(1);
     expect(r.a.me.hp).toBe(hp);
     expect(r.a.events('hurt')).toEqual([]);
     expect(r.a.events('trialBank')).toEqual([]);
+    expect(r.a.events('trainingLoot')).toEqual([]);
     expect(r.host.playing).toBe(true);
   });
 });
@@ -708,6 +754,8 @@ describe('從入口打到結算', () => {
     r.step(1);
     expect(r.b.events('trialClear')).toHaveLength(1);
     expect(r.b.events('trialBank')).toEqual(r.a.events('trialBank'));
+    expect(r.b.events('trialBank').map(e => e.gears)).toEqual([1]);
+    expect(r.b.events('trainingLoot')).toHaveLength(0);
     expect(r.b.world.trial.result).toEqual({ ...tr.result, time: expect.closeTo(tr.result!.time, 2) });
     expect(r.b.world.trial.phase).toBe('result');
     expect(r.b.world.enemies).toHaveLength(0);
