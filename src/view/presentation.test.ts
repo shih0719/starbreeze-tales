@@ -7,7 +7,7 @@ import { finishes } from './weaponFinish';
 
 // 隊友的動作不能震動自己的鏡頭，音效也要比較小聲。
 
-function setup(localId = 'p1', weaponTier?: PresentationDeps['weaponTier']) {
+function setup(localId = 'p1', weaponTier?: PresentationDeps['weaponTier'], solo = false) {
   const bus = new EventBus();
   const shakes: number[] = [];
   const sounds: [string, number][] = [];
@@ -33,7 +33,7 @@ function setup(localId = 'p1', weaponTier?: PresentationDeps['weaponTier']) {
   );
   attachPresentation({
     bus, sfx, fx, hud: quiet, time: { addSlowmo: (s: number) => slow.push(s) }, shake: (a: number) => shakes.push(a),
-    localId: () => localId, weaponTier, singlePlayer: () => false, cameraZoom: () => {},
+    localId: () => localId, weaponTier, singlePlayer: () => solo, cameraZoom: () => {},
   } as unknown as PresentationDeps);
   return { bus, shakes, sounds, slow, visuals };
 }
@@ -118,6 +118,13 @@ describe('presentation in a party', () => {
     bus.emit('enemyStrike', { enemy: 1, x: 0, z: 0, radius: 2 });
     bus.emit('perfectDodge', { actor: 'p1', x: 0, z: 0 });
     expect(shakes).toEqual([0.15]);
+    expect(slow).toEqual([]);
+  });
+
+  it('a perfect dodge keeps full speed in single player too', () => {
+    const { bus, slow, sounds } = setup(undefined, undefined, true);
+    bus.emit('perfectDodge', { actor: 'p1', x: 0, z: 0 });
+    expect(sounds.map(([n]) => n)).toContain('perfect');
     expect(slow).toEqual([]);
   });
 });

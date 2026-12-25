@@ -147,7 +147,6 @@ export function attachPresentation(d: PresentationDeps): () => void {
     bus.on('perfectDodge', (e) => {
       fx.shockwave(e, 2.6, COLOR.perfect, 0.45);
       if (!local(e.actor)) return;
-      if (d.singlePlayer()) d.time.addSlowmo(T.dodge.slowmo, T.dodge.slowmoScale);
       hud.banner(d.singlePlayer() ? '完美閃避' : '完美閃避・傷害提升', 'perfect');
       hud.flash('perfect');
       sfx.perfect();

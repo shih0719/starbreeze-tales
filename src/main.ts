@@ -601,8 +601,6 @@ function createTuningPanel(): GUI {
     f.add(T.dodge, 'duration', 0.1, 0.6, 0.01).name('閃避時間');
     f.add(T.dodge, 'iframes', 0, 0.6, 0.01).name('無敵時間');
     f.add(T.dodge, 'perfectWindow', 0, 0.4, 0.01).name('完美閃避窗口');
-    f.add(T.dodge, 'slowmo', 0, 1.5, 0.05).name('子彈時間長度');
-    f.add(T.dodge, 'slowmoScale', 0.05, 1, 0.05).name('子彈時間倍率');
     f.add(T.combo, 'bufferWindow', 0, 0.6, 0.01).name('輸入緩衝');
     f.add(T.combo, 'moveCancelAt', 0, 1, 0.05).name('後搖移動取消點');
     f.close();

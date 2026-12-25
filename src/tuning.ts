@@ -235,8 +235,6 @@ export const T = {
     /** 在閃避開始後這段時間內被打中 = 完美閃避 */
     perfectWindow: 0.16,
     cooldown: 0.12,
-    slowmo: 0.45,
-    slowmoScale: 0.25,
     perfectResonance: 25,
   },
 
