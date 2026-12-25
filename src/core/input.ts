@@ -64,6 +64,8 @@ export class Input {
   private appearanceFlag = false;
   private lobbyFlag = false;
   private trialKey: TrialKind | 'pause' | null = null;
+  /** 自上次 consumeWheel() 以來的滾輪位移（像素） */
+  private wheel = 0;
   private padPrev: boolean[] = [];
   private padX = 0;
   private padZ = 0;
@@ -86,6 +88,12 @@ export class Input {
       if (e.button > 2) e.preventDefault();
       this.release('Mouse' + e.button);
     });
+    canvas.addEventListener('wheel', (e) => {
+      if (e.ctrlKey) return; // 保留瀏覽器的頁面縮放
+      e.preventDefault();
+      // 部分瀏覽器以行或頁為單位
+      this.wheel += e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1);
+    }, { passive: false });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('blur', () => {
       for (const c of [...this.down]) this.release(c);
@@ -195,6 +203,12 @@ export class Input {
   consumeAppearance(): boolean {
     const r = this.appearanceFlag;
     this.appearanceFlag = false;
+    return r;
+  }
+
+  consumeWheel(): number {
+    const r = this.wheel;
+    this.wheel = 0;
     return r;
   }
 

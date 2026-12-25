@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { T, DEFAULTS, assignDeep } from './tuning';
 import { Input } from './core/input';
+import { CameraZoom } from './view/cameraZoom';
 import { TimeCtl } from './core/time';
 import { FixedStep } from './core/loop';
 import { Sfx } from './core/sfx';
@@ -71,6 +72,7 @@ scene.fog = new THREE.Fog(SKY, 45, 110);
 // 固定斜視角鏡頭
 const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 300);
 const CAM_OFFSET = new THREE.Vector3(0, 12, 15.5);
+const playerZoom = new CameraZoom();
 
 scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x9bc27a, 1.5));
 const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
@@ -918,6 +920,8 @@ function frame(): void {
   }
   if (input.consumeLobby() && !paused && !world.forest.active) lobby.show();
   if (input.consumeForest() && !paused && !camp.open && !lobby.open) toggleForest();
+  const wheel = input.consumeWheel();
+  if (!paused) playerZoom.scroll(wheel);
   const trialKey = input.consumeTrial();
   if (trialKey && !paused && !lobby.open && !loadingMap) {
     const ph = world.trial.phase;
@@ -999,7 +1003,8 @@ function frame(): void {
   camTarget.lerp(lookAt, snapCamera ? 1 : 1 - Math.exp(-7 * realDt));
   snapCamera = false;
   zoom += (zoomTarget - zoom) * (1 - Math.exp(-(zoomTarget < zoom ? 10 : 4) * realDt));
-  camera.position.copy(camTarget).addScaledVector(CAM_OFFSET, zoom);
+  playerZoom.update(realDt);
+  camera.position.copy(camTarget).addScaledVector(CAM_OFFSET, zoom * playerZoom.value);
   lookAt.copy(camTarget).y += 0.8;
   camera.lookAt(lookAt);
   if (shakeAmt > 0.001) {
