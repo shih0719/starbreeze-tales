@@ -15,6 +15,10 @@ const colorOf = (id: string): number => SLOT_COLORS[(Number(id.slice(1)) - 1) % 
 const TAG_HEIGHT = 2.35;
 const ringGeo = new THREE.RingGeometry(0.52, 0.62, 40).rotateX(-Math.PI / 2);
 
+// 試穿選項只影響本機玩家，不寫入存檔或連線協議。
+const avatar = new URLSearchParams(globalThis.location?.search).get('avatar');
+const tryVRoid = avatar === 'vroid' || (avatar === null && import.meta.env.DEV);
+
 interface Entry {
   sim: PlayerSim;
   player: PlayerView;
@@ -49,9 +53,10 @@ export class PartyView {
   }
 
   private create(sim: PlayerSim): Entry {
-    const player = new PlayerView(this.scene, sim, this.world.bus, this.fx);
+    const local = sim.id === this.localId();
+    const player = new PlayerView(this.scene, sim, this.world.bus, this.fx, local && tryVRoid ? 'vroid' : 'tia');
     const lumi = new LumiView(this.scene, this.world.lumiOf(sim), player, this.fx);
-    if (sim.id === this.localId()) return { sim, player, lumi, mate: null };
+    if (local) return { sim, player, lumi, mate: null };
     const color = colorOf(sim.id);
     const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false }));
     ring.position.y = 0.045;
@@ -69,6 +74,10 @@ export class PartyView {
   /** 插值後的位置；鏡頭跟隨用 */
   drawPos(id: string): THREE.Vector3 {
     return this.entries.get(id)!.player.drawPos;
+  }
+
+  get appearance() {
+    return this.entries.get(this.localId())?.player.appearance;
   }
 
   update(alpha: number, dt: number): void {

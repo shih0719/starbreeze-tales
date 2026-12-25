@@ -3,7 +3,9 @@ import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './world';
 import { BossSim } from './boss';
 import { MobSim } from './mob';
 import type { EnemySim } from './enemy';
-import { STAGE } from './trial';
+import { STAGE, type TrialKind } from './trial';
+import { confineHarbor, PORT_ROOMS, portCheckpoint, TRAILS, WELLS, WINCH } from './harbor';
+import { arcOpen, confineOrbit, CORE, LANDING, RADIUS, SPRINGS, STATIONS } from './orbit';
 import { CHECKPOINTS, HUB, ISLE_E, ISLE_W, LAMPS, PLATES, ROOM_A, ROOM_B, ROOM_BOSS, confineToMap, inCircle } from './trialMap';
 import { T, makeAttack } from '../tuning';
 import { newSave } from '../progress/profile';
@@ -16,10 +18,10 @@ function run(world: SimWorld, seconds: number, input: () => PlayerInput = () => 
   for (let i = 0; i < Math.round(seconds / SIM_DT); i++) world.step(SIM_DT, input);
 }
 
-function setup(seed = 1) {
+function setup(seed = 1, kind: TrialKind = 'wind') {
   const world = new SimWorld(seed);
   const p = world.addPlayer('p1');
-  world.trial.start();
+  world.trial.start(kind);
   return { world, p, trial: world.trial };
 }
 
@@ -43,6 +45,61 @@ function killAll(world: SimWorld): void {
   for (const e of world.enemies) if (e.alive) e.receiveHit({ spec: smash, dirX: 0, dirZ: 1, heavy: false, breakBonus: 1, breakExtend: 0 });
 }
 const lightLamp = (l: { receiveHit(h: never): unknown }) => l.receiveHit(undefined as never);
+
+describe('星環天文台', () => {
+  it('三座星台各自開放相鄰弧橋，未點亮前不可穿越虛空', () => {
+    for (let mask = 0; mask < 8; mask++) {
+      for (let i = 0; i < 2; i++) {
+        const open = !!(mask & (i === 0 ? 3 : 6));
+        expect(arcOpen(mask, i)).toBe(open);
+        for (let j = 0; j <= 90; j++) {
+          const a = (i * 90 + j) * Math.PI / 180;
+          const p = { x: -RADIUS * Math.cos(a), z: -RADIUS * Math.sin(a) };
+          const q = { ...p };
+          confineOrbit(q, mask);
+          if (open) expect(dist(p, q)).toBeLessThan(1e-6);
+          else if (j === 45) expect(dist(p, q)).toBeGreaterThan(10);
+        }
+      }
+    }
+  });
+
+  it('星泉需開橋，滿血不消耗，倒下重試保留進度，重新出發清除進度', () => {
+    const { world, trial, p } = setup(9, 'orbit');
+    const move = ({ x, z }: Vec2) => { p.pos.set(x, 0, z); run(world, 0.1); };
+    expect(world.obstacles).toHaveLength(0);
+    expect(trial.flowerReady(0)).toBe(false);
+    move(STATIONS[0]);
+    run(world, T.trial.restTime);
+    killAll(world);
+    run(world, 0.1);
+    expect(trial.orbitMask).toBe(1);
+    move(SPRINGS[0]);
+    expect(trial.flowerReady(0)).toBe(true);
+    p.hp -= 20;
+    run(world, 0.1);
+    expect(p.hp).toBe(p.maxHp);
+    expect(trial.flowerReady(0)).toBe(false);
+    move(STATIONS[0]);
+    expect(trial.phase).toBe('explore');
+    move(STATIONS[1]);
+    world.lumiOf(p).setForm(1, true);
+    p.receiveEnemyHit(99999, CORE);
+    run(world, T.trial.downTime + 0.3);
+    expect(trial.phase).toBe('failed');
+    trial.retry();
+    expect(trial.orbitMask).toBe(1);
+    expect(trial.flowerReady(0)).toBe(false);
+    expect(trial.dust).toBeGreaterThan(0);
+    expect(dist(p.pos, STATIONS[1])).toBeCloseTo(STATIONS[1].r + 3);
+    trial.start(trial.kind);
+    expect(trial.orbitMask).toBe(0);
+    expect(trial.flowerUsed).toEqual([false, false]);
+    expect(dist(p.pos, LANDING)).toBe(0);
+    world.startTraining();
+    expect(trial.orbitMask).toBeNull();
+  });
+});
 
 /** 踩一下某個機關再走開，等浮橋停下 */
 function press(world: SimWorld, i: number): void {
@@ -253,9 +310,79 @@ describe('trial flow', () => {
   });
 });
 
+describe('赤帆斷港', () => {
+  it('未過關不能抄近路，單靠絞盤或清空貨場皆不能走上吊橋', () => {
+    const accessible = (v: Vec2, stage: number, winch: boolean) => {
+      const p = { x: v.x, z: v.z };
+      confineHarbor(p, stage, winch);
+      return dist(p, v) < 0.001;
+    };
+    expect(accessible(WELLS[0], 0, false)).toBe(false);
+    expect(accessible(WINCH, 1, false)).toBe(false);
+    expect(accessible(WINCH, 2, false)).toBe(true);
+    for (const [i, room] of PORT_ROOMS.entries()) {
+      if (i) expect(accessible(room, i - 1, true)).toBe(false);
+      expect(accessible(room, i, true)).toBe(true);
+      expect(accessible(portCheckpoint(i), i, true)).toBe(true);
+      expect(inCircle(portCheckpoint(i), room)).toBe(false);
+    }
+    for (const p of TRAILS[3].points.slice(1)) expect(accessible(p, 3, false)).toBe(false);
+  });
+
+  it('泉水用完不能重領，絞盤只啟動一次，重試保留絞盤，重新開始則重設', () => {
+    const { world, trial, p } = setup(55, 'harbor');
+    trial.stage = 2;
+    const move = (to: Vec2) => { p.pos.set(to.x, 0, to.z); run(world, 0.1); };
+    let pulls = 0;
+    world.bus.on('portWinch', () => pulls++);
+    p.hp -= 20;
+    move(WELLS[1]);
+    expect(p.hp).toBe(p.maxHp);
+    p.hp -= 20;
+    move(WELLS[1]);
+    expect(p.hp).toBe(p.maxHp - 20);
+    move(WINCH);
+    move(PORT_ROOMS[2]);
+    expect(trial.phase).toBe('fight');
+    trial.retry();
+    expect(trial.winch).toBe(true);
+    expect(trial.flowerReady(1)).toBe(false);
+    expect(dist(p.pos, portCheckpoint(2))).toBeLessThan(0.01);
+    move(WINCH);
+    expect(pulls).toBe(1);
+    trial.start(trial.kind);
+    expect(trial.winch).toBe(false);
+    expect(trial.flowerUsed).toEqual([false, false]);
+    world.startTraining();
+    expect(trial.winch).toBeNull();
+  });
+});
+
+// 兩條南岸路線 × 兩種解鎖順序。透過實際移動輸入跑完每個轉角。
+function harborRoutes(detour: boolean, winchFirst: boolean) {
+  const routes = TRAILS.slice(0, 4).map(t => t.points.slice(0, -1));
+  if (detour) routes[1].splice(1, 2, ...TRAILS[4].points);
+  const spur = TRAILS[5].points;
+  const trip = [...spur, ...spur.slice(0, -1).reverse()];
+  if (winchFirst) routes[2].splice(-1, 1, ...trip);
+  else routes[3].splice(1, 0, ...trip, PORT_ROOMS[2]);
+  return routes;
+}
+
 /** 從入口打到結算的機器人；skill = 看到預警時閃得掉的比例 */
-function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadout?: Loadout) {
-  const { world, p, trial } = setup(seed);
+function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadout?: Loadout, kind: TrialKind = 'wind', order = [0, 1, 2]) {
+  const { world, p, trial } = setup(seed, kind);
+  // 相鄰星台走外環，東西兩端互換時走中央直橋。
+  const orbitRoutes = order.map((to, i): Vec2[] => {
+    const from = order[i - 1];
+    if (i === 0 || Math.abs(from - to) !== 1) return [CORE];
+    return Array.from({ length: 8 }, (_, j) => {
+      const a = (from + (to - from) * j / 8) * Math.PI / 2;
+      return { x: -RADIUS * Math.cos(a), z: -RADIUS * Math.sin(a) };
+    });
+  });
+  const harbor = kind === 'harbor' ? harborRoutes(!!(seed & 1), !!(seed & 2)) : null;
+  const routes = trial.dungeon?.forks.map((fork, i) => [...fork.paths[(seed + i) % 2]]);
   p.setLoadout({ ...(loadout ?? p.loadout), weapon });
   const log: string[] = [];
   world.bus.on('roomClear', (e) => log.push(`${e.stage}@${trial.time.toFixed(0)}`));
@@ -320,6 +447,22 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadou
       return inp({ ...(dist(p.pos, b.pos) > 2.3 ? go(b.pos) : {}), attack: dist(p.pos, b.pos) < 3.4 && tick, link: i % 30 === 0, ...skills(i, dist(p.pos, b.pos) < 3.4, b) });
     }
     if (trial.phase !== 'explore') return NO_INPUT as PlayerInput;
+    if (harbor) {
+      const route = harbor[trial.stage];
+      if (route.length && dist(p.pos, route[0]) < 0.2) route.shift();
+      return inp(go(route[0] ?? PORT_ROOMS[trial.stage]));
+    }
+    if (trial.orbitMask !== null) {
+      if (trial.gateOpen) return inp(go(CORE));
+      const route = orbitRoutes[trial.stage];
+      if (route.length && dist(p.pos, route[0]) < 0.2) route.shift();
+      return inp(go(route[0] ?? STATIONS[order[trial.stage]]));
+    }
+    if (trial.dungeon) {
+      const route = routes?.[trial.stage];
+      if (route?.length && dist(p.pos, route[0]) < 0.2) route.shift();
+      return inp(go(route?.[0] ?? trial.dungeon.rooms[trial.stage]));
+    }
     if (trial.stage === STAGE.entrance) return inp(go(ROOM_A));
     if (trial.stage === STAGE.boss) return inp(go(p.pos.z > -66 ? { x: 0, z: -67.8 } : ROOM_BOSS));
     // 浮橋謎題
@@ -339,6 +482,33 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadou
 }
 
 describe('trial from start to finish', () => {
+  it.each([40, 41, 42, 43])('赤帆斷港路線 %i 以初始裝備從南岸到燈塔完成結算', seed => {
+    const { trial, log, world } = playThrough(seed, 0, 0.85, 1, newSave().presets[0], 'harbor');
+    expect(trial.phase, JSON.stringify([log, world.players[0].pos, trial.stage])).toBe('result');
+    expect(trial.gateOpen).toBe(true);
+    expect(trial.lock).toEqual(PORT_ROOMS[3]);
+    expect(trial.result?.gears).toBe(1);
+  });
+
+  it.each([[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]])(
+    '星環天文台依序走訪 %i → %i → %i，用起始配置從入口打到結算', (a, b, c) => {
+      const { trial, log } = playThrough(31 + a, 0, 0.85, 1, newSave().presets[0], 'orbit', [a, b, c]);
+      expect(trial.phase, log.join(' ')).toBe('result');
+      expect(trial.orbitMask).toBe(7);
+      expect(trial.lock).toEqual(CORE);
+      expect(trial.result?.gears).toBe(1);
+      expect(log.filter(entry => !entry.startsWith('fail'))).toHaveLength(3);
+    },
+  );
+
+  it('沉星地宮可使用初始配置，靠移動與戰鬥輸入從入口打到結算', { timeout: 20000 }, () => {
+    newSave().presets.forEach((loadout, i) => {
+      const { trial, log } = playThrough(31 + i, 0, 0.8, i === 0 ? 1 : 2, loadout, 'dungeon');
+      expect(trial.phase, log.join(' ')).toBe('result');
+      expect(trial.result?.gears).toBe(1);
+    });
+  });
+
   it('can be completed with every weapon', { timeout: 20000 }, () => {
     const rows = T.weapons.map((w, i) => {
       const r = playThrough(11 + i, i);

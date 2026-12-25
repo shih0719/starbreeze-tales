@@ -153,7 +153,7 @@ export class SimWorld {
   get obstacles(): readonly Hittable[] {
     // 木樁移動時由攻擊本身判定，不能先把玩家推離落點或一路推回原位。
     const es = this.enemies.filter((e) => e.alive && !(e instanceof DummySim && e.cast?.moving && (e.cast.height > 0 || !e.cast.warning)));
-    return this.trial.active ? [...es, ...this.trial.lamps] : es;
+    return this.trial.active && this.trial.kind === 'wind' ? [...es, ...this.trial.lamps] : es;
   }
 
   /** 把玩家限制在可走的範圍內（就地修改） */

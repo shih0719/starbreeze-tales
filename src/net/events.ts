@@ -1,3 +1,4 @@
+import { TRIAL_KINDS } from '../sim/trial';
 import { CREST_IDS, ENCHANT_IDS } from '../progress/build';
 import type { EventMap, EventName } from '../sim/events';
 import { bool, int, num, nullable, obj, oneOf, str, type Check } from './check';
@@ -71,9 +72,10 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
   warp: obj(at),
   // 野外只能單機探索，不接受任何網路送來的發現事件。
   forestDiscovery: (_): _ is EventMap['forestDiscovery'] => false,
-  trialStart: obj({}),
+  trialStart: obj({ kind: oneOf(...TRIAL_KINDS) }),
   roomLock: obj({ ...at, r: len }),
-  roomClear: obj({ stage: int(0, 3) }),
+  roomClear: obj({ stage: int(0, 3), kind: oneOf(...TRIAL_KINDS) }),
+  portWinch: obj(at),
   windPlate: obj({ index: int(0, 9), ...at }),
   lampLit: obj({ index: int(0, 2), ...at }),
   lampOut: obj({ index: int(0, 2), ...at }),

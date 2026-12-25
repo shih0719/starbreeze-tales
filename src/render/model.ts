@@ -19,13 +19,28 @@ export async function loadToonModel(url: string, outline = 0.012): Promise<ToonM
   });
   for (const mesh of meshes) {
     const src = mesh.material as THREE.MeshStandardMaterial;
-    const mat = toon(0xffffff, { map: src.map });
+    const mat = toon(0xffffff, {
+      name: src.name,
+      map: src.map,
+      vertexColors: mesh.geometry.hasAttribute('color'),
+      side: src.side,
+      alphaTest: src.alphaTest,
+      transparent: src.transparent,
+      depthWrite: src.depthWrite,
+    });
     mats.push(mat);
     mesh.material = mat;
-    mesh.castShadow = true;
+    mesh.castShadow = !src.transparent;
     mesh.receiveShadow = true;
+    // 眼睛高光及小型頂點色飾品不加外殼，避免黑邊蓋過細節。
+    if (src.transparent || mat.vertexColors) continue;
     const geo = hullGeometry(mesh.geometry, outline);
     const ink = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide });
+    if (src.alphaTest && src.map) {
+      geo.setAttribute('uv', mesh.geometry.getAttribute('uv'));
+      ink.map = src.map;
+      ink.alphaTest = src.alphaTest;
+    }
     if (mesh instanceof THREE.SkinnedMesh) {
       geo.setAttribute('skinIndex', mesh.geometry.getAttribute('skinIndex'));
       geo.setAttribute('skinWeight', mesh.geometry.getAttribute('skinWeight'));

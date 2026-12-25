@@ -2,7 +2,7 @@ import { T } from '../tuning';
 import { CREST_IDS } from '../progress/build';
 import type { Act, BossSnap, DummySnap, EnemyCommon, EnemySnap, LumiSnap, MobSnap, PickupSnap, PlayerSnap, ShotSnap, TrialSnap, WindSnap, WorldSnap } from '../sim/snap';
 import type { TrialResult } from '../sim/trial';
-import { bool, int, list, nullable, num, obj, oneOf, str, type Check } from './check';
+import { also, bool, int, list, nullable, num, obj, oneOf, str, type Check } from './check';
 
 // 狀態快照與動作請求的檢查規則。
 
@@ -35,6 +35,9 @@ const dummy = obj<DummySnap>({ ...enemy, t, kind: oneOf('dummy'), state: oneOf('
 const anyEnemy: Check<EnemySnap> = (v): v is EnemySnap => mob(v) || boss(v) || dummy(v);
 
 const trial = obj<TrialSnap>({
+  winch: nullable(bool),
+  orbitMask: nullable(int(0, 7)),
+  dungeonSeed: nullable(int(0, 0xffffff)),
   phase: oneOf('off', 'explore', 'fight', 'boss', 'loot', 'down', 'failed', 'result'), stage: int(0, 3), time: secs, retries: id, dust: num(0, 1e6), saved: num(0, 1e6), gears: num(0, 1e4), hub: angle, turning: bool,
   plates: list(bool, 8), flowers: list(bool, 8), lamps: list(obj({ burn: secs, fixed: bool }), 3), lock: nullable(obj({ ...at, r: num(0, 100) })),
 });
@@ -46,7 +49,11 @@ export const worldCheck: Check<WorldSnap> = obj<WorldSnap>({
   shots: list(obj<ShotSnap>({ arrow: bool, id, ...at, dx: num(-1.01, 1.01), dz: num(-1.01, 1.01), r: num(0, 10), damage: num(0, 1000) }), 64),
   winds: list(obj<WindSnap>({ id, ...at, t }), 32),
   pickups: list(obj<PickupSnap>({ id, ...at, t, kind: oneOf('dust', 'gear') }), 128),
-  trial,
+  trial: also(trial, t => {
+    if (t.winch !== null) return t.orbitMask === null && t.dungeonSeed === null && (!t.winch || t.stage >= 2);
+    return t.orbitMask === null || (t.dungeonSeed === null &&
+      t.stage === [1, 2, 4].filter(bit => t.orbitMask! & bit).length);
+  }),
   enemyHp: num(1, 10),
   wave: obj({ phase: oneOf('off', 'rest', 'fight', 'done'), index: int(0, 99) }),
 });

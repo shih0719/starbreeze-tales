@@ -6,6 +6,8 @@ import type { MobSim } from '../sim/mob';
 import type { Loadout } from '../progress/build';
 import { craft, bossLoot, newWorkshop } from '../progress/smith';
 import { mateInput } from '../sim/mate';
+import { PORT_ROOMS, WINCH } from '../sim/harbor';
+import { STATIONS } from '../sim/orbit';
 import { STAGE } from '../sim/trial';
 import { PLATES, ROOM_A, ROOM_B, ROOM_BOSS } from '../sim/trialMap';
 import { FakeNetwork, type LinkQuality } from './fakeLink';
@@ -499,6 +501,110 @@ describe('敵人攻擊由被打的人判定', () => {
 });
 
 describe('試煉（流程在房主端）', () => {
+  it('赤帆斷港訪客啟動絞盤，房主在貨場等候，重試保留共同進度', () => {
+    const r = room(BAD);
+    const trial = r.a.world.trial;
+    const guest = r.b.world.trial;
+    trial.start('harbor');
+    r.step(0.7);
+    expect(guest.kind).toBe('harbor');
+    expect(guest.winch).toBe(false);
+    trial.stage = 2;
+    r.step(0.7);
+    const yard = PORT_ROOMS[2];
+    r.a.me.pos.set(yard.x, 0, yard.z);
+    r.b.me.pos.set(WINCH.x, 0, WINCH.z);
+    r.step(0.8);
+    expect(guest.winch).toBe(true);
+    expect(r.b.events('portWinch')).toHaveLength(1);
+    expect(trial.phase).toBe('explore');
+    expect(guest.gateOpen).toBe(false);
+    r.b.me.pos.set(yard.x, 0, yard.z);
+    r.step(0.7);
+    expect(guest.phase).toBe('fight');
+    trial.retry();
+    r.step(0.7);
+    expect(guest.winch).toBe(true);
+    expect(guest.phase).toBe('explore');
+    trial.start('orbit');
+    r.step(0.7);
+    expect(guest.winch).toBeNull();
+    expect(guest.kind).toBe('orbit');
+    expect(r.b.ended).toBeNull();
+  });
+
+  it('天文台同一星台會合才開戰，重試同步已開星橋，換圖清除星台狀態', () => {
+    const r = room(BAD);
+    const trial = r.a.world.trial;
+    const guest = r.b.world.trial;
+    trial.start('orbit');
+    r.step(0.7);
+    expect(guest.kind).toBe('orbit');
+    expect(r.b.events('trialStart')).toEqual([{ kind: 'orbit' }]);
+    r.a.me.pos.set(STATIONS[2].x, 0, 0);
+    r.b.me.pos.set(STATIONS[0].x, 0, 0);
+    r.step(0.7);
+    expect(trial.phase).toBe('explore');
+    r.b.me.pos.set(STATIONS[2].x, 0, 0);
+    r.step(2);
+    expect(guest.phase).toBe('fight');
+    expect(guest.lock).toMatchObject({ x: STATIONS[2].x, z: 0 });
+    r.a.world.clearEnemies();
+    r.step(0.7);
+    expect(guest.orbitMask).toBe(4);
+    expect(guest.flowerReady(0)).toBe(false);
+    expect(guest.flowerReady(1)).toBe(true);
+    trial.retry();
+    r.step(0.7);
+    expect(guest.orbitMask).toBe(4);
+    expect(r.b.me.pos.x).toBeCloseTo(STATIONS[2].x + 1);
+    trial.start('wind');
+    r.step(0.7);
+    expect(guest.orbitMask).toBeNull();
+    expect(r.b.ended).toBeNull();
+  });
+
+  it('地宮同步地形，兩人可分走東西岔路，會合才開戰，重試共用門外的起點', () => {
+    const r = room(BAD);
+    const trial = r.a.world.trial;
+    trial.start('dungeon');
+    r.step(0.7);
+    const map = trial.dungeon!;
+    expect(r.b.world.trial.dungeon).toEqual(map);
+    expect(r.b.events('trialStart')).toEqual([{ kind: 'dungeon' }]);
+    for (const [side, machine] of [r.a, r.b].entries()) {
+      const path = [...map.forks[0].paths[side], map.rooms[0]];
+      let next = 0;
+      machine.me.hp = 50;
+      machine.hands = () => {
+        if (next === path.length) return {};
+        const to = path[next];
+        const dx = to.x - machine.me.pos.x, dz = to.z - machine.me.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.12) { next++; return {}; }
+        return { mx: dx / d, mz: dz / d };
+      };
+    }
+    const near = (m: Machine) => Math.hypot(m.me.pos.x - map.rooms[0].x, m.me.pos.z - map.rooms[0].z) < 6;
+    expect(r.step(32, () => near(r.a) || near(r.b))).toBe(true);
+    expect(trial.phase).toBe('explore');
+    expect(r.step(10, () => trial.phase === 'fight')).toBe(true);
+    r.a.hands = r.b.hands = idle;
+    r.step(0.6);
+    expect(r.b.world.trial.lock).toEqual(map.rooms[0]);
+    expect(r.b.world.trial.flowerUsed).toEqual([true, false, false]);
+    trial.retry();
+    r.step(0.7);
+    expect(r.b.world.trial.dungeon).toEqual(map);
+    expect(r.b.world.trial.phase).toBe('explore');
+    expect(r.b.me.pos.z).toBeCloseTo(r.a.me.pos.z);
+    expect(r.b.me.pos.z).toBeLessThan(map.forks[0].join.z);
+    r.a.world.startTraining();
+    r.step(0.7);
+    expect(r.b.world.trial.dungeon).toBeNull();
+    expect(r.b.ended).toBeNull();
+  });
+
   it('開始時兩人一起移動，訪客不會自己推進流程', () => {
     const r = room(BAD);
     r.a.world.trial.start();

@@ -59,7 +59,11 @@ export class PickupSim {
         best = p;
       }
     }
-    if (!best) return false;
+    if (!best) {
+      // 全隊和卡隆同時倒下時，已進入結算的掉落物直接入帳。
+      this.removed = this.world.trial.phase === 'loot';
+      return this.removed;
+    }
     // 越飛越快，玩家一直跑也追得上
     const step = (4 + (this.t - hold) * 22) * dt;
     if (bd <= step + 0.5) {

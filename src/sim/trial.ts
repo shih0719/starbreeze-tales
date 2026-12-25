@@ -1,8 +1,11 @@
 import { T, makeAttack } from '../tuning';
 import { angleDiff, type Vec2 } from '../combat/shapes';
+import { confineHarbor, PIER, PORT_ROOMS, portCheckpoint, WELLS, WINCH } from './harbor';
+import { approach, arcOpen, confineOrbit, CORE, LANDING, SPRINGS, stationAt, STATIONS, lit } from './orbit';
 import { LampSim } from './lamp';
 import { PickupSim, type PickupKind } from './pickup';
 import { spawnGroups } from './waves';
+import { confineDungeon, generateDungeon, type Dungeon } from './dungeon';
 import {
   CHECKPOINTS, FLOWERS, HUB_START, LAMPS, PLATES, ROOM_A, ROOM_B, ROOM_BOSS,
   carryByHub, clampCircle, confineToMap, inCircle, onHub, type Circle,
@@ -10,13 +13,17 @@ import {
 import { blendNum, type Blend, type TrialSnap } from './snap';
 import type { SimWorld } from './world';
 
-// 試煉「風車殘響之間」的流程：
-//   入口 → 第一戰 → 風向機關轉動浮橋 → 星燈之間 → Boss → 撿取獎勵 → 結算
+// 風車殘響之間：第一戰 → 風向機關轉動浮橋 → 星燈之間 → Boss
+// 沉星地宮：三段分岔與守衛廳 → Boss。
+// 星環天文台：自由點亮三座星台 → 回到中央星盤迎戰 Boss。
 // 倒下後從目前區域的起點重試，總時間繼續累計。
 
 export type TrialPhase = 'off' | 'explore' | 'fight' | 'boss' | 'loot' | 'down' | 'failed' | 'result';
+export const TRIAL_KINDS = ['wind', 'dungeon', 'orbit', 'harbor'] as const;
+export type TrialKind = typeof TRIAL_KINDS[number];
+export const trialName = (kind: TrialKind) => kind === 'wind' ? T.trial.name : T.trial[kind].name;
 
-/** 進度，同時也是重試的出生點編號 */
+/** 風車試煉的進度與重試點。地宮用 0～2 表示守衛廳，3 同樣是 Boss。 */
 export const STAGE = { entrance: 0, wind: 1, lamps: 2, boss: 3 } as const;
 
 export interface TrialResult {
@@ -39,6 +46,12 @@ export class TrialSim {
   dust = 0;
   gears = 0;
   result: TrialResult | null = null;
+  dungeon: Dungeon | null = null;
+  /** 由低至高三個位元分別記錄西、北、東星台。null 表示其他地圖。 */
+  orbitMask: number | null = null;
+  /** 赤帆斷港的絞盤啟動後保持到本局結束，其他地圖為 null。 */
+  winch: boolean | null = null;
+  private checkpoint: Vec2 | null = null;
 
   hubAngle = HUB_START;
   prevHubAngle = HUB_START;
@@ -81,17 +94,22 @@ export class TrialSim {
     return this.phase !== 'off';
   }
 
+  get kind(): TrialKind {
+    if (this.winch !== null) return 'harbor';
+    return this.orbitMask !== null ? 'orbit' : this.dungeon ? 'dungeon' : 'wind';
+  }
+
   get turning(): boolean {
     return this.hubFrom !== this.hubTo;
   }
 
   /** 風向機關可以踩：第一戰結束後才會啟動 */
   get platesActive(): boolean {
-    return this.stage >= STAGE.wind && this.phase === 'explore';
+    return this.kind === 'wind' && this.stage >= STAGE.wind && this.phase === 'explore';
   }
 
   get gateOpen(): boolean {
-    return this.stage >= STAGE.boss;
+    return this.stage >= STAGE.boss && this.winch !== false;
   }
 
   get litLamps(): number {
@@ -100,11 +118,13 @@ export class TrialSim {
 
   /** 星燈只在星燈之間的戰鬥中可以點 */
   get activeLamps(): readonly LampSim[] {
-    return this.phase === 'fight' && this.stage === STAGE.lamps ? this.lamps : [];
+    return this.kind === 'wind' && this.phase === 'fight' && this.stage === STAGE.lamps ? this.lamps : [];
   }
 
   flowerReady(i: number): boolean {
-    return !this.flowerUsed[i] && (i === 0 || this.gateOpen);
+    if (this.winch !== null) return this.stage > i && !this.flowerUsed[i];
+    if (this.orbitMask !== null) return !this.flowerUsed[i] && arcOpen(this.orbitMask, i);
+    return !this.flowerUsed[i] && (!!this.dungeon || i === 0 || this.gateOpen);
   }
 
   private enter(p: TrialPhase): void {
@@ -120,18 +140,23 @@ export class TrialSim {
     this.savedDust = 0;
   }
 
-  start(): void {
+  start(kind: TrialKind = 'wind'): void {
     this.bankSaved();
     this.world.waves.phase = 'off';
+    this.dungeon = kind === 'dungeon' ? generateDungeon(Math.floor(this.world.rand() * 0x1000000)) : null;
+    this.orbitMask = kind === 'orbit' ? 0 : null;
+    this.winch = kind === 'harbor' ? false : null;
+    this.checkpoint = kind === 'harbor' ? PIER : kind === 'orbit' ? LANDING : this.dungeon?.start ?? null;
     this.stage = STAGE.entrance;
     this.time = this.retries = this.dust = this.gears = this.savedDust = 0;
     this.result = null;
     this.hubAngle = this.prevHubAngle = this.hubFrom = this.hubTo = HUB_START;
     this.hubT = 0;
+    this.flowerUsed.length = this.springs.length;
     this.flowerUsed.fill(false);
     for (const l of this.lamps) l.reset();
     this.respawn();
-    this.world.bus.emit('trialStart', {});
+    this.world.bus.emit('trialStart', { kind });
   }
 
   /** 從目前區域的起點重來 */
@@ -139,7 +164,7 @@ export class TrialSim {
     if (!this.active || this.phase === 'result' || this.phase === 'loot') return;
     this.retries++;
     this.dust = this.savedDust;
-    if (this.stage === STAGE.lamps) for (const l of this.lamps) l.reset();
+    if (this.kind === 'wind' && this.stage === STAGE.lamps) for (const l of this.lamps) l.reset();
     this.respawn();
   }
 
@@ -148,8 +173,9 @@ export class TrialSim {
     this.pickups.length = 0;
     this.plateDown.fill(false);
     this.lock = null;
+    this.wipedT = 0;
     this.enter('explore');
-    const c = CHECKPOINTS[this.stage];
+    const c = this.checkpoint ?? CHECKPOINTS[this.stage];
     this.world.placePlayers(c.x, c.z);
   }
 
@@ -157,6 +183,10 @@ export class TrialSim {
   stop(): void {
     this.bankSaved();
     this.enter('off');
+    this.dungeon = null;
+    this.orbitMask = null;
+    this.winch = null;
+    this.checkpoint = null;
     this.lock = null;
     this.pickups.length = 0;
   }
@@ -166,6 +196,9 @@ export class TrialSim {
   /** 把玩家限制在可走的範圍內 */
   confine(p: Vec2): void {
     if (this.lock) clampCircle(p, this.lock);
+    else if (this.winch !== null) confineHarbor(p, this.stage, this.winch);
+    else if (this.orbitMask !== null) confineOrbit(p, this.orbitMask);
+    else if (this.dungeon) confineDungeon(p, this.dungeon, this.stage);
     else confineToMap(p, this.hubAngle, this.gateOpen);
   }
 
@@ -206,8 +239,13 @@ export class TrialSim {
     });
   }
 
+  private get springs(): readonly Circle[] {
+    if (this.winch !== null) return WELLS;
+    return this.orbitMask !== null ? SPRINGS : this.dungeon?.springs ?? FLOWERS;
+  }
+
   private updateFlowers(): void {
-    FLOWERS.forEach((c, i) => {
+    this.springs.forEach((c, i) => {
       if (!this.flowerReady(i)) return;
       for (const p of this.world.players) {
         if (!p.alive || p.hp >= p.maxHp || !inCircle(p.pos, c, p.radius)) continue;
@@ -253,14 +291,26 @@ export class TrialSim {
 
   // ───────────────────────── 流程 ─────────────────────────
 
-  /** 所有玩家都進入房間內側。有人倒下時要先扶起來，不能把人留在外面 */
-  private entered(room: Circle, margin: number): boolean {
-    const ps = this.world.players;
-    return ps.length > 0 && ps.every((p) => p.alive && inCircle(p.pos, room, -margin));
+  get nextRoom(): Circle {
+    if (this.winch !== null) return PORT_ROOMS[this.stage];
+    const mask = this.orbitMask;
+    if (mask !== null) return this.lock ?? STATIONS.find((_, i) => !lit(mask, i)) ?? CORE;
+    if (this.dungeon) return this.dungeon.rooms[this.stage];
+    if (this.stage === STAGE.entrance) return ROOM_A;
+    return this.stage === STAGE.boss ? ROOM_BOSS : ROOM_B;
+  }
+
+  insideRoom(p: Vec2): boolean {
+    if (this.orbitMask !== null && !this.gateOpen) return stationAt(p, this.orbitMask) >= 0;
+    return inCircle(p, this.nextRoom, this.kind === 'wind' && this.stage === STAGE.boss ? -3 : -2);
   }
 
   private closeRoom(room: Circle): void {
     this.lock = room;
+    // 地宮倒下後在這間門外重試，不用重走剛才的岔路。
+    if (this.winch !== null) this.checkpoint = portCheckpoint(this.stage);
+    if (this.dungeon) this.checkpoint = { x: room.x, z: room.z + room.r + 3 };
+    if (this.orbitMask !== null) this.checkpoint = room === CORE ? { x: 0, z: CORE.r + 3 } : approach(room);
     this.world.area = room;
     this.wave = 0;
     this.resting = true;
@@ -268,35 +318,54 @@ export class TrialSim {
   }
 
   private advance(stage: number): void {
+    if (this.kind !== 'wind') this.checkpoint = this.lock;
+    if (this.orbitMask !== null) this.orbitMask |= 1 << this.stationIndex;
     this.lock = null;
     this.stage = stage;
     // 還在飛的星塵也算這一區拿到的
     this.savedDust = this.dust + this.pickups.reduce((n, p) => n + (p.kind === 'dust' ? p.amount : 0), 0);
     this.enter('explore');
-    this.world.bus.emit('roomClear', { stage });
+    this.world.bus.emit('roomClear', { stage, kind: this.kind });
   }
 
   private updateExplore(): void {
-    if (this.stage === STAGE.entrance) {
-      if (!this.entered(ROOM_A, 2)) return;
-      this.enter('fight');
-      this.closeRoom(ROOM_A);
-    } else if (this.stage === STAGE.wind || this.stage === STAGE.lamps) {
-      if (!this.entered(ROOM_B, 2)) return;
-      this.stage = STAGE.lamps;
-      this.enter('fight');
-      this.closeRoom(ROOM_B);
-    } else if (this.entered(ROOM_BOSS, 3)) {
-      this.closeRoom(ROOM_BOSS);
+    // 可以分頭走。所有人都活著且走進房間內側才鎖門。
+    const ps = this.world.players;
+    if (this.winch === false && this.stage >= 2) {
+      if (ps.some(p => p.alive && inCircle(p.pos, WINCH))) {
+        this.winch = true;
+        this.world.bus.emit('portWinch', { x: WINCH.x, z: WINCH.z });
+      } else if (this.stage === STAGE.boss) return;
+    }
+    if (!ps.length || !ps.every(p => p.alive)) return;
+    let room = this.nextRoom;
+    if (this.orbitMask !== null && !this.gateOpen) {
+      const i = stationAt(ps[0].pos, this.orbitMask);
+      if (i < 0 || !ps.every(p => inCircle(p.pos, STATIONS[i], -2))) return;
+      room = STATIONS[i];
+    } else if (!ps.every(p => this.insideRoom(p.pos))) return;
+    if (this.kind === 'wind' && this.stage === STAGE.wind) this.stage = STAGE.lamps;
+    if (this.stage === STAGE.boss) {
+      this.closeRoom(room);
       this.world.spawnBoss();
       this.enter('boss');
+    } else {
+      this.enter('fight');
+      this.closeRoom(room);
     }
   }
 
+  /** 房主鎖定的星台由實際進入的房間決定，與通關順序無關。 */
+  private get stationIndex(): number {
+    return STATIONS.findIndex(room => room === this.lock);
+  }
+
   private updateFight(dt: number): void {
-    const lampRoom = this.stage === STAGE.lamps;
+    const lampRoom = this.kind === 'wind' && this.stage === STAGE.lamps;
     if (lampRoom) this.updateLamps(dt);
-    const waves = lampRoom ? T.trial.roomB : T.trial.roomA;
+    const waves = this.winch !== null ? T.trial.harbor.waves[this.stage]
+      : this.orbitMask !== null ? T.trial.orbit.waves[this.stationIndex]
+      : this.dungeon ? [T.trial.dungeon.guards[this.stage]] : lampRoom ? T.trial.roomB : T.trial.roomA;
     if (this.resting) {
       if (this.t < T.trial.restTime) return;
       this.resting = false;
@@ -326,6 +395,9 @@ export class TrialSim {
 
   snap(): TrialSnap {
     return {
+      winch: this.winch,
+      orbitMask: this.orbitMask,
+      dungeonSeed: this.dungeon?.seed ?? null,
       phase: this.phase, stage: this.stage, time: this.time, retries: this.retries, dust: this.dust, saved: this.savedDust, gears: this.gears, hub: this.hubAngle, turning: this.turning,
       plates: [...this.plateDown], flowers: [...this.flowerUsed], lamps: this.lamps.map((l) => ({ burn: l.burn, fixed: l.fixed })),
       lock: this.lock && { x: this.lock.x, z: this.lock.z, r: this.lock.r },
@@ -335,6 +407,11 @@ export class TrialSim {
   /** 訪客端：套用房主的進度與場地狀態 */
   load(b: Blend<TrialSnap>): void {
     const { now, next, u } = b;
+    if ((this.dungeon?.seed ?? null) !== now.dungeonSeed) {
+      this.dungeon = now.dungeonSeed === null ? null : generateDungeon(now.dungeonSeed);
+    }
+    this.winch = now.winch;
+    this.orbitMask = now.orbitMask;
     this.phase = now.phase;
     this.stage = now.stage;
     this.time = blendNum(b, (s) => s.time);
@@ -343,6 +420,7 @@ export class TrialSim {
     this.savedDust = now.saved;
     this.gears = now.gears;
     now.plates.forEach((v, i) => (this.plateDown[i] = v));
+    this.flowerUsed.length = now.flowers.length;
     now.flowers.forEach((v, i) => (this.flowerUsed[i] = v));
     now.lamps.forEach((l, i) => Object.assign(this.lamps[i], l));
     this.lock = now.lock;
@@ -358,8 +436,10 @@ export class TrialSim {
   update(dt: number): void {
     if (this.phase === 'off' || this.phase === 'failed' || this.phase === 'result') return;
     this.t += dt;
-    this.updateHub(dt);
-    this.updatePlates();
+    if (this.kind === 'wind') {
+      this.updateHub(dt);
+      this.updatePlates();
+    }
     this.updateFlowers();
     this.updatePickups(dt);
 

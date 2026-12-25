@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { T } from '../tuning';
+import { trialName } from '../sim/trial';
 import { FOREST_DUST, SITES } from '../sim/forest';
 import type { EventBus } from '../sim/events';
 import { LUMI_FORMS } from '../sim/lumi';
@@ -332,8 +333,8 @@ export function attachPresentation(d: PresentationDeps): () => void {
       if (complete) sfx.linkStart(1);
       else sfx.perfect();
     }),
-    bus.on('trialStart', () => {
-      hud.banner(T.trial.name, 'link');
+    bus.on('trialStart', ({ kind }) => {
+      hud.banner(trialName(kind), 'link');
       sfx.linkStart(1);
     }),
     bus.on('roomLock', (e) => {
@@ -341,7 +342,16 @@ export function attachPresentation(d: PresentationDeps): () => void {
       sfx.gale();
     }),
     bus.on('roomClear', (e) => {
-      hud.banner(ROOM_CLEAR_TEXT[e.stage] ?? '', 'perfect');
+      if (e.kind === 'harbor') {
+        hud.banner(['', '鹽灘解圍・登上赤帆號', '船艙安全・前往北岸', '貨場守衛已擊退'][e.stage], 'perfect');
+      } else if (e.kind === 'orbit') {
+        hud.banner(e.stage === 3 ? '三星歸位・回到中央星盤' : `星台點亮 ${e.stage} / 3・沿星環前進`, 'perfect');
+      } else hud.banner(e.kind === 'dungeon' && e.stage < 3 ? '守衛已擊退・北門開啟' : ROOM_CLEAR_TEXT[e.stage] ?? '', 'perfect');
+      sfx.perfect();
+    }),
+    bus.on('portWinch', (e) => {
+      hud.banner('絞盤已啟動', 'perfect');
+      fx.shockwave(e, 4, COLOR.perfect, 0.6);
       sfx.perfect();
     }),
     bus.on('windPlate', (e) => {

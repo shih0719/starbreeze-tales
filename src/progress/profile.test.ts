@@ -65,6 +65,22 @@ describe('profile', () => {
     expect(p.record(260, 3)).toBe(true);
     expect(p.data.best).toEqual({ time: 260, stars: 3 });
   });
+
+  it('舊存檔保留風車成績，地宮、天文台和斷港各自記錄最佳成績', () => {
+    const p = new Profile(readSave({ v: 1, best: { time: 120, stars: 3 } })!);
+    expect(p.data.dungeonBest).toBeNull();
+    expect(p.data.harborBest).toBeNull();
+    expect(p.record(210, 3, 'harbor')).toBe(true);
+    expect(p.record(220, 3, 'harbor')).toBe(false);
+    expect(readSave(p.data)?.harborBest).toEqual({ time: 210, stars: 3 });
+    expect(p.data.orbitBest).toBeNull();
+    expect(p.record(185, 3, 'orbit')).toBe(true);
+    expect(p.record(195, 3, 'orbit')).toBe(false);
+    expect(readSave(p.data)?.orbitBest).toEqual({ time: 185, stars: 3 });
+    expect(p.record(240, 2, 'dungeon')).toBe(true);
+    expect(p.record(250, 2, 'dungeon')).toBe(false);
+    expect(readSave(p.data)).toMatchObject({ best: { time: 120, stars: 3 }, dungeonBest: { time: 240, stars: 2 } });
+  });
 });
 
 describe('save', () => {

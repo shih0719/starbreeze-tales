@@ -378,6 +378,25 @@
       #trial .name { font-size: 11px; font-weight: 700; color: #7a6f96; }
       #trial-goal { font-size: 16px; font-weight: 900; margin: 1px 0 4px; }
       #trial .nums { display: flex; gap: 16px; font-size: 13px; font-weight: 800; color: #6a5f88; font-variant-numeric: tabular-nums; }
+      #trial-stage, #dungeon-map, #trial small { display: none; }
+      #trial.dungeon {
+        min-width: 0; width: clamp(190px, 27vh, 236px); padding: 11px 14px;
+        color: #fff6db; background: linear-gradient(150deg, #192946f5, #11172af5);
+        border: 2px solid #baa776; box-shadow: 0 4px 12px #03071466, inset 0 0 0 3px #1b2940;
+      }
+      #trial.dungeon .name, #trial.dungeon .nums { display: flex; align-items: center; justify-content: space-between; }
+      #trial.dungeon .name { color: #ffe39f; font-size: 16px; font-weight: 900; letter-spacing: 1px; }
+      #trial.dungeon .nums { gap: 0; color: #d5eaff; }
+      #trial.dungeon #trial-stage { display: block; color: #a0e9eb; font-size: 12px; }
+      #trial.dungeon #trial-goal { text-align: center; font-size: 14px; margin: 6px 0; }
+      #trial.dungeon small { display: block; color: #adbbcf; margin-top: 5px; text-align: center; font-size: 11px; }
+      #trial.dungeon.exploring #dungeon-map { display: block; width: 100%; margin: 5px auto; }
+      #trial.dungeon ~ #help, #trial.show ~ #help .enter-trial, #trial.dungeon ~ #net:not(.connected) { display: none; }
+      @media (max-height: 560px), (max-width: 820px) {
+        #trial.dungeon { right: 8px; bottom: 8px; padding: 8px; width: 168px; }
+        #trial.dungeon.exploring #dungeon-map { width: min(100%, 28vh); }
+        #trial.dungeon #trial-goal { font-size: 12px; }
+      }
 
       /* 選單（暫停、重試、結算） */
       #menu {
@@ -466,6 +485,17 @@
       #help b { display: inline-block; min-width: 92px; }
       #help kbd { background: #3b3150; color: #fff; border-radius: 4px; padding: 0 5px; font-size: 12px; font-family: inherit; }
       #help label { font-size: 12px; color: #6a5f88; }
+      .enter-trial {
+        display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 8px;
+        font: inherit; font-weight: 800; color: #fff4cd; cursor: pointer; margin: 1px 0 6px; padding: 4px 10px;
+        background: linear-gradient(115deg, #243457, #236071); border: 2px solid #303452; border-radius: 8px;
+      }
+      #enter-harbor { background: linear-gradient(115deg, #583341, #a44229); }
+      #enter-harbor:hover { background: #ac5037; }
+      #enter-orbit { background: linear-gradient(115deg, #292347, #66448a); }
+      #enter-orbit:hover { background: #725095; }
+      .enter-trial:hover { background: #306c80; }
+      #help .enter-trial kbd { background: #ffde93; color: #243457; }
       /* 讓畫面中央的武器和蓄力紋樣避開操作說明。 */
       @media (max-width: 1100px), (max-height: 720px) {
         #help {
@@ -499,7 +529,7 @@
       <div id="world-ui"></div>
       <div id="flash"></div>
       <div id="player-panel">
-        <div class="name">緹婭<small>星紋劍士</small><span id="blade-status"></span></div>
+        <div class="name">緹婭<small>星紋劍士</small><button class="open-look" hidden>外觀 <kbd>P</kbd></button><span id="blade-status"></span></div>
         <div class="weapon"><span id="weapon-name"></span><em id="weapon-tag"></em><small>營地裝備</small></div>
         <div class="bar"><i id="hp-fill"></i></div>
         <div class="bar-label"><span>HP</span><span id="hp-text"></span></div>
@@ -534,13 +564,18 @@
         <small>Esc 暫停　M 回訓練場</small>
       </div>
       <div id="trial">
-        <div class="name">試煉・風車殘響之間</div>
+        <div class="name"><span id="trial-name"></span><span id="trial-stage"></span></div>
+        <canvas id="dungeon-map" width="400" height="400" aria-label="副本路線圖，白點是自己，綠色十字是回復泉，金色標記是目標"></canvas>
         <div id="trial-goal"></div>
         <div class="nums"><span>⏱ <span id="trial-time"></span></span><span>✦ 星塵 <span id="trial-dust"></span></span></div>
+        <small>Esc 暫停・重試・離開</small>
       </div>
       <div id="combo"><div id="combo-num">0</div><span>HIT</span></div>
       <div id="banner"></div>
       <div id="help">
+        <button type="button" class="enter-trial" id="enter-harbor" tabindex="-1"><span>⚓ 進入赤帆斷港</span><kbd>E</kbd></button>
+        <button type="button" class="enter-trial" id="enter-orbit" tabindex="-1"><span>✧ 進入星環天文台</span><span><kbd>Q</kbd> / <kbd>RB</kbd></span></button>
+        <button type="button" class="enter-trial" id="enter-dungeon" tabindex="-1"><span>✦ 進入沉星地宮</span><span><kbd>N</kbd> / <kbd>LB</kbd></span></button>
         <div><b>移動</b><kbd>WASD</kbd> / 左搖桿</div>
         <div><b>普攻（三段）</b><kbd>J</kbd> / 左鍵 / <kbd>X</kbd></div>
         <div><b>蓄力重擊</b>按住 <kbd>K</kbd> / 右鍵 / <kbd>Y</kbd>，放開出招</div>
@@ -565,6 +600,7 @@
       <div id="camp" role="dialog" aria-modal="true" aria-labelledby="camp-title">
         <div class="card">
           <h2 id="camp-title">營地</h2>
+          <button class="open-look" hidden>角色外觀 <kbd>P</kbd></button>
           <button type="button" id="camp-close" tabindex="-1" aria-label="關閉">✕</button>
           <div id="camp-owned"></div>
           <h3>配置</h3>
@@ -645,7 +681,10 @@
             <button type="button" id="lobby-copy">複製邀請連結</button>
             <p id="lobby-local">這個網址只能在這台電腦上開啟。要讓朋友從連結加入，遊戲要先放到公開網址；朋友自己執行遊戲時可以輸入房號。</p>
             <ul id="lobby-members"></ul>
-            <button type="button" id="lobby-trial" class="main wide">開始試煉</button>
+            <button type="button" id="lobby-harbor" class="main wide">開始赤帆斷港</button>
+            <button type="button" id="lobby-orbit" class="main wide">開始星環天文台</button>
+            <button type="button" id="lobby-dungeon" class="main wide">開始沉星地宮</button>
+            <button type="button" id="lobby-wind" class="main wide">開始風車殘響之間</button>
             <button type="button" id="lobby-leave" class="wide">離開房間</button>
           </div>
           <p id="lobby-message" role="status"></p>

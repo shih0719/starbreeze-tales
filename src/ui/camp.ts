@@ -166,7 +166,10 @@ export class Camp {
     const toNext = profile.dustToNext;
     $('camp-owned').innerHTML =
       `<span>✦ 星塵 ${data.dust}${toNext ? `（再 ${toNext} 得 1 點）` : '（配點已滿）'}</span><span>⚙ 齒輪核心 ${data.gears}</span>` +
-      (data.best ? `<span>最佳成績 ${'★'.repeat(data.best.stars)} ${formatTime(data.best.time)}</span>` : '');
+      (data.best ? `<span>風車最佳 ${'★'.repeat(data.best.stars)} ${formatTime(data.best.time)}</span>` : '') +
+      (data.harborBest ? `<span>斷港最佳 ${'★'.repeat(data.harborBest.stars)} ${formatTime(data.harborBest.time)}</span>` : '') +
+      (data.orbitBest ? `<span>天文台最佳 ${'★'.repeat(data.orbitBest.stars)} ${formatTime(data.orbitBest.time)}</span>` : '') +
+      (data.dungeonBest ? `<span>地宮最佳 ${'★'.repeat(data.dungeonBest.stars)} ${formatTime(data.dungeonBest.time)}</span>` : '');
 
     $('camp-presets').replaceChildren(
       ...Array.from({ length: PRESET_COUNT }, (_, i) => {

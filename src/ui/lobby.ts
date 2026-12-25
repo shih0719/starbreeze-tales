@@ -6,6 +6,7 @@ import { NAME_MAX, ROOM_SIZE, cleanName } from '../net/protocol';
 import { END_TEXT, type EndReason, type Session } from '../net/session';
 import type { Transport } from '../net/transport';
 import type { SimWorld } from '../sim/world';
+import { TRIAL_KINDS, type TrialKind } from '../sim/trial';
 
 // 連線大廳：開房間、用房號或邀請連結加入、顯示連線狀態與失敗原因。
 
@@ -22,7 +23,7 @@ export interface LobbyHooks {
   /** 連線開始、結束、或名單改變 */
   changed(): void;
   notice(text: string): void;
-  startTrial(): void;
+  startTrial(kind: TrialKind): void;
 }
 
 /** 接受房號，也接受整條邀請連結 */
@@ -57,10 +58,12 @@ export class Lobby {
     $('lobby-leave').onclick = () => this.session?.leave();
     $('lobby-copy').onclick = () => void this.copy();
     $('lobby-close').onclick = () => this.hide();
-    $('lobby-trial').onclick = () => {
-      this.hide();
-      hooks.startTrial();
-    };
+    for (const kind of TRIAL_KINDS) {
+      $('lobby-' + kind).onclick = () => {
+        this.hide();
+        hooks.startTrial(kind);
+      };
+    }
     $('net').onclick = () => (this.open ? this.hide() : this.show());
     $('lobby').addEventListener('keydown', (e) => {
       // 大廳裡的按鍵不能傳到遊戲
@@ -236,8 +239,11 @@ export class Lobby {
     $('lobby-room').textContent = this.code;
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
     $('lobby-local').hidden = !local;
-    $('lobby-trial').hidden = s?.role !== 'host';
-    $<HTMLButtonElement>('lobby-trial').disabled = !s?.playing || this.world.trial.active;
+    for (const kind of TRIAL_KINDS) {
+      const button = $<HTMLButtonElement>('lobby-' + kind);
+      button.hidden = s?.role !== 'host';
+      button.disabled = !s?.playing || this.world.trial.active;
+    }
     // 名字來自其他玩家，只能用 textContent
     $('lobby-members').replaceChildren(
       ...Array.from({ length: ROOM_SIZE }, (_, i) => {
@@ -260,6 +266,7 @@ export class Lobby {
     else if (s) text = s.quiet ? '⚠ 等待對方回應…' : `房間 ${this.code}${s.rtt === null ? '' : `・延遲 ${Math.round(s.rtt)} ms`}`;
     const el = $('net');
     if (el.textContent !== text) el.textContent = text;
+    el.classList.toggle('connected', !!s);
     el.classList.toggle('bad', !!s?.quiet);
   }
 }

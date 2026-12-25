@@ -6,6 +6,7 @@ import { LUMI_FORMS } from '../sim/lumi';
 import type { EventBus } from '../sim/events';
 import { toon, toonMesh } from '../render/toon';
 import { loadToonModel } from '../render/model';
+import { AvatarColors } from '../render/appearance';
 import { COLOR, type Fx } from '../render/fx';
 import { WeaponTrail } from '../render/vfx';
 import { playerMotion } from './playerMotion';
@@ -45,7 +46,7 @@ const TRAIL_LIFT = 0.14;
 /** 縱劈的刀光平面往側邊傾斜的程度；完全直立時，正對鏡頭只看得到一條線 */
 const TRAIL_TILT = 0.38;
 
-const MODEL_URL = `${import.meta.env.BASE_URL}models/tia.glb`;
+const MODELS = `${import.meta.env.BASE_URL}models/`;
 
 const easeOut = (u: number) => 1 - Math.pow(1 - u, 3);
 const easeInOut = (u: number) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
@@ -58,13 +59,14 @@ const windPose = (from: Pose, to: Pose, u: number): Pose => ({
 
 export class PlayerView {
   readonly group = new THREE.Group();
+  appearance?: AvatarColors;
   /** 插值後的畫面位置（鏡頭跟隨用） */
   readonly drawPos = new THREE.Vector3();
 
   private readonly body = new THREE.Group();
   private readonly mixer = new THREE.AnimationMixer(this.body);
   private readonly motions = new Map<string, THREE.AnimationAction>();
-  private readonly grip = new THREE.Object3D();
+  private grip = new THREE.Object3D();
   /** 模型載入前（或載入失敗時）的幾何替身 */
   private readonly placeholder = new THREE.Group();
   private disposed = false;
@@ -106,6 +108,7 @@ export class PlayerView {
     readonly sim: PlayerSim,
     bus: EventBus,
     private readonly fx: Fx,
+    avatar: 'tia' | 'vroid' = 'tia',
   ) {
     const m = (c: number, extra: THREE.MeshToonMaterialParameters = {}) => {
       const mat = toon(c, extra);
@@ -149,11 +152,10 @@ export class PlayerView {
     this.tail.position.set(0, 0.72, -0.56);
     this.tail.rotation.x = -1.16;
     this.placeholder.add(this.tail);
-    void this.loadModel();
-
     this.pivot.rotation.order = 'YXZ';
     this.pivot.position.copy(GRIP);
     this.buildWeapons(m);
+    void this.loadModel(avatar);
     this.pivot.add(this.aura);
     // 蓄力光絲沿武器往尖端聚攏，升階時逐對增加。
     const lineGeo = new THREE.OctahedronGeometry(1);
@@ -192,17 +194,31 @@ export class PlayerView {
   }
 
   /** 移動循環播放，戰鬥動作由邏輯時間逐幀取樣。 */
-  private async loadModel(): Promise<void> {
+  private async loadModel(avatar: 'tia' | 'vroid'): Promise<void> {
     try {
-      const { root, mats, animations } = await loadToonModel(MODEL_URL);
+      const { root, mats, animations } = await loadToonModel(
+        MODELS + avatar + '.glb', avatar === 'vroid' ? 0.005 : 0.012,
+      );
       if (this.disposed) return;
+      // 兩個角色含獸耳的高度約 1.59 與 1.90。只調整模型，不改攻擊距離與判定。
+      if (avatar === 'vroid') root.scale.setScalar(1.19);
       const motions = await Promise.all(animations
         .filter(clip => ['Idle', 'Walk', 'Run'].includes(clip.name))
         .map(clip => playerMotion(root, clip)));
       if (this.disposed) return;
-      // 入場前模型仍在原點，將握點從綁定姿勢轉到右手骨骼的局部座標。
+      // VRoid 自帶手掌局部握點。緹婭則從原本的綁定姿勢求出握點。
       const hand = root.getObjectByName('RightHand');
-      if (hand) {
+      const anchor = hand?.getObjectByName('WeaponGrip');
+      if (anchor) {
+        this.grip = anchor;
+        const sword = anchor.getObjectByName('StarfallSword');
+        if (sword) {
+          // 星落長劍沿用普通長劍的支點，換裝、鍛造和翻滾仍由同一套顯示邏輯處理。
+          const longsword = this.weaponMeshes.get('longsword')!;
+          for (const part of longsword.children) part.visible = false;
+          longsword.add(sword);
+        }
+      } else if (hand) {
         this.grip.position.copy(GRIP);
         hand.attach(this.grip);
       }
@@ -225,8 +241,14 @@ export class PlayerView {
         this.motions.set(clip.name, action);
       }
       this.mats.push(...mats);
+      const idle = animations.find(clip => clip.name === 'Idle');
+      if (avatar === 'vroid' && idle) this.appearance = new AvatarColors(root, idle, mats);
       this.placeholder.removeFromParent();
     } catch (err) {
+      if (avatar === 'vroid' && !this.disposed) {
+        console.warn('VRoid 模型載入失敗，改用緹婭', err);
+        return this.loadModel('tia');
+      }
       console.warn('緹婭模型載入失敗，沿用幾何替身', err);
     }
   }

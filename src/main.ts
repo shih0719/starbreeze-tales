@@ -9,6 +9,7 @@ import { Fx } from './render/fx';
 import { Hud, formatTime } from './ui/hud';
 import { Menu } from './ui/menu';
 import { Camp } from './ui/camp';
+import { AppearanceEditor } from './ui/appearance';
 import { PracticePanel, trainingDummy } from './ui/practice';
 import { Profile, newSave, pointsFor } from './progress/profile';
 import { loadSave, writeSave } from './progress/save';
@@ -20,8 +21,10 @@ import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './sim/world';
 import { DummySim } from './sim/dummy';
 import { MobSim } from './sim/mob';
 import { BossSim } from './sim/boss';
-import { STAGE } from './sim/trial';
-import { HUB, ROOM_A, ROOM_B, ROOM_BOSS, inCircle } from './sim/trialMap';
+import { STAGE, trialName, type TrialKind } from './sim/trial';
+import { HUB, inCircle } from './sim/trialMap';
+import { lit, STATIONS, stationAt } from './sim/orbit';
+import { HALL_HALF } from './sim/dungeon';
 import type { WhirlwindSim } from './sim/whirlwind';
 import type { FireZoneSim } from './sim/effects';
 import type { EnemySim, MobKind } from './sim/enemy';
@@ -35,6 +38,10 @@ import { WhirlwindView } from './view/whirlwindView';
 import { ProjectileView } from './view/projectileView';
 import { ZoneView } from './view/zoneView';
 import type { TrialView } from './view/trialView';
+import type { TrialEffects } from './view/trialEffects';
+import type { HarborView } from './view/harborView';
+import type { OrbitView } from './view/orbitView';
+import type { DungeonView } from './view/dungeonView';
 import type { ForestView } from './view/forestView';
 import { FOREST_DUST } from './sim/forest';
 import { attachPresentation } from './view/presentation';
@@ -97,9 +104,14 @@ const lumi = world.lumiOf(player);
 
 const arena = buildArena(scene);
 let trialView: TrialView | undefined;
+let trialEffects: TrialEffects | undefined;
+let harborView: HarborView | undefined;
+let orbitView: OrbitView | undefined;
+let dungeonView: DungeonView | undefined;
 let forestView: ForestView | undefined;
 let loadingMap = false;
 const party = new PartyView(scene, world, fx, hud, () => player.id, (id) => lobby.nameOf(id) ?? '練習夥伴');
+const appearance = new AppearanceEditor(() => party.appearance, text => hud.banner(text, 'info'));
 const enemyViews = new Map<EnemySim, EnemyView>();
 const projectileViews = new Map<ProjectileSim, ProjectileView>();
 const whirlwindViews = new Map<WhirlwindSim, WhirlwindView>();
@@ -147,18 +159,36 @@ function createEnemyView(e: EnemySim): EnemyView {
 }
 
 // 先備妥場景再切換邏輯，避免載入期間角色在空白場地移動或試煉已開始計時。
-async function loadTrial(): Promise<void> {
-  if (trialView) return;
-  const { TrialView } = await import('./view/trialView');
-  trialView ??= new TrialView(scene, world.trial);
+async function loadTrial(kind?: TrialKind): Promise<void> {
+  if (!trialEffects) {
+    const { TrialEffects } = await import('./view/trialEffects');
+    trialEffects ??= new TrialEffects(scene, world.trial);
+  }
+  // 連線前先備妥所有試煉，單人只載入選到的場景。
+  if ((!kind || kind === 'wind') && !trialView) {
+    const { TrialView } = await import('./view/trialView');
+    trialView ??= new TrialView(scene, world.trial);
+  }
+  if ((!kind || kind === 'harbor') && !harborView) {
+    const { HarborView } = await import('./view/harborView');
+    harborView ??= new HarborView(scene, world.trial);
+  }
+  if ((!kind || kind === 'orbit') && !orbitView) {
+    const { OrbitView } = await import('./view/orbitView');
+    orbitView ??= new OrbitView(scene, world.trial);
+  }
+  if ((!kind || kind === 'dungeon') && !dungeonView) {
+    const { DungeonView } = await import('./view/dungeonView');
+    dungeonView ??= new DungeonView(scene, world.trial);
+  }
 }
 
-async function enterMap(map: 'trial' | 'forest'): Promise<void> {
+async function enterMap(map: TrialKind | 'forest'): Promise<void> {
   if (loadingMap || world.trial.active || world.forest.active) return;
   loadingMap = true;
   try {
-    if (map === 'trial') {
-      await loadTrial();
+    if (map !== 'forest') {
+      await loadTrial(map);
     } else if (!forestView) {
       const { ForestView } = await import('./view/forestView');
       forestView = new ForestView(scene, world.forest);
@@ -170,8 +200,12 @@ async function enterMap(map: 'trial' | 'forest'): Promise<void> {
   } finally {
     loadingMap = false;
   }
-  if (map === 'trial') world.trial.start();
-  else startForest();
+  if (map === 'forest') return startForest();
+  if (map !== 'wind' && !lobby.session) {
+    world.removePlayer(MATE_ID);
+    gui?.hide();
+  }
+  world.trial.start(map);
 }
 
 // ───────────── 連線 ─────────────
@@ -195,7 +229,7 @@ const lobby = new Lobby(world, {
     time.reset();
   },
   notice: (text) => hud.banner(text, 'info'),
-  startTrial: () => void enterMap('trial'),
+  startTrial: (kind) => void enterMap(kind),
 });
 const ticker = new BackgroundTicker(() => frame());
 
@@ -216,6 +250,7 @@ function hostOnly(): boolean {
 
 /** 關閉選單與營地；營地關閉時可能會再打開選單，所以選單要關兩次 */
 function closePanels(): void {
+  appearance.close();
   menu.close();
   camp.close();
   menu.close();
@@ -329,8 +364,17 @@ function pauseForest(): void {
 
 // ───────────── 試煉 ─────────────
 const RETRY = { label: '重試這一區', run: () => world.trial.retry() };
-const RESTART = { label: '從頭開始', run: () => world.trial.start() };
+const restartTrial = () => world.trial.start(world.trial.kind);
+const RESTART = { label: '從頭開始', run: restartTrial };
 const LEAVE = { label: '離開試煉', run: () => resetAll() };
+
+for (const kind of ['dungeon', 'orbit', 'harbor'] as const) {
+  document.getElementById('enter-' + kind)!.onclick = () => {
+    if (menu.open || camp.open || lobby.open || hostOnly()) return;
+    sfx.unlock();
+    void enterMap(kind);
+  };
+}
 
 const LEAVE_ROOM = { label: '離開房間', run: () => lobby.session?.leave() };
 
@@ -348,8 +392,14 @@ function pauseTrial(): void {
     return;
   }
   menu.show({
-    title: '暫停',
-    body: '重試會回到這一區的起點，時間不會重算。',
+    title: trialName(world.trial.kind) + '・暫停',
+    body: world.trial.kind === 'harbor'
+      ? '沿棧橋前進。鹽灘東邊的岔路往南可補血。<br>登上赤帆號後往北，踩下金色絞盤並清空舊貨場，兩件事都完成才會放下西側吊橋。'
+      : world.trial.kind === 'orbit'
+      ? '任選西、北、東星台，擊敗守衛會開通相鄰星橋。橋上的綠色星泉各能回復一次。<br>點亮三台後，回中央星盤迎戰卡隆。重試會保留已亮的星台。'
+      : world.trial.dungeon
+      ? '每個岔口都通往北側的守衛廳。綠色十字是回復泉。<br>重試會回到最近的重生點，從頭開始會重新生成地宮。'
+      : '重試會回到這一區的起點，時間不會重算。',
     items: [{ label: '繼續', run: () => {} }, RETRY, RESTART, LEAVE],
   });
 }
@@ -357,20 +407,20 @@ function pauseTrial(): void {
 function showResult(): void {
   const r = world.trial.result!;
   // 最佳成績只記單人，兩人通關比較快，不能放在一起比
-  const record = !coop() && profile.record(r.time, r.stars.filter(Boolean).length);
+  const record = !coop() && profile.record(r.time, r.stars.filter(Boolean).length, world.trial.kind);
   save();
   const news = [record ? '刷新最佳成績！' : '', gainedPoints > 0 ? `獲得 ${gainedPoints} 點配點` : '', CREST_IDS.some((c) => !profile.unlocked(c)) ? '齒輪核心可以在營地解鎖新的紋章' : ''].filter(Boolean);
   if (gainedForge) news.push(`裝備強化點 +${gainedForge}，可到營地強化個別部位`);
   if (trialTreasure) news.push('卡隆掉落　' + trialTreasure);
   const labels = ['通關', '沒有重試', `${formatTime(T.trial.parTime)} 內`];
   menu.show({
-    title: '試煉通過！',
+    title: trialName(world.trial.kind) + '通關！',
     body: `<div class="stars">${labels.map((l, i) => `<div class="star${r.stars[i] ? ' on' : ''}"><b>★</b>${l}</div>`).join('')}</div>
       <dl><dt>時間</dt><dd>${formatTime(r.time)}</dd><dt>重試次數</dt><dd>${r.retries}</dd>
       <dt>星塵（含星等獎勵 ${r.bonus}）</dt><dd>✦ ${r.dust}</dd><dt>卡隆的齒輪核心</dt><dd>× ${r.gears}</dd></dl>${news.map((n) => `<div class="news">${n}</div>`).join('')}`,
     items: isGuest() ? [{ label: '等房主決定下一步', run: () => {} }, { label: '到營地調整配置', run: () => camp.show(showResult) }, LEAVE_ROOM] : [
       { label: '到營地調整配置', run: () => camp.show(showResult) },
-      { label: '再挑戰一次', run: () => world.trial.start() },
+      { label: world.trial.dungeon ? '重新生成地宮' : '再挑戰一次', run: restartTrial },
       { label: '回到訓練場', run: () => resetAll() },
     ],
   });
@@ -408,12 +458,57 @@ function trialGoal(): string {
   const left = world.enemies.filter((e) => e.alive).length;
   switch (tr.phase) {
     case 'fight':
-      return tr.stage === STAGE.lamps && !tr.lamps[0].fixed ? `同時點亮三座星燈 ${tr.litLamps} / 3` : left > 0 ? `擊退敵人・剩餘 ${left}` : '敵人要來了';
+      if (tr.activeLamps.length && !tr.lamps[0].fixed) return `同時點亮三座星燈 ${tr.litLamps} / 3`;
+      return left > 0 ? `擊退敵人・剩餘 ${left}` : '敵人要來了';
     case 'boss':
       return `擊敗 ${T.boss.name}`;
     case 'explore':
       if (world.players.some((p) => !p.alive)) return '先扶起隊友';
-      if (world.players.length > 1 && inCircle(player.pos, tr.stage === STAGE.entrance ? ROOM_A : tr.stage === STAGE.boss ? ROOM_BOSS : ROOM_B, -3)) return '等隊友一起進來';
+      const waitingHere = world.players.length > 1 && tr.insideRoom(player.pos);
+      if (tr.winch !== null) {
+        if (waitingHere) return '等隊友一起進來';
+        if (tr.stage === 0) return '沿棧橋往東北方鹽灘';
+        if (tr.stage === 1) {
+          if (!tr.flowerReady(0) || player.pos.x > 5) return '循箭紋登上赤帆號';
+          return player.pos.z > 24 ? '沿南灣補血，再往東登船' : '往東登船・綠箭指向補給';
+        }
+        if (tr.stage === 2) {
+          if (player.pos.x > 37 || player.pos.z > -5) return '沿東岸往北繞過礁石';
+          return tr.winch ? '往西南前往舊貨場' : '啟動北側絞盤、清空西南貨場';
+        }
+        if (!tr.winch) return '沿岔路往北，踩下金色絞盤';
+        return player.pos.x > 12 ? '回舊貨場，從西側過橋' : '過吊橋前往燈塔岬';
+      }
+      if (tr.orbitMask !== null && !tr.gateOpen) {
+        const mate = world.players.find(p => p !== player);
+        const waiting = mate ? stationAt(mate.pos, tr.orbitMask) : -1;
+        if (waiting >= 0 && (!waitingHere || isGuest())) return '到' + STATIONS[waiting].name + '台會合';
+      }
+      if (waitingHere) return '等隊友一起進來';
+      if (tr.orbitMask !== null) {
+        if (tr.gateOpen) return '回到中央星盤迎戰卡隆';
+        const mask = tr.orbitMask;
+        if (player.pos.z > 15) return '往北走，抵達中央星盤';
+        if (!mask) return '任選一座金色星台';
+        return '前往' + STATIONS.filter((_, i) => !lit(mask, i)).map(s => s.name).join(' 或 ');
+      }
+      if (tr.dungeon) {
+        const { x, z } = player.pos;
+        if (z < tr.nextRoom.z + tr.nextRoom.r) return '走向大廳中央';
+        if (tr.stage === STAGE.boss) return '向北進入 Boss 房';
+        const { split, join, longSide } = tr.dungeon.forks[tr.stage];
+        if (z < join.z + HALL_HALF) {
+          if (Math.abs(x - join.x) < HALL_HALF) return '向北進入守衛廳';
+          return x < join.x ? '向右前往匯流口' : '向左前往匯流口';
+        }
+        if (tr.flowerReady(tr.stage)) {
+          if (inCircle(player.pos, tr.dungeon.springs[tr.stage], 2)) return player.hp === player.maxHp ? '回復泉・生命已滿' : '靠近泉水回復生命';
+          if (z > split.z - HALL_HALF && Math.abs(x - split.x) < HALL_HALF) {
+            return longSide === 0 ? '左側回復泉・右側近路' : '左側近路・右側回復泉';
+          }
+        }
+        return '循金色箭紋前進';
+      }
       if (tr.stage === STAGE.entrance) return '往前走，過橋';
       if (tr.stage === STAGE.boss) return '前往 Boss 門';
       return tr.stage === STAGE.lamps ? '前往星燈之間' : '踩風向機關，轉動浮橋往北走';
@@ -441,7 +536,7 @@ function updatePrompt(): void {
 }
 
 function resetAll(): void {
-  if (world.forest.active) gui?.show();
+  if (world.forest.active || (world.trial.kind !== 'wind' && !lobby.session)) gui?.show();
   time.reset();
   loop.reset();
   fx.clear();
@@ -687,7 +782,7 @@ function createTuningPanel(): GUI {
     f.close();
   }
   const actions = {
-    startTrial: () => void enterMap('trial'),
+    startTrial: () => void enterMap('wind'),
     addDummy: () => {
       const a = Math.random() * Math.PI * 2;
       world.addDummy(Math.cos(a) * 5, Math.sin(a) * 5, false);
@@ -775,9 +870,12 @@ function frame(): void {
   lastT = now;
 
   input.poll();
+  if (input.consumeAppearance() && !menu.open && !lobby.open && !loadingMap) appearance.show();
   // 選單開著時，邏輯暫停，按鍵只操作選單。連線時不能暫停，只是角色不動
-  const paused = menu.open || camp.open || lobby.open || loadingMap;
-  if (camp.open) camp.update(input.sampleMenu(), document.hidden ? 0 : realDt);
+  const paused = appearance.open || menu.open || camp.open || lobby.open || loadingMap;
+  if (appearance.open) {
+    if (input.sampleMenu().back) appearance.close();
+  } else if (camp.open) camp.update(input.sampleMenu(), document.hidden ? 0 : realDt);
   else if (menu.open) menu.update(realDt, input.sampleMenu());
   if (input.consumeCamp() && !paused) {
     if (world.forest.active) hud.banner('請回訓練場調整配置', 'info');
@@ -794,7 +892,7 @@ function frame(): void {
     const ph = world.trial.phase;
     if (world.forest.active) pauseForest();
     else if (ph === 'off') {
-      if (trialKey !== 'Escape' && !hostOnly()) void enterMap('trial');
+      if (trialKey !== 'pause' && !hostOnly()) void enterMap(trialKey);
     } else if (isGuest() || ph === 'explore' || ph === 'fight' || ph === 'boss') pauseTrial();
   }
   // 試煉中按 R 只開暫停選單，避免誤觸丟掉進度
@@ -828,6 +926,7 @@ function frame(): void {
 
   // 畫面：每幀插值
   party.update(alpha, simDt);
+  if (!document.hidden) appearance.update(realDt);
   syncViews(world.enemies, enemyViews, createEnemyView);
   syncViews(world.projectiles, projectileViews, (p) => new ProjectileView(scene, p));
   syncViews(world.hazards, whirlwindViews, (h) => new WhirlwindView(scene, h));
@@ -840,18 +939,34 @@ function frame(): void {
   forestView?.update(party.drawPos(player.id), simDt);
   if (arena.group.visible) arena.update(simDt);
   trialView?.update(alpha, simDt);
+  trialEffects?.update(alpha, simDt);
+  const teammate = world.players.find(p => p.remote)?.pos;
+  dungeonView?.update(party.drawPos(player.id), teammate, simDt);
+  harborView?.update(party.drawPos(player.id), teammate, simDt);
+  orbitView?.update(party.drawPos(player.id), teammate, simDt);
 
   // 鏡頭跟隨 + 震屏（震屏用真實時間衰減）
-  if (snapCamera) camTarget.copy(player.pos);
-  else camTarget.lerp(party.drawPos(player.id), 1 - Math.exp(-7 * realDt));
-  snapCamera = false;
+  const tr = world.trial;
+  lookAt.copy(snapCamera ? player.pos : party.drawPos(player.id));
   if (zoomHold > 0) zoomHold -= realDt;
-  else {
+  else if (tr.kind !== 'wind') {
+    zoomTarget = tr.phase === 'explore' ? 1.4 : 1.25;
+    if (tr.phase === 'boss' && world.boss) {
+      // 地宮的王房較深。遠距離時讓鏡頭取景涵蓋兩人，走近後再貼回玩家。
+      const gap = lookAt.distanceTo(world.boss.pos);
+      lookAt.lerp(world.boss.pos, Math.min(0.43, 9 / Math.max(1, gap)));
+      zoomTarget += THREE.MathUtils.clamp((gap - 6) * 0.046, 0, 0.68);
+    } else if (tr.phase === 'fight' && tr.lock) {
+      lookAt.x += (tr.lock.x - lookAt.x) * 0.25;
+      lookAt.z += (tr.lock.z - lookAt.z) * 0.25;
+    }
+  } else {
     // Boss 戰鏡頭拉遠，看得到整個預警範圍；浮橋附近拉更遠，看得到橋通往哪裡
-    const tr = world.trial;
     const nearHub = tr.phase === 'explore' && tr.stage === STAGE.wind && Math.hypot(player.pos.x - HUB.x, player.pos.z - HUB.z) < 18;
     zoomTarget = nearHub ? 1.5 : world.forest.active ? 1.3 : world.boss ? 1.2 : 1;
   }
+  camTarget.lerp(lookAt, snapCamera ? 1 : 1 - Math.exp(-7 * realDt));
+  snapCamera = false;
   zoom += (zoomTarget - zoom) * (1 - Math.exp(-(zoomTarget < zoom ? 10 : 4) * realDt));
   camera.position.copy(camTarget).addScaledVector(CAM_OFFSET, zoom);
   lookAt.copy(camTarget).y += 0.8;
@@ -878,8 +993,9 @@ function frame(): void {
   );
   const w = world.waves;
   hud.setWave(w.active ? (w.phase === 'fight' ? `第 ${w.index + 1} / ${w.total} 波・剩餘 ${w.remaining}` : w.phase === 'rest' ? `第 ${w.index + 1} / ${w.total} 波 準備中` : '雜兵戰完成') : '');
-  const tr = world.trial;
-  hud.setTrial(tr.active && tr.phase !== 'result' ? { goal: trialGoal(), time: tr.time, dust: tr.dust } : null);
+  hud.setTrial(tr.active && tr.phase !== 'result' ? {
+    goal: trialGoal(), time: tr.time, dust: tr.dust, kind: tr.kind, stage: tr.stage, exploring: tr.phase === 'explore',
+  } : null);
   const b = world.boss;
   hud.setBoss(b ? { name: T.boss.name, hp: b.hp / b.maxHp, stagger: b.stagger.ratio, broken: b.broken, coreOpen: b.coreOpen } : null);
   hud.setLumi(lumi.formIndex, lumi.switchCd / Math.max(0.01, lumi.switchMax), lumiStatus());

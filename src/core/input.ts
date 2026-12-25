@@ -1,4 +1,5 @@
 import type { PlayerInput } from '../sim/world';
+import type { TrialKind } from '../sim/trial';
 
 // 鍵鼠與手把輸入。所有按鍵轉成字串代碼，手把按鈕為 'Pad<index>'（標準配置）。
 // 每個邏輯步呼叫一次 sample() 取得純資料的 PlayerInput；
@@ -11,7 +12,9 @@ const RESET = ['KeyR', 'Pad9'];
 const WAVES = ['KeyT', 'Pad8'];
 const BOSS = ['KeyB', 'Pad10'];
 /** 訓練場：進入試煉；試煉中：開關暫停選單 */
-const TRIAL = ['KeyG', 'Escape', 'Pad11'];
+const TRIAL = ['KeyG', 'Pad11'];
+const ORBIT = ['KeyQ', 'Pad5'];
+const DUNGEON = ['KeyN', 'Pad4'];
 const MENU_UP = ['ArrowUp', 'KeyW', 'Pad12'];
 const MENU_DOWN = ['ArrowDown', 'KeyS', 'Pad13'];
 const MENU_LEFT = ['ArrowLeft', 'KeyA', 'Pad14'];
@@ -58,8 +61,9 @@ export class Input {
   private bossFlag = false;
   private forestFlag = false;
   private campFlag = false;
+  private appearanceFlag = false;
   private lobbyFlag = false;
-  private trialKey: string | null = null;
+  private trialKey: TrialKind | 'pause' | null = null;
   private padPrev: boolean[] = [];
   private padX = 0;
   private padZ = 0;
@@ -67,6 +71,7 @@ export class Input {
   constructor(canvas: HTMLElement, onInteract: () => void) {
     window.addEventListener('keydown', (e) => {
       if (isTyping(e.target)) return;
+      if (e.code === 'KeyP' && (e.ctrlKey || e.metaKey || e.altKey)) return;
       onInteract();
       if (PREVENT.includes(e.code)) e.preventDefault();
       if (!e.repeat) this.press(e.code);
@@ -96,8 +101,13 @@ export class Input {
     if (BOSS.includes(code)) this.bossFlag = true;
     if (code === 'KeyM') this.forestFlag = true;
     if (CAMP.includes(code)) this.campFlag = true;
+    if (code === 'KeyP') this.appearanceFlag = true;
     if (LOBBY.includes(code)) this.lobbyFlag = true;
-    if (TRIAL.includes(code)) this.trialKey = code;
+    if (TRIAL.includes(code)) this.trialKey = 'wind';
+    if (code === 'KeyE') this.trialKey = 'harbor';
+    if (ORBIT.includes(code)) this.trialKey = 'orbit';
+    if (DUNGEON.includes(code)) this.trialKey = 'dungeon';
+    if (code === 'Escape') this.trialKey = 'pause';
   }
 
   private release(code: string): void {
@@ -156,8 +166,8 @@ export class Input {
     return r;
   }
 
-  /** 是否按過「試煉／暫停」；回傳按下的鍵 */
-  consumeTrial(): string | null {
+  /** 選擇副本，副本內任一入口鍵都能暫停。 */
+  consumeTrial(): TrialKind | 'pause' | null {
     const r = this.trialKey;
     this.trialKey = null;
     return r;
@@ -179,6 +189,12 @@ export class Input {
   consumeCamp(): boolean {
     const r = this.campFlag;
     this.campFlag = false;
+    return r;
+  }
+
+  consumeAppearance(): boolean {
+    const r = this.appearanceFlag;
+    this.appearanceFlag = false;
     return r;
   }
 

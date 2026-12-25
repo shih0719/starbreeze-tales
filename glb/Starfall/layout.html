@@ -1,0 +1,18 @@
+﻿<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>狐星旅裝 · 緹婭</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1725;color:#e2eef2;font-family:"Microsoft JhengHei",sans-serif}main{height:100dvh;display:grid;grid-template-columns:1fr clamp(280px,26vw,360px)}#stage{position:relative;overflow:hidden;background:radial-gradient(ellipse at 59% 41%,#306277,#163346 48%,#0a1624 96%)}canvas{width:100%;height:100%;display:block;cursor:grab}canvas:active{cursor:grabbing}
+header,footer{position:absolute;left:5%;pointer-events:none}header{top:5%;font-size:12px;letter-spacing:.26em;color:#ffda93}footer{bottom:4%;font-size:12px;color:#b1cad3;letter-spacing:.1em}
+aside{border-left:1px solid #385062;padding:clamp(20px,3vw,46px);overflow:auto;display:flex;flex-direction:column;justify-content:safe center;background:linear-gradient(160deg,#142b3b,#0b1521)}
+em{color:#f8cb7d;font:normal 12px Georgia;letter-spacing:.24em}h1{font:600 36px "Microsoft JhengHei";letter-spacing:.12em;margin:8px 0}p{font-size:14px;color:#a1b6c3;margin:0 0 26px}h2{color:#9ab0c2;font-size:12px;letter-spacing:.16em;margin:22px 0 10px}
+button,select{color:inherit;font:inherit;cursor:pointer;background:#192f40;border:1px solid #345165;border-radius:6px;padding:10px}
+button:hover,select:hover{border-color:#ffda93}#items{display:grid;gap:7px}#items button{text-align:left;font-size:15px;padding:13px;letter-spacing:.04em}#items button:before{content:'◇';color:#768792;margin-right:14px}#items [aria-pressed=true]{background:linear-gradient(100deg,#244256,#203748);border-color:#416577}#items [aria-pressed=true]:before{content:'✦';color:#ffda93}#items button:after{content:'＋';float:right;color:#91a2af}#items [aria-pressed=true]:after{content:'✓';color:#70e4d3}
+nav{display:flex;gap:8px;font-size:14px}select{flex:1}option{background:#102336}#home{margin-top:12px;font-size:14px;background:transparent}#loading{position:absolute;inset:45% 10%;text-align:center}
+@media(max-width:740px){main{display:block}#stage{height:60dvh}aside{padding:20px}h1{font-size:24px}p{margin-bottom:15px}#items{grid-template-columns:1fr 1fr}#items button{font-size:13px;padding:10px}footer{font-size:10px}header{font-size:10px}}
+</style>
+<main><section id="stage"><header>✦　STARFALL　 /　 TIA</header><div id="loading">載入模型中…</div><footer>拖曳旋轉　·　滾輪縮放　·　右鍵平移</footer></section>
+<aside><em>01　/　EQUIPMENT</em><h1>狐星旅裝</h1><p>緹婭　·　星紋輕甲套裝</p><div id="items"></div>
+<h2>動作預覽</h2><nav><select id="clip" aria-label="動作"></select><button id="pause">暫停</button></nav><button id="home">重設視角</button></aside></main>
+<script id="asset" type="application/octet-stream">__MODEL__</script>
+<script type="module">__APP__</script></html>

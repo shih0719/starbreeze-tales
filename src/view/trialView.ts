@@ -3,7 +3,6 @@ import { T } from '../tuning';
 import { toon, toonMesh, glowTexture } from '../render/toon';
 import { COLOR } from '../render/fx';
 import type { TrialSim } from '../sim/trial';
-import type { PickupSim } from '../sim/pickup';
 import {
   BRIDGE_A, BRIDGE_BOSS, FLOWERS, HUB, ISLE_E, ISLE_W, LAMPS, PLATES, ROOM_A, ROOM_B, ROOM_BOSS, START,
   type Circle, type Rect,
@@ -37,10 +36,7 @@ export class TrialView {
   private readonly lamps: LampView[] = [];
   private readonly flowers: THREE.Group[] = [];
   private readonly mills: THREE.Group[] = [];
-  private readonly barrier: THREE.Mesh;
-  private readonly barrierMat: THREE.MeshBasicMaterial;
   private readonly gate = new THREE.Group();
-  private readonly pickups = new Map<PickupSim, THREE.Mesh>();
   private time = 0;
 
   constructor(
@@ -63,12 +59,6 @@ export class TrialView {
     this.buildGate();
     this.buildBackdrop();
 
-    this.barrierMat = new THREE.MeshBasicMaterial({
-      color: WIND, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
-    });
-    this.barrier = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1.6, 72, 1, true), this.barrierMat);
-    this.barrier.position.y = 0.8;
-    this.group.add(this.barrier);
     this.group.visible = false;
     scene.add(this.group);
   }
@@ -256,11 +246,8 @@ export class TrialView {
 
   update(alpha: number, dt: number): void {
     const { sim } = this;
-    this.group.visible = sim.active;
-    if (!sim.active) {
-      this.syncPickups(alpha);
-      return;
-    }
+    this.group.visible = sim.active && sim.kind === 'wind';
+    if (!this.group.visible) return;
     this.time += dt;
     const t = this.time;
 
@@ -296,41 +283,5 @@ export class TrialView {
       f.children[1].rotation.z = Math.sin(t * 2.5 + i) * 0.2;
     });
     this.mills.forEach((m, i) => (m.rotation.z -= dt * (i % 2 ? 0.12 : 0.35)));
-
-    if (sim.lock) {
-      this.barrier.position.x = sim.lock.x;
-      this.barrier.position.z = sim.lock.z;
-      this.barrier.scale.set(sim.lock.r + EDGE, 1, sim.lock.r + EDGE);
-    }
-    const want = sim.lock ? 0.16 + Math.sin(t * 3) * 0.03 : 0;
-    this.barrierMat.opacity += (want - this.barrierMat.opacity) * (1 - Math.exp(-6 * dt));
-    this.barrier.visible = this.barrierMat.opacity > 0.01;
-
-    this.syncPickups(alpha);
-  }
-
-  private syncPickups(alpha: number): void {
-    for (const [p, m] of this.pickups) {
-      if (this.sim.pickups.includes(p)) continue;
-      m.removeFromParent();
-      this.pickups.delete(p);
-    }
-    for (const p of this.sim.pickups) {
-      let m = this.pickups.get(p);
-      if (!m) {
-        m = p.kind === 'gear' ? new THREE.Mesh(gearGeo, gearMat) : new THREE.Mesh(dustGeo, dustMat);
-        this.pickups.set(p, m);
-        this.group.add(m);
-      }
-      m.position.lerpVectors(p.prevPos, p.pos, alpha);
-      const u = Math.min(1, p.t / T.trial.pickupHold);
-      m.position.y = 0.7 + Math.sin(u * Math.PI) * 1.3;
-      m.rotation.set(p.t * 3, p.t * 5, 0);
-    }
   }
 }
-
-const dustGeo = new THREE.OctahedronGeometry(0.17);
-const dustMat = new THREE.MeshBasicMaterial({ color: COLOR.charge1 });
-const gearGeo = new THREE.TorusGeometry(0.28, 0.12, 6, 8);
-const gearMat = new THREE.MeshBasicMaterial({ color: COLOR.perfect });

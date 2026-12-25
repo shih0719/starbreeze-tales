@@ -424,6 +424,32 @@ export const T = {
       [{ kind: 'shooter', count: 2 }, { kind: 'charger', count: 1 }],
       [{ kind: 'brute', count: 1 }, { kind: 'charger', count: 2 }],
     ] as MobGroup[][],
+    harbor: {
+      name: '赤帆斷港',
+      waves: [
+        [[{ kind: 'charger', count: 2 }, { kind: 'shooter', count: 1 }]],
+        [[{ kind: 'charger', count: 3 }], [{ kind: 'brute', count: 1 }, { kind: 'shooter', count: 2 }]],
+        [[{ kind: 'brute', count: 2 }, { kind: 'charger', count: 1 }]],
+      ] as MobGroup[][][],
+    },
+    orbit: {
+      name: '星環天文台',
+      // 西台近戰突襲、北台兩波交替、東台遠近夾擊。
+      waves: [
+        [[{ kind: 'charger', count: 3 }, { kind: 'brute', count: 1 }]],
+        [[{ kind: 'shooter', count: 2 }], [{ kind: 'brute', count: 1 }, { kind: 'charger', count: 2 }]],
+        [[{ kind: 'shooter', count: 2 }, { kind: 'charger', count: 2 }]],
+      ] as MobGroup[][][],
+    },
+    dungeon: {
+      name: '沉星地宮',
+      /** 每間守衛廳一波。 */
+      guards: [
+        [{ kind: 'charger', count: 2 }],
+        [{ kind: 'brute', count: 1 }, { kind: 'shooter', count: 1 }],
+        [{ kind: 'charger', count: 2 }, { kind: 'shooter', count: 1 }, { kind: 'brute', count: 1 }],
+      ] as MobGroup[][],
+    },
   },
 
   lumi: {

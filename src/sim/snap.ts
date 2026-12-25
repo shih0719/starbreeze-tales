@@ -123,6 +123,9 @@ export interface PickupSnap extends WindSnap {
 }
 
 export interface TrialSnap {
+  winch: boolean | null;
+  orbitMask: number | null;
+  dungeonSeed: number | null;
   phase: TrialPhase;
   stage: number;
   time: number;

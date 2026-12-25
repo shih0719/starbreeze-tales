@@ -1,5 +1,6 @@
 import type { CrestId, EnchantId, SwingKind } from '../tuning';
 import type { CrestDenied } from './crest';
+import type { TrialKind } from './trial';
 import type { SiteId } from './forest';
 import type { EnemyKind, MobKind } from './enemy';
 
@@ -110,11 +111,12 @@ export interface EventMap {
   /** 玩家被移到別處，鏡頭要直接跟上 */
   warp: { x: number; z: number };
   forestDiscovery: { id: SiteId };
-  trialStart: Record<string, never>;
+  trialStart: { kind: TrialKind };
   /** 房間封鎖，戰鬥開始 */
   roomLock: { x: number; z: number; r: number };
   /** 房間通過；stage = 新的進度 */
-  roomClear: { stage: number };
+  roomClear: { stage: number; kind: TrialKind };
+  portWinch: { x: number; z: number };
   /** 踩下風向機關，浮橋開始轉 */
   windPlate: { index: number; x: number; z: number };
   lampLit: { index: number; x: number; z: number };

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { trialName, type TrialKind } from '../sim/trial';
+import { T } from '../tuning';
 
 // HUD 直接用 HTML/CSS 疊在畫布上。世界座標的元素（傷害數字、頭頂血條）每幀投影到螢幕。
 
@@ -142,14 +144,18 @@ export class Hud {
   }
 
   /** 右下角的試煉資訊；null = 隱藏 */
-  setTrial(t: { goal: string; time: number; dust: number } | null): void {
+  setTrial(t: { goal: string; time: number; dust: number; kind: TrialKind; stage: number; exploring: boolean } | null): void {
     const el = document.getElementById('trial')!;
     el.classList.toggle('show', t !== null);
+    el.classList.toggle('dungeon', !!t && t.kind !== 'wind');
+    el.classList.toggle('exploring', !!t?.exploring);
     if (!t) return;
     const put = (id: string, s: string) => {
       const n = document.getElementById(id)!;
       if (n.textContent !== s) n.textContent = s;
     };
+    put('trial-name', t.kind === 'wind' ? '試煉・' + T.trial.name : trialName(t.kind));
+    put('trial-stage', t.kind === 'orbit' ? `星台 ${t.stage}/3` : t.stage === 3 ? 'Boss 房' : `第 ${t.stage + 1} / 3 區`);
     put('trial-goal', t.goal);
     put('trial-time', formatTime(t.time));
     put('trial-dust', String(t.dust));

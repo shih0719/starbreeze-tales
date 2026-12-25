@@ -2,6 +2,7 @@ import { validTree, treeError, talentBudget, type Talent } from './talents';
 import { T, type CrestId, type StatId } from '../tuning';
 import { emptyEquipment, forgeBudget, validEquipment, sets, slots, type SetId } from './equipment';
 import { GLADES, type SiteId } from '../sim/forest';
+import type { TrialKind } from '../sim/trial';
 import { copyItem, newWorkshop, readWorkshop, type Workshop } from './smith';
 import { CREST_IDS, ENCHANT_IDS, STAT_IDS, cloneLoadout, pointsUsed, type Loadout } from './build';
 
@@ -22,6 +23,9 @@ export interface SaveData {
   lumi: number;
   forest: SiteId[];
   best: { time: number; stars: number } | null;
+  harborBest: { time: number; stars: number } | null;
+  orbitBest: { time: number; stars: number } | null;
+  dungeonBest: { time: number; stars: number } | null;
 }
 
 /** 三種方向的起始配置，只用到一開始就有的紋章與配點 */
@@ -41,6 +45,9 @@ export function newSave(): SaveData {
     lumi: 2,
     forest: [],
     best: null,
+    harborBest: null,
+    orbitBest: null,
+    dungeonBest: null,
   };
 }
 
@@ -96,7 +103,8 @@ export function readSave(raw: unknown): SaveData | null {
   const legacyWeapon = count(raw.weapon, T.weapons.length - 1);
   const presets = Array.isArray(raw.presets) ? raw.presets : [];
   const workshop = readWorkshop(raw.workshop);
-  const best = isObj(raw.best) && typeof raw.best.time === 'number' && raw.best.time > 0 ? { time: raw.best.time, stars: count(raw.best.stars, 3) } : null;
+  const readBest = (b: unknown) => isObj(b) && typeof b.time === 'number' && b.time > 0 && Number.isFinite(b.time)
+    ? { time: b.time, stars: count(b.stars, 3) } : null;
   return {
     v: 1,
     dust,
@@ -107,7 +115,10 @@ export function readSave(raw: unknown): SaveData | null {
     active: count(raw.active, PRESET_COUNT - 1),
     lumi: count(raw.lumi, 2),
     forest,
-    best,
+    best: readBest(raw.best),
+    harborBest: readBest(raw.harborBest),
+    orbitBest: readBest(raw.orbitBest),
+    dungeonBest: readBest(raw.dungeonBest),
   };
 }
 
@@ -234,10 +245,11 @@ export class Profile {
   }
 
   /** 記錄通關成績；星數優先，其次比時間。回傳是否刷新 */
-  record(time: number, stars: number): boolean {
-    const b = this.data.best;
+  record(time: number, stars: number, kind: TrialKind = 'wind'): boolean {
+    const key = ({ wind: 'best', dungeon: 'dungeonBest', orbit: 'orbitBest', harbor: 'harborBest' } as const)[kind];
+    const b = this.data[key];
     if (b && (stars < b.stars || (stars === b.stars && time >= b.time))) return false;
-    this.data.best = { time, stars };
+    this.data[key] = { time, stars };
     return true;
   }
 }

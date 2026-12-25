@@ -1,0 +1,111 @@
+﻿/* 角色狀態欄和營地共用入口。 */
+.open-look, #camp .open-look {
+  font-family: inherit; font-size: 12px; font-weight: 800;
+  border: 1px solid #9483b1; border-radius: 7px; padding: 2px 5px;
+  color: #4c3569; background: #f5edff; cursor: pointer; pointer-events: auto;
+}
+#player-panel .open-look { margin-left: 9px; vertical-align: 2px; }
+#camp .open-look { position: absolute; right: 72px; top: 14px; padding: 7px 12px; font-size: 14px; }
+.open-look kbd { font: inherit; font-size: 11px; padding: 0 4px; border-radius: 4px; color: white; background: #5c4777; }
+.open-look:hover, #camp .open-look:hover { background: #ffedb2; }
+
+#look {
+  --ink: #3b3150; --rule: #e4dce9;
+  background: #fffdf8; color: var(--ink); width: min(920px, 95vw);
+  max-width: none; max-height: 95dvh; padding: 0; border: 3px solid var(--ink);
+  border-radius: 24px; box-shadow: 0 6px 0 #302445, 0 20px 75px #20182f59;
+  overscroll-behavior: contain;
+}
+#look[open] { display: grid; grid-template-columns: 46% 54%; }
+#look::backdrop { background: #2219369e; backdrop-filter: blur(5px); }
+#look button { font: inherit; font-weight: 800; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+#look button:focus-visible, #look label:focus-within { outline: 3px solid #d44b93; outline-offset: 3px; }
+#look svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.look-stage {
+  isolation: isolate; position: relative; overflow: hidden; min-height: 390px;
+  background: radial-gradient(ellipse at 50% 45%, #fffae7 2%, #eddff3 47%, #c1bbeb 85%, #afa6dd);
+  border-right: 2px solid #9284af;
+}
+.look-ring {
+  position: absolute; width: 88%; aspect-ratio: 1; left: 50%; top: 48%; transform: translate(-50%,-50%) rotate(20deg);
+  border-radius: 50%; border: 1px solid #fff7da; outline: 1px solid #fffbebaa; outline-offset: 9px; z-index: -1;
+}
+.look-ring::before, .look-ring::after {
+  content: '✦'; position: absolute; color: #fff9d9; font-size: 30px; line-height: 1; text-shadow: 0 1px 1px #ae88bf;
+}
+.look-ring::before { top: 10%; left: 9%; text-shadow: 45px 16px 0 #fff9d9, 285px 230px 0 #fff9d9; }
+.look-ring::after { top: 22%; right: 4%; font-size: 21px; text-shadow: -240px 200px 0 #fff9d9; }
+.look-model, .look-model canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.look-model canvas { touch-action: none; cursor: grab; }
+.look-model canvas:active { cursor: grabbing; }
+.look-zoom, .look-turn {
+  position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
+  border-radius: 30px; padding: 4px; background: #fffdf8e8; white-space: nowrap; font-size: 13px;
+  box-shadow: 0 2px 8px #4329591c; border: 1px solid #ffffffcf;
+}
+.look-zoom { top: 17px; }
+#look .look-zoom button { padding: 6px 18px; border-radius: 20px; }
+#look .look-zoom button[aria-pressed=true] { color: white; background: #494064; }
+.look-turn { bottom: 17px; padding: 8px 16px; font-weight: 700; }
+#look .look-turn button { margin-left: 14px; padding-left: 14px; border-left: 1px solid #c6bad6; color: #6a4d95; }
+.look-tools { padding: 26px 32px 30px; min-width: 0; }
+.look-tools header, .look-actions, .look-label, .look-tools footer, .look-swatches {
+  display: flex; align-items: center; justify-content: space-between;
+}
+#look h2 { margin: 0; font-size: 27px; font-weight: 900; letter-spacing: 1px; }
+#look h2::before { content: '✦'; margin-right: 9px; color: #f5bd4e; -webkit-text-stroke: 1.5px #543958; }
+#look header button { width: 32px; height: 32px; border-radius: 50%; background: #efebf4; font-size: 15px; }
+.look-actions { margin: 20px 0 3px; font-size: 14px; }
+#look .look-actions button:first-child {
+  display: flex; align-items: center; gap: 7px; padding: 8px 14px; border: 1.5px solid #c3b6d6;
+  border-radius: 10px; color: #5a417f; background: #f3eefa;
+}
+#look [data-reset] { color: #746688; padding: 8px 0; }
+#look .look-actions button:hover, #look header button:hover, #look [data-front]:hover { color: #9e4286; }
+.look-parts section { padding: 16px 0 21px; }
+.look-parts section + section { border-top: 1px solid var(--rule); }
+.look-label h3 { margin: 0; font-size: 17px; font-weight: 800; }
+.look-label label {
+  position: relative; display: flex; align-items: center; gap: 7px; padding: 5px 9px; border: 1px solid #d3c8df;
+  font-size: 12px; font-weight: 700; color: #675579; border-radius: 8px; cursor: pointer;
+}
+.look-label label:hover { background: #f5efff; }
+#look .look-label svg { width: 14px; height: 14px; }
+.look-label input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; padding: 0; border: 0; }
+.look-swatches { padding: 0 5px; margin-top: 14px; }
+#look .look-swatches button {
+  width: 8.5%; aspect-ratio: 1; border-radius: 50%; position: relative; background: var(--tone,#f6f2fa);
+  box-shadow: inset 0 0 0 1px #3523502e; font-size: 13px; transition: transform .12s ease;
+}
+#look .look-swatches button:hover { transform: translateY(-3px); }
+#look .look-swatches button[aria-pressed=true]::after {
+  content: ''; position: absolute; inset: -5px; border: 2px solid var(--ink); border-radius: inherit;
+}
+.look-tools footer { gap: 12px; margin-top: 5px; padding-top: 22px; border-top: 1px solid var(--rule); }
+#look footer button { flex: 1; padding: 11px; border: 2px solid var(--ink); border-radius: 12px; box-shadow: 0 3px 0 var(--ink); }
+#look footer [data-save] { flex: 1.8; background: #ffda7b; }
+#look footer button:hover { background: #f6edff; }
+#look footer [data-save]:hover { background: #ffe7a5; }
+#look footer button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+
+@media (max-width: 800px), (max-height: 640px) {
+  .look-tools { padding: 17px 20px 20px; }
+  .look-parts section { padding: 11px 0 15px; }
+  .look-actions { margin: 10px 0 0; }
+  .look-tools footer { margin-top: 2px; padding-top: 14px; }
+  .look-swatches { margin-top: 10px; }
+}
+@media (max-width: 680px) {
+  #look[open] { grid-template-columns: 1fr; width: min(96vw,470px); }
+  .look-stage { min-height: 0; height: clamp(210px, 36dvh, 340px); border: 0; border-bottom: 1px solid #ab9fc0; }
+  .look-ring { width: 62%; }
+  .look-zoom { top: 9px; left: 9px; transform: none; flex-direction: column; }
+  #look .look-zoom button { padding: 6px 10px; }
+  .look-turn { bottom: 8px; left: auto; right: 9px; transform: none; padding: 7px 11px; }
+  .look-turn span { display: none; }
+  #look .look-turn button { border: 0; padding: 0; margin: 0; }
+  #look h2 { font-size: 21px; }
+  .look-tools { padding: 12px 18px 18px; }
+  .look-actions { margin-top: 6px; }
+  .look-parts section { padding: 7px 0 12px; }
+}
