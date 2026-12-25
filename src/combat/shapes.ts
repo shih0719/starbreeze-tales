@@ -35,6 +35,16 @@ export function circleHit(c: Vec2, r: number, p: Vec2, pr: number): boolean {
   return dx * dx + dz * dz <= rr * rr;
 }
 
+/** 直線判定：從 origin 往 facing 延伸的長方形，width 為全寬 */
+export function laneHit(origin: Vec2, facing: number, length: number, width: number, p: Vec2, pr: number): boolean {
+  const f = facingVec(facing);
+  const dx = p.x - origin.x;
+  const dz = p.z - origin.z;
+  const along = dx * f.x + dz * f.z;
+  const side = Math.abs(dx * f.z - dz * f.x);
+  return Math.hypot(Math.max(0, -along, along - length), Math.max(0, side - width / 2)) <= pr;
+}
+
 /** 扇形判定，會把目標半徑算進角度容差 */
 export function sectorHit(origin: Vec2, facing: number, range: number, arcDeg: number, p: Vec2, pr: number): boolean {
   const dx = p.x - origin.x;
@@ -47,4 +57,20 @@ export function sectorHit(origin: Vec2, facing: number, range: number, arcDeg: n
   const half = (arcDeg * DEG) / 2;
   const pad = Math.asin(Math.min(1, pr / d));
   return Math.abs(angleDiff(target, facing)) <= half + pad;
+}
+
+/** 敵人攻擊的範圍：圓形、扇形（arcDeg）、直線（width）或環形（inner 為安全內圈） */
+export interface Area extends Vec2 {
+  facing: number;
+  range: number;
+  arcDeg: number | null;
+  width: number | null;
+  inner: number;
+}
+
+export function areaHit(a: Area, p: Vec2, pr: number): boolean {
+  // 環形：整個人都在內圈裡才算躲開
+  if (a.inner > 0 && dist(a, p) + pr <= a.inner) return false;
+  if (a.width !== null) return laneHit(a, a.facing, a.range, a.width, p, pr);
+  return a.arcDeg === null ? circleHit(a, a.range, p, pr) : sectorHit(a, a.facing, a.range, a.arcDeg, p, pr);
 }

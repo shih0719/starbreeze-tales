@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './world';
 import { BossSim } from './boss';
+import { MapBossSim } from './bosses/mapBoss';
 import { MobSim } from './mob';
 import type { EnemySim } from './enemy';
 import { STAGE, type TrialKind } from './trial';
@@ -10,7 +11,7 @@ import { CHECKPOINTS, HUB, ISLE_E, ISLE_W, LAMPS, PLATES, ROOM_A, ROOM_B, ROOM_B
 import { T, makeAttack } from '../tuning';
 import { newSave } from '../progress/profile';
 import type { Loadout } from '../progress/build';
-import { angleDiff, angleTo, dist, facingVec, type Vec2 } from '../combat/shapes';
+import { angleDiff, angleTo, dist, facingVec, type Vec2, areaHit } from '../combat/shapes';
 
 const inp = (p: Partial<PlayerInput> = {}): PlayerInput => ({ ...NO_INPUT, ...p });
 
@@ -394,12 +395,16 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadou
   const leadOf = (e: EnemySim): number => {
     if (e instanceof BossSim && e.state === 'tele') return e.telegraph - e.t;
     if (e instanceof MobSim && e.state === 'tele') return e.def.telegraph - e.t;
+    // 地圖 Boss：只看已經預警、而且會打到自己的標記
+    if (e instanceof MapBossSim && e.state === 'cast') {
+      return Math.min(Infinity, ...e.marks.filter((m) => m.from <= e.t && m.at > e.t && areaHit(m, p.pos, p.radius)).map((m) => m.at - e.t));
+    }
     return Infinity;
   };
   const evade = (): boolean => {
     for (const e of world.enemies) {
       const lead = leadOf(e);
-      if (lead > 0.1 || dist(e.pos, p.pos) > 7) continue;
+      if (lead > 0.1 || (dist(e.pos, p.pos) > 7 && !(e instanceof MapBossSim))) continue;
       const key = `${e.id}@${Math.round((world.time + lead) * 5)}`;
       if (key !== judged) willDodge = world.rand() < skill;
       judged = key;

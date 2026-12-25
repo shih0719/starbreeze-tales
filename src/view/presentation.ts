@@ -1,3 +1,4 @@
+import type { BossInfo } from '../sim/bosses/info';
 import * as THREE from 'three';
 import { T } from '../tuning';
 import { trialName } from '../sim/trial';
@@ -28,6 +29,8 @@ export interface PresentationDeps {
   weaponTier?: (actor: string) => number | undefined;
   /** 單機時完美閃避會真的放慢邏輯時間；多人時只保留畫面效果 */
   singlePlayer: () => boolean;
+  /** 目前這場 Boss 戰的名稱與提示 */
+  bossInfo: () => BossInfo;
   /** 鏡頭拉近（1 = 原本距離），持續秒數 */
   cameraZoom: (scale: number, seconds: number) => void;
 }
@@ -108,7 +111,7 @@ export function attachPresentation(d: PresentationDeps): () => void {
 
     bus.on('kill', (e) => {
       if (e.kind === 'boss') {
-        hud.banner('卡隆 擊破！', 'link');
+        hud.banner(`${d.bossInfo().name} 擊破！`, 'link');
         hud.flash('link');
         sfx.linkFinal();
         sfx.mobDown(true);
@@ -277,13 +280,13 @@ export function attachPresentation(d: PresentationDeps): () => void {
     }),
     bus.on('projectileHit', (e) => e.arrow ? fx.arrowImpact(at(e.x, 0.85, e.z)) : fx.spark(at(e.x, 0.85, e.z), COLOR.danger, 10, 5)),
     bus.on('bossIntro', (e) => {
-      hud.banner(T.boss.name, 'break');
+      hud.banner(d.bossInfo().name, 'break');
       sfx.bossRoar();
       fx.shockwave(e, 4, COLOR.charge1, 0.8);
       d.shake(0.5);
     }),
     bus.on('bossPhase', (e) => {
-      hud.banner('齒輪暴走！', 'break');
+      hud.banner(d.bossInfo().phaseText, 'break');
       hud.flash('hurt');
       sfx.bossRoar();
       for (const r of [3, 5, 7]) fx.shockwave(e, r, COLOR.danger, 0.3 + r * 0.08);
@@ -296,7 +299,7 @@ export function attachPresentation(d: PresentationDeps): () => void {
       d.shake(0.2);
     }),
     bus.on('coreOpen', (e) => {
-      hud.banner('核心外露！繞到背後', 'info');
+      hud.banner(d.bossInfo().openText, 'info');
       sfx.coreOpen();
       fx.shockwave(e, 2.5, COLOR.perfect, 0.5);
       fx.spark(at(e.x, 1.9, e.z), COLOR.perfect, 18, 5);

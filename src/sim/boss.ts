@@ -20,6 +20,7 @@ export type BossMove = 'sweep' | 'charge' | 'quake' | 'gale' | 'arrow';
 const DEAD_TIME = 2.6;
 
 export class BossSim extends EnemySim {
+  readonly boss = 'wind';
   state: BossState = 'intro';
   /** 目前狀態已經過的時間 */
   t = 0;
@@ -303,7 +304,7 @@ export class BossSim extends EnemySim {
   }
 
   snap(): BossSnap {
-    return { ...this.snapCommon(), kind: 'boss', state: this.state, t: this.t, move: this.move, side: this.side, phase: this.phase, follow: this.followUp };
+    return { ...this.snapCommon(), kind: 'boss', boss: this.boss, state: this.state, t: this.t, move: this.move, side: this.side, phase: this.phase, follow: this.followUp };
   }
 
   load(b: Blend<BossSnap>, dt: number): void {

@@ -1,0 +1,93 @@
+# 赤帆船長 珊瑚錨。單位公尺，Z 朝上，正面朝 -Y，右手（-X）持錨、左手（+X）為蟹螯。
+red = "#c93a2c"; deepred = "#8f2430"; wood = "#6b3b32"; iron = "#4a4d62"; dark = "#35374a"
+coral = "#ff8f7e"; pink = "#ffb3a0"; skin = "#4f8f8c"; brass = "#e9a544"; cream = "#ffe6af"; sea = "#6ffbe0"
+
+# 藤壺：底寬口窄的小錐台
+def barn(p, r, rx=90, ry=0) = cone(r, r*0.55, r*0.9, segs=7, rot=(rx,ry,0), at=p)
+# 珊瑚枝
+def twig(a, b, c, r) = tube([a,b,c], [r, r*0.8, r*0.45], segs=6)
+
+# ── 腰、腿 ──
+hips_skirt = loft([(0.78, ellipse2d(0.98,0.78,segs=14)), (1.1, ellipse2d(0.86,0.66,segs=14)), (1.5, ellipse2d(0.76,0.56,segs=14))], segs=14) | mat(color=wood)
+hips_belt = loft([(1.36, ellipse2d(0.86,0.66,segs=16)), (1.56, ellipse2d(0.86,0.66,segs=16))], segs=16) | mat(color=dark)
+hips_buckle = box(0.42,0.12,0.3, at=(0,-0.68,1.46)) | bevel(all,0.03) | mat(color=brass)
+hips_sash = join(box(0.3,0.08,0.75, rot=(-8,0,20), at=(0.42,-0.66,1.08)), [box(0.24,0.08,0.55, rot=(-12,0,35), at=(0.62,-0.54,1.16))]) | mat(color=red)
+
+legL_thigh = tube([(0.48,0,1.25),(0.52,-0.04,0.62)], [0.34,0.28], segs=10) | mat(color=dark)
+legR_thigh = tube([(-0.48,0,1.25),(-0.52,-0.04,0.62)], [0.34,0.28], segs=10) | mat(color=dark)
+shinL_boot = tube([(0.52,-0.04,0.74),(0.54,0,0.12)], [0.35,0.3], segs=10) | add(box(0.56,0.86,0.26, z0=0, at=(0.54,-0.14,0)) | bevel(top_rim,0.09)) | mat(color=wood)
+shinL_cuff = cone(0.38,0.44,0.2, segs=10, at=(0.52,-0.04,0.72)) | mat(color=deepred)
+shinR_boot = tube([(-0.52,-0.04,0.74),(-0.54,0,0.12)], [0.35,0.3], segs=10) | add(box(0.56,0.86,0.26, z0=0, at=(-0.54,-0.14,0)) | bevel(top_rim,0.09)) | mat(color=wood)
+shinR_cuff = cone(0.38,0.44,0.2, segs=10, at=(-0.52,-0.04,0.72)) | mat(color=deepred)
+shinR_shell = join(barn((-0.6,-0.32,0.5),0.12), [barn((-0.42,-0.34,0.36),0.09), barn((-0.8,-0.16,0.36),0.1,90,-60)]) | mat(color=cream)
+
+# ── 軀幹：下窄上寬 ──
+torso_coat = loft([(1.4, ellipse2d(0.76,0.56,segs=16)), (1.9, ellipse2d(0.96,0.7,segs=16)), (2.45, ellipse2d(1.2,0.78,segs=16)), (2.8, ellipse2d(1.12,0.64,segs=16)), (3.0, ellipse2d(0.6,0.42,segs=16))], segs=16) | mat(color=deepred)
+torso_vest = loft([(1.46, ellipse2d(0.34,0.16,segs=10,at=(0,-0.5))), (1.95, ellipse2d(0.42,0.16,segs=10,at=(0,-0.63))), (2.45, ellipse2d(0.5,0.16,segs=10,at=(0,-0.7))), (2.78, ellipse2d(0.4,0.16,segs=10,at=(0,-0.56)))], segs=10) | mat(color=cream)
+torso_strap = tube([(-0.85,-0.55,2.62),(-0.35,-0.86,2.3),(0.2,-0.84,1.95),(0.66,-0.56,1.62)], 0.09, segs=6) | mat(color=dark)
+torso_studs = join(sphere(0.07,segs=7,rings=5,at=(-0.35,-0.95,2.3)), [sphere(0.07,segs=7,rings=5,at=(0.2,-0.93,1.95)), sphere(0.07,segs=7,rings=5,at=(-0.08,-0.95,2.12))]) | mat(color=brass)
+torso_collar = tube([(0.62*cos(radians(a)),-0.02+0.44*sin(radians(a)),3.0) for a in range(-20,201,22)], 0.15, segs=7) | mat(color=red)
+torso_crust = join(barn((0.62,-0.68,2.42),0.15), [barn((0.82,-0.53,2.24),0.11), barn((0.78,-0.56,2.56),0.1), barn((-0.7,-0.49,1.9),0.12), barn((-0.6,-0.48,1.7),0.09)]) | mat(color=pink)
+# 胸口裂縫裡的潮光
+torso_glow_heart = icosphere(0.2,1,at=(0,-0.8,2.42)) | mat(color=sea)
+torso_ribs = join(torus(0.27,0.05,segs=12,rings=6,rot=(90,0,0),at=(0,-0.84,2.42)), [box(0.6,0.07,0.07,rot=(0,35,0),at=(0,-0.98,2.42))]) | mat(color=iron)
+
+# ── 肩背珊瑚叢：二階段會長大 ──
+reef_base = sphere(0.36,segs=10,rings=7,at=(0.62,0.28,2.86)) | mat(color="#d96a6e")
+reef_twigs = join(twig((0.55,0.25,2.9),(0.4,0.42,3.35),(0.52,0.52,3.75),0.12), [twig((0.7,0.25,2.9),(0.92,0.32,3.3),(0.85,0.3,3.6),0.11), twig((0.8,0.3,2.85),(1.12,0.42,3.05),(1.3,0.4,3.38),0.1), twig((0.44,0.45,3.3),(0.24,0.55,3.48),(0.2,0.55,3.68),0.07), twig((0.9,0.32,3.25),(1.06,0.28,3.42),(1.08,0.26,3.6),0.06)]) | mat(color=coral)
+reef_glow_tips = join(sphere(0.085,segs=8,rings=5,at=(0.52,0.52,3.77)), [sphere(0.08,segs=8,rings=5,at=(0.85,0.3,3.62)), sphere(0.075,segs=8,rings=5,at=(1.3,0.4,3.4)), sphere(0.06,segs=8,rings=5,at=(0.2,0.55,3.69)), sphere(0.055,segs=8,rings=5,at=(1.08,0.26,3.61))]) | mat(color=sea)
+
+# ── 頭：海青骷髏臉、觸鬚、三角帽 ──
+head_neck = cyl(0.26,0.4,segs=10,at=(0,-0.1,3.0)) | mat(color=skin)
+head_skull = sphere(0.42,segs=14,rings=10) | scale(1,0.95,1.05) | move(0,-0.18,3.36) | mat(color=skin)
+head_brow = box(0.66,0.16,0.13,rot=(-15,0,0),at=(0,-0.53,3.5)) | bevel(all,0.04) | mat(color="#35696d")
+head_nose = cone(0.1,0.03,0.24,segs=7,rot=(75,0,0),at=(0,-0.64,3.32)) | mat(color="#35696d")
+head_glow_eyes = join(sphere(0.095,segs=9,rings=6,at=(-0.17,-0.555,3.39)), [sphere(0.095,segs=9,rings=6,at=(0.17,-0.555,3.39))]) | mat(color=sea)
+beard_locks = join(tube([(0,-0.48,3.16),(0,-0.8,2.88),(0.02,-1.02,2.55),(0.1,-1.1,2.62)],[0.14,0.12,0.07,0.04],segs=7), [tube([(-0.2,-0.42,3.16),(-0.28,-0.76,2.92),(-0.32,-1.0,2.7),(-0.42,-1.05,2.78)],[0.13,0.1,0.06,0.035],segs=7), tube([(0.2,-0.42,3.16),(0.28,-0.76,2.92),(0.36,-1.0,2.66),(0.46,-1.05,2.74)],[0.13,0.1,0.06,0.035],segs=7), tube([(-0.32,-0.28,3.18),(-0.5,-0.56,2.99),(-0.62,-0.76,2.94)],[0.11,0.08,0.035],segs=7), tube([(0.32,-0.28,3.18),(0.5,-0.56,2.99),(0.62,-0.76,2.94)],[0.11,0.08,0.035],segs=7)]) | mat(color=coral)
+# 帽簷三個角往上翹
+_rim = [(0,-1.0,0.02),(0.36,-0.62,0.16),(0.66,-0.18,0.2),(0.98,0.36,0.06),(0.5,0.46,0.22),(0,0.5,0.24),(-0.5,0.46,0.22),(-0.98,0.36,0.06),(-0.66,-0.18,0.2),(-0.36,-0.62,0.16)]
+head_brim = sheet(rows=[[(p[0]*k,-0.12+p[1]*k,3.62+p[2]*k*k*1.5) for p in _rim] for k in (0.2,0.6,1.0)], t=0.08, wrap_u=true) | mat(color=deepred)
+head_crown = loft([(3.58, ellipse2d(0.46,0.42,segs=12,at=(0,-0.1))), (3.86, ellipse2d(0.44,0.38,segs=12,at=(0,-0.08))), (4.04, ellipse2d(0.28,0.22,segs=12,at=(0,-0.04)))], segs=12) | mat(color=deepred)
+head_band = loft([(3.66, ellipse2d(0.5,0.46,segs=12,at=(0,-0.1))), (3.78, ellipse2d(0.49,0.45,segs=12,at=(0,-0.1)))], segs=12) | mat(color=brass)
+head_badge = cyl(0.13,0.1,axis=y,segs=8,at=(0,-0.55,3.8)) | mat(color=cream)
+head_plume = join(twig((-0.36,0.02,3.72),(-0.6,0.18,4.08),(-0.5,0.32,4.32),0.09), [twig((-0.5,0.1,3.93),(-0.78,0.14,4.1),(-0.9,0.2,4.28),0.06), twig((-0.36,0.05,3.74),(-0.3,0.28,4.05),(-0.14,0.4,4.2),0.06)]) | mat(color=coral)
+
+# ── 披風：上下兩段，下襬撕裂 ──
+cape_top = sheet(rows=[[(x*w, 0.52+y+0.07*cos(x*3.6)-0.12*x*x*k, z) for x in linspace(-3,3,9)] for (w,y,z,k) in [(0.27,0,2.98,0.1),(0.36,0.2,2.6,0.12),(0.4,0.34,2.15,0.12),(0.43,0.42,1.68,0.12)]], t=0.07) | mat(color=red)
+cape_clasps = join(sphere(0.16,segs=9,rings=6,at=(-0.78,0.36,2.94)), [sphere(0.16,segs=9,rings=6,at=(0.78,0.36,2.94))]) | mat(color=brass)
+_cut = [0.62,0.2,0.75,0.34,0.95,0.24,0.6,0.16,0.7]
+hem_cloth = sheet(rows=[[(x*w, 0.5+y+0.07*cos(x*3.6)-0.12*x*x*0.12, z) for x in linspace(-3,3,9)] for (w,y,z) in [(0.43,0.42,1.78),(0.45,0.5,1.3)]] + [[((i-4)*0.75*0.47, 1.04+0.09*cos((i-4)*2.7)-0.0144*((i-4)*0.75)**2, _cut[i]) for i in range(9)]], t=0.06) | mat(color=deepred)
+
+# ── 右臂：護肩、鎖鏈腕 ──
+armR_pad = sphere(0.5,segs=12,rings=8) | scale(1,0.95,0.8) | move(-1.28,0,2.78) | mat(color=iron)
+armR_rim = torus(0.45,0.07,segs=12,rings=6,rot=(0,20,0),at=(-1.32,0,2.62)) | mat(color=brass)
+armR_shell = join(barn((-1.36,-0.4,2.92),0.14,60), [barn((-1.55,-0.26,3.0),0.11,40,-20), barn((-1.12,-0.36,3.03),0.1,45)]) | mat(color=cream)
+armR_upper = tube([(-1.22,0,2.7),(-1.55,0,1.95)], [0.32,0.27], segs=10) | mat(color=deepred)
+foreR_arm = tube([(-1.55,0,1.98),(-1.62,-0.3,1.66),(-1.65,-0.6,1.42)], [0.28,0.26,0.2], segs=10) | mat(color=skin)
+foreR_cuffs = join(torus(0.29,0.065,segs=10,rings=6,rot=(48,0,0),at=(-1.6,-0.22,1.75)), [torus(0.27,0.065,segs=10,rings=6,rot=(48,0,0),at=(-1.63,-0.36,1.63))]) | mat(color=iron)
+foreR_fist = sphere(0.25,segs=10,rings=7,at=(-1.65,-0.65,1.42)) | mat(color=skin)
+
+def link(z, a) = torus(0.1,0.035,segs=8,rings=5,rot=(90,0,a),at=(-1.62,-0.2,z))
+chain_a = join(link(1.52,0), [link(1.39,90), link(1.26,0), link(1.13,90)]) | mat(color=iron)
+links_a = join(link(1.0,0), [link(0.87,90), link(0.74,0), link(0.61,90), link(0.48,0)]) | mat(color=iron)
+
+# ── 船錨：握在錨桿中段，錨爪在 YZ 平面，揮下時往前啃進地面 ──
+anchor_shank = tube([(-1.65,-0.65,0.16),(-1.65,-0.65,2.5)], [0.15,0.1], segs=8) | mat(color=dark)
+anchor_stock = tube([(-2.2,-0.65,2.3),(-1.65,-0.65,2.3),(-1.1,-0.65,2.3)], [0.07,0.11,0.07], segs=8) | mat(color=wood)
+anchor_ring = torus(0.18,0.05,segs=12,rings=6,rot=(90,0,0),at=(-1.65,-0.65,2.64)) | mat(color=iron)
+anchor_arms = tube([(-1.65,-1.52,0.74),(-1.65,-1.3,0.38),(-1.65,-0.98,0.2),(-1.65,-0.65,0.15),(-1.65,-0.32,0.2),(-1.65,0,0.38),(-1.65,0.22,0.74)], [0.09,0.12,0.14,0.15,0.14,0.12,0.09], segs=8) | mat(color=dark)
+anchor_flukes = join(cone(0.27,0.02,0.52,segs=4,rot=(24,0,0),at=(-1.65,-1.48,0.78)), [cone(0.27,0.02,0.52,segs=4,rot=(-24,0,0),at=(-1.65,0.18,0.78))]) | mat(color=iron)
+anchor_shell = join(barn((-1.65,-1.1,0.36),0.14,-20), [barn((-1.79,-0.62,0.55),0.1,90,-90), barn((-1.65,-0.2,0.34),0.12,15), barn((-1.65,-0.8,0.75),0.1)]) | mat(color=pink)
+anchor_glow_runes = join(box(0.36,0.07,0.09,at=(-1.65,-0.65,0.42)), [box(0.34,0.07,0.09,at=(-1.65,-0.65,0.72)), box(0.32,0.07,0.09,at=(-1.65,-0.65,1.02)), box(0.07,0.36,0.09,at=(-1.65,-0.65,0.57)), box(0.07,0.34,0.09,at=(-1.65,-0.65,0.87))]) | mat(color=sea)
+
+# ── 左臂：珊瑚臂與蟹螯 ──
+armL_joint = sphere(0.42,segs=12,rings=8,at=(1.25,0,2.74)) | mat(color="#d96a6e")
+armL_upper = tube([(1.24,0,2.7),(1.6,0,1.95)], [0.33,0.28], segs=10) | mat(color="#d96a6e")
+armL_twigs = join(twig((1.4,0.05,2.8),(1.62,0.1,3.0),(1.62,0.1,3.24),0.09), [twig((1.45,0,2.5),(1.78,0.12,2.56),(1.95,0.14,2.76),0.08), twig((1.3,0.25,2.7),(1.42,0.5,2.8),(1.4,0.6,3.0),0.07)]) | mat(color=coral)
+foreL_elbow = sphere(0.33,segs=10,rings=7,at=(1.6,0,1.95)) | mat(color="#d96a6e")
+foreL_palm = sphere(0.5,segs=12,rings=9) | scale(0.8,1.2,0.95) | move(1.68,-0.5,1.6) | mat(color=coral)
+foreL_jaw = tube([(1.56,-0.8,1.5),(1.38,-1.2,1.34),(1.4,-1.55,1.24),(1.56,-1.76,1.2)], [0.3,0.26,0.17,0.04], segs=9) | mat(color=coral)
+foreL_teeth = join(cone(0.07,0.01,0.16,segs=5,rot=(0,80,0),at=(1.6,-1.2,1.34)), [cone(0.06,0.01,0.14,segs=5,rot=(0,80,0),at=(1.56,-1.42,1.28))]) | mat(color=cream)
+foreL_shell = join(barn((1.7,-0.42,2.1),0.14,0), [barn((1.92,-0.3,2.0),0.1,0,35), barn((1.5,-0.62,2.03),0.09,15,-10)]) | mat(color=cream)
+pincer_claw = tube([(1.8,-0.7,1.64),(2.06,-1.1,1.6),(2.06,-1.5,1.46),(1.8,-1.78,1.32)], [0.26,0.24,0.16,0.04], segs=9) | mat(color="#ff7466")
+pincer_teeth = join(cone(0.06,0.01,0.15,segs=5,rot=(0,-80,0),at=(1.84,-1.2,1.55)), [cone(0.05,0.01,0.13,segs=5,rot=(0,-80,0),at=(1.88,-1.42,1.47))]) | mat(color=cream)

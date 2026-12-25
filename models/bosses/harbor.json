@@ -1,0 +1,21 @@
+{
+  "hips": { "parent": null, "at": [0, 0, 1.25] },
+  "legL": { "parent": "hips", "at": [0.48, 0, 1.2] },
+  "shinL": { "parent": "legL", "at": [0.52, -0.04, 0.68] },
+  "legR": { "parent": "hips", "at": [-0.48, 0, 1.2] },
+  "shinR": { "parent": "legR", "at": [-0.52, -0.04, 0.68] },
+  "torso": { "parent": "hips", "at": [0, 0, 1.35] },
+  "head": { "parent": "torso", "at": [0, -0.12, 2.95] },
+  "beard": { "parent": "head", "at": [0, -0.42, 3.08] },
+  "reef": { "parent": "torso", "at": [0.55, 0.3, 2.8] },
+  "cape": { "parent": "torso", "at": [0, 0.52, 2.95] },
+  "hem": { "parent": "cape", "at": [0, 0.92, 1.75] },
+  "armR": { "parent": "torso", "at": [-1.2, 0, 2.7] },
+  "foreR": { "parent": "armR", "at": [-1.55, 0, 1.95] },
+  "anchor": { "parent": "foreR", "at": [-1.65, -0.65, 1.42] },
+  "chain": { "parent": "foreR", "at": [-1.62, -0.2, 1.62] },
+  "links": { "parent": "chain", "at": [-1.62, -0.2, 1.1] },
+  "armL": { "parent": "torso", "at": [1.2, 0, 2.7] },
+  "foreL": { "parent": "armL", "at": [1.6, 0, 1.95] },
+  "pincer": { "parent": "foreL", "at": [1.78, -0.72, 1.62] }
+}

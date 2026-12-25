@@ -1,0 +1,88 @@
+# 觀星者 阿斯特拉：懸浮的渾天儀。單位公尺，Z 朝上，正面朝 -Y。
+night = "#26356f"
+deep = "#18214b"
+ivory = "#efe7d6"
+gold = "#e2b765"
+silver = "#b9c8df"
+cyan = "#68e8ff"
+violet = "#c7a0ff"
+amber = "#ffad75"
+
+# 帶皺褶的橫斷面
+def s(rx, ry, k=0, y=0) = [(rx*(1+k*cos(i*pi/3))*cos(i*pi/24), y+ry*(1+k*cos(i*pi/3))*sin(i*pi/24)) for i in range(48)]
+
+# 身軀：三層收束的長袍，沒有腿
+body_robe = loft([(1.6,s(0.68,0.54,0.07)),(1.85,s(0.52,0.42,0.05)),(2.3,s(0.44,0.36,0.02)),(2.7,s(0.56,0.4)),(2.95,s(0.4,0.3)),(3.14,s(0.17,0.16))]) | mat(color=night)
+body_hem = loft([(1.56,s(0.71,0.57,0.07)),(1.66,s(0.69,0.55,0.07))]) | mat(color=gold)
+body_mantle = loft([(2.6,s(0.86,0.56,0.05)),(2.78,s(0.74,0.48,0.03)),(2.98,s(0.46,0.34)),(3.1,s(0.22,0.2))]) | mat(color=ivory)
+body_mantletrim = loft([(2.56,s(0.88,0.58,0.05)),(2.63,s(0.875,0.575,0.05))]) | mat(color=gold)
+body_belt = loft([(2.08,s(0.5,0.42)),(2.18,s(0.49,0.41))]) | mat(color=silver)
+body_sash = box(0.24, 0.05, 0.72, at=(0,-0.49,1.86), rot=(-11,0,0)) | mat(color=ivory)
+body_socket = torus(0.25, 0.055, segs=28, rings=8, at=(0,-0.5,2.45), rot=(90,0,0)) | add(cyl(0.22, 0.24, axis=y, segs=28, at=(0,-0.4,2.45))) | mat(color=gold)
+
+robe_cloth = loft([(1.02,s(0.56,0.46,0.09)),(1.3,s(0.45,0.38,0.07)),(1.75,s(0.4,0.33,0.03))]) | mat(color=deep)
+robe_hem = loft([(0.98,s(0.585,0.485,0.09)),(1.06,s(0.57,0.47,0.09))]) | mat(color=silver)
+tail_cloth = loft([(0.5,s(0.05,0.05,0,0.16)),(0.72,s(0.2,0.17,0.08,0.08)),(1.2,s(0.4,0.33,0.05))]) | mat(color=night)
+tail_tip = cone(0.0, 0.11, 0.2, segs=8, at=(0,0.16,0.5)) | mat(color=gold)
+
+# 背後兩片長披風
+def cape(m) = [[(m*(0.02+u*w),0.36+0.12*(1-(2*u-1)**2)+d,z) for u in (0,0.25,0.5,0.75,1)] for (z,w,d) in [(2.95,0.45,0),(2.5,0.72,0.1),(1.9,0.86,0.2),(1.3,0.8,0.34),(0.8,0.42,0.48)]]
+capeL_cloth = sheet(cape(1), t=0.05) | mat(color=night)
+capeR_cloth = sheet(cape(-1), t=0.05) | mat(color=night)
+_star = cone(0.09, 0, 0.12, segs=4) | add(cone(0, 0.09, 0.12, segs=4, at=(0,0,-0.115)))
+capeL_glow_stars = _star | mat(color=cyan) | move(0.45,0.72,1.9)
+capeR_glow_stars = _star | mat(color=violet) | move(-0.45,0.72,1.9)
+
+# 星核
+core_glow_star = icosphere(0.19, 1, at=(0,-0.56,2.45)) | mat(color=cyan)
+core_cage = torus(0.215, 0.02, segs=20, rings=5, at=(0,-0.56,2.45), rot=(0,90,0)) | add(torus(0.215, 0.02, segs=20, rings=5, at=(0,-0.56,2.45))) | mat(color=silver)
+
+# 頭：兜帽、象牙面具、發光眼縫、月冠
+head_hood = sphere(0.36, segs=24, rings=14) | scale(1,1.05,1.12) | add(cone(0.24, 0.0, 0.62, segs=16, at=(0,0.08,0.4), rot=(-12,0,0))) | cut(sphere(0.27, segs=20, rings=12, at=(0,-0.27,-0.02))) | move(0,0,3.42) | mat(color=night)
+head_neck = cyl(0.15, 0.3, segs=16, at=(0,0,3.12)) | mat(color=deep)
+head_mask = sphere(0.24, segs=16, rings=10) | scale(0.86,0.7,1.15) | move(0,-0.18,3.39) | mat(color=ivory)
+head_glow_eyes = box(0.1, 0.05, 0.035, rot=(0,-14,0), at=(0.085,-0.335,3.42)) | mirror(x) | mat(color=cyan)
+head_glow_brow = _star | scale(0.6) | move(0,-0.33,3.56) | mat(color=violet)
+head_crown = arc_tube((0,-0.12,4.08), 0.3, start=195, end=345, r=0.035, segs=14) | mat(color=gold)
+
+# 頭後星盤
+halo_disc = torus(0.58, 0.035, segs=32, rings=6) | add(torus(0.4, 0.02, segs=24, rings=4)) | add(cyl(0.02, 1.16, segs=8, axis=x)) | add(cyl(0.02, 1.16, segs=8, axis=y)) | add([cone(0.055, 0, 0.3, segs=6) | rot(0,90,0) | move(0.74,0,0) | rot(0,0,a*45) for a in range(8)]) | rot(90,0,0) | move(0,0.36,3.55) | mat(color=gold)
+halo_glow_stars = icosphere(0.055, 0, at=[(0.49*cos(a*pi/2+pi/4),0.36,3.55+0.49*sin(a*pi/2+pi/4)) for a in range(4)]) | mat(color=cyan)
+
+# 手臂：寬袖、銀手
+def arm(m) = tube([(m*0.55,0,2.86),(m*0.78,0,2.62),(m*0.98,-0.02,2.36)], r=[0.17,0.15,0.13], segs=14)
+def sleeve(m) = tube([(m*0.97,0.04,2.35),(m*1.02,-0.22,2.37),(m*1.045,-0.42,2.4)], r=[0.13,0.17,0.23], segs=14)
+def cuff(m) = tube([(m*1.043,-0.4,2.397),(m*1.05,-0.46,2.403)], r=[0.245,0.25], segs=14)
+def hand(m) = sphere(0.1, segs=12, rings=8, at=(m*1.05,-0.55,2.42))
+def guard(m) = sphere(0.23, segs=14, rings=8) | scale(1.05,1,0.75) | rot(0,m*35,0) | move(m*0.66,0,2.88)
+armL_sleeve = arm(1) | mat(color=deep)
+armL_guard = guard(1) | mat(color=gold)
+foreL_sleeve = sleeve(1) | mat(color=night)
+foreL_cuff = cuff(1) | mat(color=gold)
+foreL_hand = hand(1) | mat(color=silver)
+armR_sleeve = arm(-1) | mat(color=deep)
+armR_guard = guard(-1) | mat(color=gold)
+foreR_sleeve = sleeve(-1) | mat(color=night)
+foreR_cuff = cuff(-1) | mat(color=gold)
+foreR_hand = hand(-1) | mat(color=silver)
+
+# 左掌上的小星球
+orb_glow_planet = icosphere(0.13, 1, at=(1.05,-0.62,2.78)) | mat(color=violet)
+orb_ring = torus(0.2, 0.018, segs=20, rings=5, rot=(20,15,0), at=(1.05,-0.62,2.78)) | mat(color=gold)
+
+# 右手長杖：杖頭是開口月環，中央懸著星晶
+staff_pole = cyl(0.035, 2.7, segs=10, at=(-1.05,-0.56,2.45)) | mat(color=silver)
+staff_grip = cyl(0.055, 0.1, segs=12, at=[(-1.05,-0.56,z) for z in (1.3,2.15,2.7,3.6)]) | mat(color=gold)
+staff_finial = cone(0, 0.07, 0.28, segs=8, at=(-1.05,-0.56,1.03)) | mat(color=gold)
+staff_moon = arc_tube((-1.05,-0.56,4.1), 0.32, start=-240, end=60, r=0.04, segs=20) | mat(color=gold)
+staff_glow_star = cone(0.13, 0, 0.3, segs=4, at=(-1.05,-0.56,4.25)) | add(cone(0, 0.13, 0.36, segs=4, at=(-1.05,-0.56,3.925))) | mat(color=cyan)
+
+# 三道星環：各有刻度與對應星台顏色的星
+def band(r) = pipe(r+0.035, r-0.035, 0.1, segs=56) | add([box(0.05,0.035,0.16) | move(r+0.03,0,0) | rot(0,0,a*30+15) for a in range(12)]) | move(0,0,1.75)
+def stars(r,n) = icosphere(0.105, 0, at=[(r*cos(2*pi*a/n),r*sin(2*pi*a/n),1.75) for a in range(n)])
+ring1_band = band(1.45) | mat(color=silver)
+ring1_glow_star = stars(1.45,3) | mat(color=cyan)
+ring2_band = band(1.72) | mat(color=ivory)
+ring2_glow_star = stars(1.72,4) | mat(color=violet)
+ring3_band = band(2.0) | mat(color=gold)
+ring3_glow_star = stars(2.0,5) | mat(color=amber)

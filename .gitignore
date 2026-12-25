@@ -2,3 +2,4 @@ node_modules
 dist
 *.glb
 !public/models/vroid.glb
+!public/models/bosses/*.glb

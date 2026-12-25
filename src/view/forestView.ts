@@ -3,6 +3,7 @@ import type { Vec2 } from '../combat/shapes';
 import { glowTexture } from '../render/toon';
 import { FOREST, GLADES, SITES, SITE_IDS, type ForestSim, type SiteId } from '../sim/forest';
 import { buildForest, paintForest } from '../world/forest';
+import { buildForestProps } from '../world/forestProps';
 import { rng } from '../world/scenery';
 
 function beacon(id: SiteId) {
@@ -28,6 +29,7 @@ export class ForestView {
   private readonly goal = document.getElementById('forest-goal')!;
   private readonly map = this.hud.querySelector('canvas')!.getContext('2d')!;
   private readonly fireflies = new THREE.Group();
+  private readonly props = buildForestProps();
   private t = 0;
 
   constructor(
@@ -41,6 +43,7 @@ export class ForestView {
 
   private build(): void {
     buildForest(this.group);
+    this.group.add(this.props.group);
     for (const marker of this.markers) this.group.add(marker.root);
     const rand = rng(84);
     const vertices = [];
@@ -69,6 +72,7 @@ export class ForestView {
     }
     if (!this.sim.active) return;
     this.t += dt;
+    this.props.update(this.t);
     this.fireflies.position.set(Math.sin(this.t * 0.53), 0.32 * Math.sin(this.t), Math.cos(this.t * 0.47));
     const { ready, found } = this.sim;
     const goal = found.has('shrine') ? '祭壇甦醒・探索完成' : ready ? '前往中央祭壇' : `尋找林間光芒　${found.size} / ${GLADES.length}`;

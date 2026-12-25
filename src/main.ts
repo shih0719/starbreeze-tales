@@ -21,7 +21,11 @@ import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './sim/world';
 import { DummySim } from './sim/dummy';
 import { MobSim } from './sim/mob';
 import { BossSim } from './sim/boss';
-import { STAGE, trialName, type TrialKind } from './sim/trial';
+import { BOSS_INFO, type MapBossKind } from './sim/bosses/info';
+import { MapBossSim } from './sim/bosses/mapBoss';
+import { loadBossModel } from './render/bossModel';
+import { createMapBossView } from './view/bosses';
+import { STAGE, trialName, TRIAL_KINDS, type TrialKind } from './sim/trial';
 import { HUB, inCircle } from './sim/trialMap';
 import { lit, STATIONS, stationAt } from './sim/orbit';
 import { HALL_HALF } from './sim/dungeon';
@@ -117,8 +121,12 @@ const projectileViews = new Map<ProjectileSim, ProjectileView>();
 const whirlwindViews = new Map<WhirlwindSim, WhirlwindView>();
 const zoneViews = new Map<FireZoneSim, ZoneView>();
 
+/** 場上的 Boss；還沒出場或已經倒下時，用目前試煉的 Boss */
+const bossInfo = () => BOSS_INFO[world.boss?.boss ?? (world.trial.active ? world.trial.kind : 'wind')];
+
 attachPresentation({
   bus: world.bus,
+  bossInfo,
   fx,
   hud,
   sfx,
@@ -153,6 +161,7 @@ function syncViews<S, V extends { dispose(): void }>(sims: readonly S[], views: 
 
 function createEnemyView(e: EnemySim): EnemyView {
   if (e instanceof BossSim) return new BossView(scene, e, world, hud);
+  if (e instanceof MapBossSim) return createMapBossView(scene, e, world, hud);
   if (e instanceof MobSim) return new MobView(scene, e, world, hud);
   if (e instanceof DummySim) return new DummyView(scene, e, world, hud);
   throw new Error(`沒有對應的畫面：${e.kind}`);
@@ -165,6 +174,8 @@ async function loadTrial(kind?: TrialKind): Promise<void> {
     trialEffects ??= new TrialEffects(scene, world.trial);
   }
   // 連線前先備妥所有試煉，單人只載入選到的場景。
+  const bosses: MapBossKind[] = kind === 'wind' ? [] : kind ? [kind] : ['dungeon', 'orbit', 'harbor'];
+  await Promise.all(bosses.map(loadBossModel));
   if ((!kind || kind === 'wind') && !trialView) {
     const { TrialView } = await import('./view/trialView');
     trialView ??= new TrialView(scene, world.trial);
@@ -273,12 +284,34 @@ function toggleWaves(): void {
   }
 }
 
-function toggleBoss(): void {
+/** 訓練場上一次叫出的 Boss，避免連續兩次相同 */
+let lastBoss: TrialKind | null = null;
+
+async function toggleBoss(): Promise<void> {
   if (world.trial.active || world.forest.active || hostOnly()) return;
   if (world.boss) {
     world.startTraining();
     hud.banner('結束 Boss 戰', 'info');
-  } else world.startBoss();
+    return;
+  }
+  const pool = TRIAL_KINDS.filter((k) => k !== lastBoss);
+  const kind = pool[Math.floor(Math.random() * pool.length)];
+  // 模型備妥才開打；載入期間沿用地圖載入的鎖定
+  if (kind !== 'wind') {
+    loadingMap = true;
+    try {
+      await loadBossModel(kind);
+    } catch (err) {
+      console.error(err);
+      hud.banner('Boss 載入失敗，請再試一次', 'info');
+      return;
+    } finally {
+      loadingMap = false;
+    }
+  }
+  if (world.trial.active || world.forest.active || world.boss || isGuest()) return;
+  lastBoss = kind;
+  world.startBoss(kind);
 }
 
 // ───────────── 養成與存檔 ─────────────
@@ -320,7 +353,7 @@ function collectKaronLoot(trial: boolean) {
 }
 world.bus.on('trainingLoot', () => {
   const reward = collectKaronLoot(false);
-  hud.banner('卡隆擊破！' + reward, 'link');
+  hud.banner(`${bossInfo().name} 擊破！${reward}`, 'link');
   save();
 });
 world.bus.on('trialBank', (e) => {
@@ -396,7 +429,7 @@ function pauseTrial(): void {
     body: world.trial.kind === 'harbor'
       ? '沿棧橋前進。鹽灘東邊的岔路往南可補血。<br>登上赤帆號後往北，踩下金色絞盤並清空舊貨場，兩件事都完成才會放下西側吊橋。'
       : world.trial.kind === 'orbit'
-      ? '任選西、北、東星台，擊敗守衛會開通相鄰星橋。橋上的綠色星泉各能回復一次。<br>點亮三台後，回中央星盤迎戰卡隆。重試會保留已亮的星台。'
+      ? '任選西、北、東星台，擊敗守衛會開通相鄰星橋。橋上的綠色星泉各能回復一次。<br>點亮三台後，回中央星盤迎戰' + BOSS_INFO.orbit.name + '。重試會保留已亮的星台。'
       : world.trial.dungeon
       ? '每個岔口都通往北側的守衛廳。綠色十字是回復泉。<br>重試會回到最近的重生點，從頭開始會重新生成地宮。'
       : '重試會回到這一區的起點，時間不會重算。',
@@ -411,7 +444,7 @@ function showResult(): void {
   save();
   const news = [record ? '刷新最佳成績！' : '', gainedPoints > 0 ? `獲得 ${gainedPoints} 點配點` : '', CREST_IDS.some((c) => !profile.unlocked(c)) ? '齒輪核心可以在營地解鎖新的紋章' : ''].filter(Boolean);
   if (gainedForge) news.push(`裝備強化點 +${gainedForge}，可到營地強化個別部位`);
-  if (trialTreasure) news.push('卡隆掉落　' + trialTreasure);
+  if (trialTreasure) news.push(bossInfo().name + ' 掉落　' + trialTreasure);
   const labels = ['通關', '沒有重試', `${formatTime(T.trial.parTime)} 內`];
   menu.show({
     title: trialName(world.trial.kind) + '通關！',
@@ -461,7 +494,7 @@ function trialGoal(): string {
       if (tr.activeLamps.length && !tr.lamps[0].fixed) return `同時點亮三座星燈 ${tr.litLamps} / 3`;
       return left > 0 ? `擊退敵人・剩餘 ${left}` : '敵人要來了';
     case 'boss':
-      return `擊敗 ${T.boss.name}`;
+      return `擊敗 ${bossInfo().name}`;
     case 'explore':
       if (world.players.some((p) => !p.alive)) return '先扶起隊友';
       const waitingHere = world.players.length > 1 && tr.insideRoom(player.pos);
@@ -486,7 +519,7 @@ function trialGoal(): string {
       }
       if (waitingHere) return '等隊友一起進來';
       if (tr.orbitMask !== null) {
-        if (tr.gateOpen) return '回到中央星盤迎戰卡隆';
+        if (tr.gateOpen) return '回到中央星盤迎戰' + BOSS_INFO.orbit.name;
         const mask = tr.orbitMask;
         if (player.pos.z > 15) return '往北走，抵達中央星盤';
         if (!mask) return '任選一座金色星台';
@@ -521,7 +554,7 @@ function trialGoal(): string {
 
 /** 倒地與救援的提示 */
 function updatePrompt(): void {
-  if (loadingMap) return hud.setPrompt('地圖載入中…');
+  if (loadingMap) return hud.setPrompt('載入中…');
   const mate = world.players.find((p) => p !== player);
   const playing = world.trial.active && world.trial.phase !== 'failed' && world.trial.phase !== 'result';
   if (!mate || !playing) return hud.setPrompt('');
@@ -902,7 +935,7 @@ function frame(): void {
     } else if (world.trial.phase !== 'loot' && world.trial.phase !== 'down') pauseTrial();
   }
   if (input.consumeWaves() && !paused && !loadingMap) toggleWaves();
-  if (input.consumeBoss() && !paused && !loadingMap) toggleBoss();
+  if (input.consumeBoss() && !paused && !loadingMap) void toggleBoss();
 
   // 邏輯：固定 60Hz；子彈時間透過縮短餵進去的時間達成
   const session = lobby.session;
@@ -997,7 +1030,7 @@ function frame(): void {
     goal: trialGoal(), time: tr.time, dust: tr.dust, kind: tr.kind, stage: tr.stage, exploring: tr.phase === 'explore',
   } : null);
   const b = world.boss;
-  hud.setBoss(b ? { name: T.boss.name, hp: b.hp / b.maxHp, stagger: b.stagger.ratio, broken: b.broken, coreOpen: b.coreOpen } : null);
+  hud.setBoss(b ? { name: bossInfo().name, hint: b.coreOpen ? bossInfo().openHint : bossInfo().hint, hp: b.hp / b.maxHp, stagger: b.stagger.ratio, broken: b.broken, coreOpen: b.coreOpen } : null);
   hud.setLumi(lumi.formIndex, lumi.switchCd / Math.max(0.01, lumi.switchMax), lumiStatus());
   if (debugEl?.checked) hud.setDebugState(`state: ${player.state}  hitstop: ${player.hitstop.toFixed(3)}${time.inSlowmo ? '  [slowmo]' : ''}`);
   else hud.setDebugState('');

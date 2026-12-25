@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
-import { laneTelegraph, radialTelegraph, type Telegraph } from './telegraph';
+import { describe, expect, it, vi } from 'vitest';
+import { laneTelegraph, radialTelegraph, type Telegraph, ringTelegraph } from './telegraph';
 
 /** 預警在地面上的實際範圍（敵人在原點、面向 +Z） */
 function bounds(t: Telegraph): THREE.Box3 {
@@ -41,5 +41,37 @@ describe('telegraph covers exactly the attack area', () => {
       t.update(1 / 60);
     }
     expect(t.group.children[0].visible).toBe(true);
+  });
+});
+
+describe('環形預警', () => {
+  it('每一幀都推進填滿進度，過程中不重建模型', () => {
+    const ring = ringTelegraph();
+    const mesh = ring.group.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    const { geometry, material } = mesh;
+    const disposed = vi.fn();
+    geometry.addEventListener('dispose', disposed);
+    const version = material.version;
+    const seen = new Set<number>();
+    for (let i = 1; i <= 60; i++) {
+      ring.set(3.6, 7.6, i / 60);
+      ring.update(1 / 60);
+      seen.add(material.uniforms.uProgress.value);
+    }
+    expect(seen.size).toBe(60);
+    expect(mesh.geometry).toBe(geometry);
+    expect(disposed).not.toHaveBeenCalled();
+    expect(material.version).toBe(version);
+  });
+
+  it('外緣與安全內圈等於判定範圍', () => {
+    const ring = ringTelegraph();
+    ring.set(3, 6.5, 0.5);
+    const mesh = ring.group.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    const box = new THREE.Box3().setFromObject(mesh);
+    expect(box.max.x).toBeCloseTo(6.5);
+    expect(box.max.z).toBeCloseTo(6.5);
+    expect(mesh.material.uniforms.uInner.value).toBe(3);
+    expect(mesh.material.uniforms.uOuter.value).toBe(6.5);
   });
 });

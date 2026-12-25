@@ -131,7 +131,7 @@ export class Hud {
   }
 
   /** 上方的 Boss 血條；null = 隱藏 */
-  setBoss(b: { name: string; hp: number; stagger: number; broken: boolean; coreOpen: boolean } | null): void {
+  setBoss(b: { name: string; hp: number; stagger: number; broken: boolean; coreOpen: boolean; hint: string } | null): void {
     const el = document.getElementById('boss')!;
     el.classList.toggle('show', b !== null);
     if (!b) return;
@@ -140,7 +140,7 @@ export class Hud {
     document.getElementById('boss-name')!.textContent = b.name;
     document.getElementById('boss-hp')!.style.width = `${b.hp * 100}%`;
     document.getElementById('boss-st')!.style.width = `${b.stagger * 100}%`;
-    document.getElementById('boss-hint')!.textContent = b.broken ? '星碎！全力輸出' : b.coreOpen ? '核心外露：攻擊背後' : '破防要打背後的核心';
+    document.getElementById('boss-hint')!.textContent = b.broken ? '星碎！全力輸出' : b.hint;
   }
 
   /** 右下角的試煉資訊；null = 隱藏 */

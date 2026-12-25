@@ -8,6 +8,7 @@ import {
   type Circle, type Rect,
 } from '../sim/trialMap';
 import { buildCloud, buildWindmill, rng } from '../world/scenery';
+import { TrialProps } from '../world/trialProps';
 
 // 試煉的場景與機關畫面。位置全部來自 sim/trialMap，地板比可走範圍多一圈邊緣。
 
@@ -37,6 +38,7 @@ export class TrialView {
   private readonly flowers: THREE.Group[] = [];
   private readonly mills: THREE.Group[] = [];
   private readonly gate = new THREE.Group();
+  private readonly props = new TrialProps();
   private time = 0;
 
   constructor(
@@ -58,6 +60,7 @@ export class TrialView {
     FLOWERS.forEach((p) => this.buildFlower(p.x, p.z));
     this.buildGate();
     this.buildBackdrop();
+    this.group.add(this.props.group);
 
     this.group.visible = false;
     scene.add(this.group);
@@ -283,5 +286,6 @@ export class TrialView {
       f.children[1].rotation.z = Math.sin(t * 2.5 + i) * 0.2;
     });
     this.mills.forEach((m, i) => (m.rotation.z -= dt * (i % 2 ? 0.12 : 0.35)));
+    this.props.update(dt);
   }
 }

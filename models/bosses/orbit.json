@@ -1,0 +1,20 @@
+{
+  "float": { "parent": null, "at": [0, 0, 0] },
+  "body": { "parent": "float", "at": [0, 0, 1.9] },
+  "robe": { "parent": "body", "at": [0, 0, 1.75] },
+  "tail": { "parent": "robe", "at": [0, 0, 1.15] },
+  "capeL": { "parent": "body", "at": [0.3, 0.3, 2.9] },
+  "capeR": { "parent": "body", "at": [-0.3, 0.3, 2.9] },
+  "core": { "parent": "body", "at": [0, -0.5, 2.45] },
+  "head": { "parent": "body", "at": [0, 0, 3.08] },
+  "halo": { "parent": "head", "at": [0, 0.36, 3.55] },
+  "armL": { "parent": "body", "at": [0.6, 0, 2.82] },
+  "foreL": { "parent": "armL", "at": [0.98, -0.02, 2.36] },
+  "orb": { "parent": "foreL", "at": [1.05, -0.62, 2.72] },
+  "armR": { "parent": "body", "at": [-0.6, 0, 2.82] },
+  "foreR": { "parent": "armR", "at": [-0.98, -0.02, 2.36] },
+  "staff": { "parent": "foreR", "at": [-1.05, -0.56, 2.42] },
+  "ring1": { "parent": "float", "at": [0, 0, 1.75] },
+  "ring2": { "parent": "float", "at": [0, 0, 1.75] },
+  "ring3": { "parent": "float", "at": [0, 0, 1.75] }
+}

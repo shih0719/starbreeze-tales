@@ -56,7 +56,7 @@ export async function loadToonModel(url: string, outline = 0.012): Promise<ToonM
 }
 
 /** 沿法線外推的描邊外殼。同位置的頂點先平均法線，貼圖接縫處才不會裂開 */
-function hullGeometry(geo: THREE.BufferGeometry, width: number): THREE.BufferGeometry {
+export function hullGeometry(geo: THREE.BufferGeometry, width: number): THREE.BufferGeometry {
   const pos = geo.getAttribute('position');
   const nor = geo.getAttribute('normal');
   const sums = new Map<string, THREE.Vector3>();

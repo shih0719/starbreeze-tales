@@ -347,7 +347,7 @@ export class TrialSim {
     if (this.kind === 'wind' && this.stage === STAGE.wind) this.stage = STAGE.lamps;
     if (this.stage === STAGE.boss) {
       this.closeRoom(room);
-      this.world.spawnBoss();
+      this.world.spawnTrialBoss();
       this.enter('boss');
     } else {
       this.enter('fight');

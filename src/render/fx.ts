@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import type { SwingKind } from '../tuning';
 import type { Vec2 } from '../combat/shapes';
 import { DEG } from '../combat/shapes';
+import { BossFx } from './bossFx';
 import { lightningArrow, WeaponTrail, WindVortex } from './vfx';
-import { laneTelegraph, radialTelegraph } from './telegraph';
+import { laneTelegraph, radialTelegraph, ringTelegraph } from './telegraph';
 import { finishes } from '../view/weaponFinish';
 
 // 短暫特效。全部以遊戲時間更新，所以頓幀時會一起凍結（增加打擊感）。
@@ -219,9 +220,13 @@ export class Fx {
 
   /** 載入時先編譯外部特效的 shader，否則第一次播放會卡住。樣本要一直留著，釋放後就得重新編譯 */
   async prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): Promise<void> {
-    const telegraphs = [radialTelegraph(), radialTelegraph(90), laneTelegraph()];
+    const telegraphs = [radialTelegraph(), radialTelegraph(90), laneTelegraph(), ringTelegraph()];
     for (const t of telegraphs) t.group.visible = true;
     new WeaponTrail(this.warm);
+    const boss = new THREE.Group();
+    new BossFx(boss, { dust: 1, fissure: 1, surge: 1, star: 1, beam: 1 });
+    for (const g of boss.children) g.visible = true;
+    this.warm.add(boss);
     this.warm.add(new WindVortex(1).group, ...telegraphs.map((t) => t.group));
     await renderer.compileAsync(this.warm, camera, this.scene);
   }

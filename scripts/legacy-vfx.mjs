@@ -1,10 +1,15 @@
 // 00GameDevs 的 legacy.js 是預先打包的 IIFE，打包器看不到哪些工廠沒有用到。
 // 從原廠標記擷取需要的模組。保留原檔，開發、測試和正式版使用同一份裁剪結果。
 const presets = new Map([
+  ['radiant-beam', [1, 4]],
   ['electric-magic-arrow-strike', [0, 7]],
   ['weapon-smear', [2, 11]],
+  ['shockwave', [3, 2]],
   ['ice-shatter', [3, 3]],
   ['thunder-strike', [3, 5]],
+  ['tidal-surge', [3, 6]],
+  ['astral-convergence', [3, 7]],
+  ['magma-fissure', [3, 8]],
   ['wind-vortex', [4, 0]],
 ]);
 
@@ -32,17 +37,18 @@ export function legacyVfx() {
       if (!id.endsWith('/runtime/legacy.js')) return;
       const region = name => between(source, '//#region src/effects/' + name + '-runtime.js', '//#endregion');
       const base = region('base');
-      // 只有 variant 5 的落雷走法術分支。冰碎和旋風都走基本粒子分支。
+      // 專用工廠只留地裂用的 utility；其餘特效走法術（variant >= 4）或基本粒子分支。
       const start = 'if (buildBillowingAirburstEffect({';
       const unused = between(base, start, 'else if (variant >= 4)');
       const factory = base
-        .replace(start + unused + 'else ', '')
+        .replace(start + unused, 'if (buildUtilityEffect({' + between(unused, 'buildUtilityEffect({', '})) {}') + '})) {} ')
         .replace('spec.id === "fireball" ? upgradeFireball(three, result) : result', 'result');
       if (factory.includes('upgradeFireball') || factory.includes('buildBillowingAirburstEffect')) {
         this.error('請檢查 VFX 基礎工廠的分支');
       }
       return `
         import * as three from 'three';
+        ${region('utility')}
         ${factory}
         ${region('weapon-smear')}
         ${region('electric-arrow')}

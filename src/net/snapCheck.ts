@@ -1,6 +1,7 @@
 import { T } from '../tuning';
 import { CREST_IDS } from '../progress/build';
-import type { Act, BossSnap, DummySnap, EnemyCommon, EnemySnap, LumiSnap, MobSnap, PickupSnap, PlayerSnap, ShotSnap, TrialSnap, WindSnap, WorldSnap } from '../sim/snap';
+import { MAP_BOSS_STATES, MAX_MARKS, type Mark } from '../sim/bosses/mapBoss';
+import type { Act, BossSnap, DummySnap, EnemyCommon, EnemySnap, LumiSnap, MapBossSnap, MobSnap, PickupSnap, PlayerSnap, ShotSnap, TrialSnap, WindSnap, WorldSnap } from '../sim/snap';
 import type { TrialResult } from '../sim/trial';
 import { also, bool, int, list, nullable, num, obj, oneOf, str, type Check } from './check';
 
@@ -28,11 +29,18 @@ const enemy: { [K in keyof Omit<EnemyCommon, 't'>]: Check<EnemyCommon[K]> } = {
 const t = num(-1, 1e5);
 const mob = obj<MobSnap>({ ...enemy, t, kind: oneOf('charger', 'shooter', 'brute'), state: oneOf('spawn', 'chase', 'tele', 'attack', 'recover', 'stun', 'broken', 'dead'), stun: num(0, 100) });
 const boss = obj<BossSnap>({
-  ...enemy, t, kind: oneOf('boss'), state: oneOf('intro', 'stalk', 'tele', 'charge', 'recover', 'vent', 'dizzy', 'broken', 'phase', 'dead'),
+  ...enemy, t, kind: oneOf('boss'), boss: oneOf('wind'), state: oneOf('intro', 'stalk', 'tele', 'charge', 'recover', 'vent', 'dizzy', 'broken', 'phase', 'dead'),
   move: oneOf('sweep', 'charge', 'quake', 'gale', 'arrow'), side: oneOf(1, -1), phase: oneOf(1, 2), follow: bool,
 });
+const mark = obj<Mark>({
+  ...at, facing: angle, range: num(0, 100), arcDeg: nullable(num(1, 180)), width: nullable(num(0, 100)), inner: num(0, 100), from: num(0, 60), at: num(0, 60), damage: num(0, 1000),
+});
+const mapBoss = obj<MapBossSnap>({
+  ...enemy, t, kind: oneOf('boss'), boss: oneOf('dungeon', 'orbit', 'harbor'), state: oneOf(...MAP_BOSS_STATES), move: str(20, 1), phase: oneOf(1, 2),
+  gauge: num(0, 1000), marks: list(mark, MAX_MARKS),
+});
 const dummy = obj<DummySnap>({ ...enemy, t, kind: oneOf('dummy'), state: oneOf('wait', 'tele'), respawn: num(-1, 100) });
-const anyEnemy: Check<EnemySnap> = (v): v is EnemySnap => mob(v) || boss(v) || dummy(v);
+const anyEnemy: Check<EnemySnap> = (v): v is EnemySnap => mob(v) || boss(v) || mapBoss(v) || dummy(v);
 
 const trial = obj<TrialSnap>({
   winch: nullable(bool),

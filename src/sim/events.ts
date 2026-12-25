@@ -85,8 +85,8 @@ export interface EventMap {
   shock: { actor: string; x: number; z: number; radius: number };
   telegraph: { enemy: number; x: number; z: number; radius: number };
   enemyStrike: { enemy: number; x: number; z: number; radius: number };
-  /** 敵人的範圍攻擊落下；arcDeg 為 null 是圓形。連線時由每位玩家自己的電腦判定有沒有被打中 */
-  enemyAttack: { x: number; z: number; facing: number; range: number; arcDeg: number | null; damage: number; fromX: number; fromZ: number };
+  /** 敵人的範圍攻擊落下；arcDeg 為 null 是圓形，width 不為 null 是往 facing 延伸的直線，inner 是環形的安全內圈。連線時由每位玩家自己的電腦判定有沒有被打中 */
+  enemyAttack: { x: number; z: number; facing: number; range: number; arcDeg: number | null; width: number | null; inner: number; damage: number; fromX: number; fromZ: number };
   mobSpawn: { enemy: number; kind: MobKind; x: number; z: number };
   /** 衝撞被格擋，敵人暈眩 */
   enemyDizzy: { enemy: number; x: number; z: number };

@@ -16,6 +16,10 @@ export interface RadialTelegraph extends Telegraph {
   /** u：0–1，倒數進度 */
   set(radius: number, u: number): void;
 }
+export interface RingTelegraph extends Telegraph {
+  /** inner 為安全內圈的半徑 */
+  set(inner: number, outer: number, u: number): void;
+}
 export interface LaneTelegraph extends Telegraph {
   set(width: number, length: number, u: number): void;
 }
@@ -26,7 +30,7 @@ const LIFT = 0.03;
 const ORDER = 20;
 /** 素材的邊框偏細偏淡，疊在火焰上會看不清楚，所以再加一圈實心紅邊 */
 const EDGE = 0.07;
-const edgeMat = () => new THREE.MeshBasicMaterial({ color: COLOR, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+const edgeMat = () => new THREE.MeshBasicMaterial({ color: COLOR, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
 /** 進度到 1 會讓素材自行收尾並消失；收尾由 visible 控制，所以停在 1 之前 */
 const progress = (u: number) => Math.min(0.999, Math.max(0, u));
 
@@ -125,6 +129,61 @@ export function laneTelegraph(): LaneTelegraph {
       fx.dispose();
       edge.geometry.dispose();
       edge.material.dispose();
+    },
+  };
+}
+
+/** 環形預警：內圈安全，從內圈往外填滿。範圍與進度都由 shader 計算，每幀只更新數值 */
+export function ringTelegraph(): RingTelegraph {
+  const uniforms = {
+    uColor: { value: new THREE.Color(COLOR) },
+    uInner: { value: 0 },
+    uOuter: { value: 1 },
+    uProgress: { value: 0 },
+    uTime: { value: 0 },
+  };
+  const geometry = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    vertexShader: `uniform float uOuter; varying vec2 vPoint;
+      void main() { vPoint = position.xz * uOuter; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uInner, uOuter, uProgress, uTime; varying vec2 vPoint;
+      void main() {
+        float r = length(vPoint);
+        float aa = max(fwidth(r), 0.0005);
+        float border = min(r - uInner, uOuter - r);
+        float inside = smoothstep(-aa, aa, border);
+        if (inside < 0.001) discard;
+        float front = mix(uInner, uOuter, uProgress);
+        float filled = 1.0 - smoothstep(front - aa, front + aa, r);
+        float line = 1.0 - smoothstep(0.03, 0.03 + aa, abs(r - front));
+        float edge = 1.0 - smoothstep(${EDGE}, ${EDGE} + aa, border);
+        float flow = pow(0.5 + 0.5 * sin(r * 8.0 - uTime * 2.6), 8.0) * 0.05;
+        gl_FragColor = vec4(uColor, max(0.16 + 0.2 * filled + 0.25 * line + flow, 0.85 * edge) * inside);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.y = LIFT;
+  mesh.renderOrder = ORDER;
+  const group = new THREE.Group();
+  group.add(mesh);
+  group.visible = false;
+  return {
+    group,
+    set(inner, outer, u) {
+      mesh.scale.set(outer, 1, outer);
+      uniforms.uInner.value = inner;
+      uniforms.uOuter.value = outer;
+      uniforms.uProgress.value = Math.min(1, Math.max(0, u));
+    },
+    update: (dt) => void (uniforms.uTime.value += dt),
+    dispose: () => {
+      geometry.dispose();
+      material.dispose();
     },
   };
 }

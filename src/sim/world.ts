@@ -4,15 +4,17 @@ import { LumiSim } from './lumi';
 import { DummySim } from './dummy';
 import { MobSim } from './mob';
 import { BossSim } from './boss';
+import { createMapBoss } from './bosses';
+import type { MapBossSim } from './bosses/mapBoss';
 import type { WhirlwindSim } from './whirlwind';
 import type { FireZoneSim } from './effects';
 import { ProjectileSim } from './projectile';
 import { WaveDirector, spawnPoint } from './waves';
-import { TrialSim } from './trial';
+import { TrialSim, type TrialKind } from './trial';
 import { ForestSim, confineForest } from './forest';
 import { clampCircle, type Circle } from './trialMap';
 import type { EnemySim, MobKind } from './enemy';
-import { angleTo, circleHit, sectorHit, type Vec2 } from '../combat/shapes';
+import { angleTo, areaHit, type Vec2 } from '../combat/shapes';
 import type { Act, SimRole, WorldSnap } from './snap';
 import type { EventMap } from './events';
 import type { Hittable } from '../core/types';
@@ -74,7 +76,7 @@ export class SimWorld {
   /** 火附魔的燃燒地帶（只傷敵人） */
   readonly zones: FireZoneSim[] = [];
   /** 進行中的 Boss；沒有則為 null */
-  boss: BossSim | null = null;
+  boss: BossSim | MapBossSim | null = null;
   readonly waves = new WaveDirector(this);
   /** 敵人血量倍率；單機固定是 1 */
   enemyHp = 1;
@@ -124,7 +126,8 @@ export class SimWorld {
   }
 
   /** 敵人的範圍攻擊落下 */
-  attackArea(a: EventMap['enemyAttack']): void {
+  attackArea(area: Omit<EventMap['enemyAttack'], 'width' | 'inner'> & { width?: number | null; inner?: number }): void {
+    const a = { ...area, width: area.width ?? null, inner: area.inner ?? 0 };
     this.judgeArea(a);
     this.bus.emit('enemyAttack', a);
   }
@@ -133,8 +136,7 @@ export class SimWorld {
     const from = { x: a.fromX, z: a.fromZ };
     for (const p of this.victims) {
       if (!p.alive) continue;
-      const hit = a.arcDeg === null ? circleHit(a, a.range, p.pos, p.radius) : sectorHit(a, a.facing, a.range, a.arcDeg, p.pos, p.radius);
-      if (hit) p.receiveEnemyHit(a.damage, from);
+      if (areaHit(a, p.pos, p.radius)) p.receiveEnemyHit(a.damage, from);
     }
   }
 
@@ -240,18 +242,28 @@ export class SimWorld {
     this.addDummy(0, -2.5);
   }
 
-  startBoss(): BossSim {
+  /** 訓練場的 Boss 戰。kind 為 Boss 所屬的地圖，省略時是卡隆 */
+  startBoss(): BossSim;
+  startBoss(kind: TrialKind): BossSim | MapBossSim;
+  startBoss(kind: TrialKind = 'wind'): BossSim | MapBossSim {
     this.leaveTrial();
     this.waves.phase = 'off';
-    return this.spawnBoss();
+    return this.spawnBoss(kind);
   }
 
-  /** 在目前的戰鬥範圍內叫出卡隆 */
-  spawnBoss(): BossSim {
+  /** 試煉的最後一戰：風車是卡隆，其他地圖各有自己的 Boss */
+  spawnTrialBoss(): void {
+    this.spawnBoss(this.trial.kind);
+  }
+
+  /** 在目前的戰鬥範圍內叫出 Boss */
+  private spawnBoss(kind: TrialKind): BossSim | MapBossSim {
     this.clearEnemies();
     const p = spawnPoint(this, 0, -1);
     const { x, z } = this.area;
-    const boss = new BossSim(this, x + (p.x - x) * 0.7, z + (p.z - z) * 0.7);
+    const bx = x + (p.x - x) * 0.7;
+    const bz = z + (p.z - z) * 0.7;
+    const boss = kind === 'wind' ? new BossSim(this, bx, bz) : createMapBoss(this, kind, bx, bz);
     boss.facing = boss.prevFacing = angleTo(boss.pos, this.players[0]?.pos ?? { x: 0, z: 0 });
     this.enemies.push(boss);
     this.boss = boss;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { toon, toonMesh } from '../render/toon';
+import { buildArenaProps, treeDistance } from './arenaProps';
 import { buildCloud, buildWindmill, rng } from './scenery';
 
 // 訓練場：石砌圓形場地 + 外圍森林、遠方風車與浮空島（氛圍用，無碰撞）。
@@ -48,6 +49,7 @@ export function buildArena(parent: THREE.Scene): Arena {
     const a = (i / 10) * Math.PI * 2 + 0.2;
     const h = 1.6 + rand() * 1.2;
     const p = toonMesh(new THREE.CylinderGeometry(0.45, 0.55, h, 8), stoneMat);
+    p.name = 'pillar';
     p.position.set(Math.cos(a) * 15.6, h / 2, Math.sin(a) * 15.6);
     scene.add(p);
     const cap = toonMesh(new THREE.OctahedronGeometry(0.3), new THREE.MeshBasicMaterial({ color: 0xb8f0ff }), { outline: false });
@@ -64,6 +66,7 @@ export function buildArena(parent: THREE.Scene): Arena {
     const r = 18 + rand() * 30;
     const s = 0.8 + rand() * 1.0;
     const tree = new THREE.Group();
+    tree.name = 'tree';
     const trunk = toonMesh(new THREE.CylinderGeometry(0.18 * s, 0.25 * s, 1.2 * s, 6), trunkMat);
     trunk.position.y = 0.6 * s;
     const leafMat = toon(leafCols[Math.floor(rand() * leafCols.length)]);
@@ -72,10 +75,13 @@ export function buildArena(parent: THREE.Scene): Arena {
     const l2 = toonMesh(new THREE.ConeGeometry(0.95 * s, 1.6 * s, 8), leafMat);
     l2.position.y = 2.9 * s;
     tree.add(trunk, l1, l2);
-    tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    const d = treeDistance(a, r, 1.3 * s);
+    tree.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
     tree.rotation.y = rand() * 6;
     scene.add(tree);
   }
+
+  const props = buildArenaProps(scene);
 
   // 遠方風車
   const { group: windmill, blades } = buildWindmill();
@@ -123,6 +129,7 @@ export function buildArena(parent: THREE.Scene): Arena {
     group: scene,
     update(dt) {
       t += dt;
+      props.update(dt);
       blades.rotation.z -= dt * 0.6;
       for (const g of islands) g.position.y = g.userData.baseY + Math.sin(t * 0.6 + g.userData.phase) * 0.6;
       for (const f of floaters) {

@@ -3,6 +3,8 @@ import type { MobKind } from './enemy';
 import type { PlayerState } from './player';
 import type { MobState } from './mob';
 import type { BossMove, BossState } from './boss';
+import type { MapBossKind } from './bosses/info';
+import type { MapBossState, Mark } from './bosses/mapBoss';
 import type { DummyAtk } from './dummy';
 import type { BladeMode } from './lumi';
 import type { PickupKind } from './pickup';
@@ -84,11 +86,23 @@ export interface MobSnap extends EnemyBase {
 
 export interface BossSnap extends EnemyBase {
   kind: 'boss';
+  boss: 'wind';
   state: BossState;
   move: BossMove;
   side: 1 | -1;
   phase: 1 | 2;
   follow: boolean;
+}
+
+/** 地宮、天文台、斷港的 Boss */
+export interface MapBossSnap extends EnemyBase {
+  kind: 'boss';
+  boss: MapBossKind;
+  state: MapBossState;
+  move: string;
+  phase: 1 | 2;
+  gauge: number;
+  marks: Mark[];
 }
 
 export interface DummySnap extends EnemyBase {
@@ -97,7 +111,7 @@ export interface DummySnap extends EnemyBase {
   respawn: number;
 }
 
-export type EnemySnap = MobSnap | BossSnap | DummySnap;
+export type EnemySnap = MobSnap | BossSnap | MapBossSnap | DummySnap;
 export type EnemyCommon = EnemyBase;
 
 export interface ShotSnap {

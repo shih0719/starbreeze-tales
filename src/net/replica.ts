@@ -1,11 +1,13 @@
 import { BossSim } from '../sim/boss';
+import { createMapBoss } from '../sim/bosses';
+import { MapBossSim } from '../sim/bosses/mapBoss';
 import { DummySim } from '../sim/dummy';
 import type { EnemySim } from '../sim/enemy';
 import { MobSim } from '../sim/mob';
 import { PickupSim } from '../sim/pickup';
 import { ProjectileSim } from '../sim/projectile';
 import { WhirlwindSim } from '../sim/whirlwind';
-import type { Blend, BossSnap, DummySnap, EnemySnap, MobSnap, WorldSnap } from '../sim/snap';
+import type { Blend, BossSnap, DummySnap, EnemySnap, MapBossSnap, MobSnap, WorldSnap } from '../sim/snap';
 import type { SimWorld } from '../sim/world';
 
 // 訪客端的世界複本：照房主的快照建立、更新、移除敵人與場地物件。
@@ -47,7 +49,7 @@ export class Replica {
     world.waves.index = now.wave.index;
 
     this.sync(this.enemies, now.enemies, world.enemies, (s) => this.makeEnemy(s), (sim, s) => loadEnemy(sim, blendOf(b, s, next?.enemies), dt));
-    world.boss = world.enemies.find((e): e is BossSim => e instanceof BossSim) ?? null;
+    world.boss = world.enemies.find((e): e is BossSim | MapBossSim => e instanceof BossSim || e instanceof MapBossSim) ?? null;
     this.sync(this.shots, now.shots, world.projectiles, (s) => new ProjectileSim(world, s.id, s.x, s.z, { x: s.dx, z: s.dz }, 0, s.r, s.damage, s.arrow), (sim, s) => sim.load(blendOf(b, s, next?.shots)));
     this.sync(this.winds, now.winds, world.hazards, (s) => new WhirlwindSim(world, s.x, s.z, 0), (sim, s) => sim.load(blendOf(b, s, next?.winds)));
     this.sync(this.pickups, now.pickups, world.trial.pickups, (s) => new PickupSim(world, s.kind, 0, s.x, s.z, 0, 0), (sim, s) => sim.load(blendOf(b, s, next?.pickups)));
@@ -94,7 +96,7 @@ export class Replica {
   }
 
   private makeEnemy(s: EnemySnap): EnemySim {
-    if (s.kind === 'boss') return new BossSim(this.world, s.x, s.z);
+    if (s.kind === 'boss') return s.boss === 'wind' ? new BossSim(this.world, s.x, s.z) : createMapBoss(this.world, s.boss, s.x, s.z);
     if (s.kind === 'dummy') return new DummySim(this.world, s.x, s.z);
     return new MobSim(this.world, s.kind, s.x, s.z);
   }
@@ -102,6 +104,7 @@ export class Replica {
 
 function loadEnemy(sim: EnemySim, b: Blend<EnemySnap>, dt: number): void {
   if (sim instanceof BossSim) sim.load(b as Blend<BossSnap>, dt);
+  else if (sim instanceof MapBossSim) sim.load(b as Blend<MapBossSnap>, dt);
   else if (sim instanceof MobSim) sim.load(b as Blend<MobSnap>, dt);
   else if (sim instanceof DummySim) sim.load(b as Blend<DummySnap>, dt);
 }
