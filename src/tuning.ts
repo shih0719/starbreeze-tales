@@ -221,7 +221,7 @@ export const T = {
   ] as WeaponDef[],
 
   moveSpeed: 6.5,
-  turnSpeed: 20,
+  turnSpeed: 15,
   softLockRange: 4.5,
   /** 軟鎖定：輸入方向與目標方向夾角小於此值（度）時自動轉向目標 */
   softLockAngle: 70,
@@ -230,8 +230,8 @@ export const T = {
 
   dodge: {
     distance: 4.2,
-    duration: 0.28,
-    iframes: 0.25,
+    duration: 0.45,
+    iframes: 0.35,
     /** 在閃避開始後這段時間內被打中 = 完美閃避 */
     perfectWindow: 0.16,
     cooldown: 0.12,
