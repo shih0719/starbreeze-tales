@@ -216,31 +216,22 @@ export function attachPresentation(d: PresentationDeps): () => void {
 
     bus.on('linkStart', (e) => {
       const f = LUMI_FORMS[e.form];
-      fx.shockwave(e, 3.2, f.color, 0.45);
-      fx.shockwave(e, 1.8, 0xffffff, 0.3);
-      fx.spark(at(e.x, 1.2, e.z), f.color, 24, 6);
+      fx.shockwave(e, 1.8, f.color, 0.25, 'skill');
       soundBy(e.actor, () => sfx.linkStart(e.form));
       if (!local(e.actor)) return;
       hud.banner(e.enchant ? `${e.name}・${LINK_VARIANT[e.enchant][e.form]}` : e.name, 'link');
-      hud.flash('link');
       d.cameraZoom(0.72, e.duration);
     }),
 
     bus.on('linkHit', (e) => {
       const f = LUMI_FORMS[e.form];
-      fx.shockwave(e, e.radius, f.color, e.final ? 0.5 : 0.25);
-      if (e.enchant) {
-        fx.shockwave(e, e.radius * 0.75, ELEMENT[e.enchant], e.final ? 0.6 : 0.3);
-        fx.spark(at(e.x, 0.8, e.z), ELEMENT[e.enchant], e.final ? 26 : 6, e.final ? 9 : 5);
-      }
+      fx.shockwave(e, e.radius, f.color, e.final ? 0.32 : 0.16, 'skill');
+      const sparkColor = e.enchant ? ELEMENT[e.enchant] : f.color;
+      fx.spark(at(e.x, 0.8, e.z), sparkColor, e.final ? 9 : 3, e.final ? 5 : 3);
       if (e.final) {
-        fx.shockwave(e, e.radius * 1.4, 0xffffff, 0.4);
-        fx.spark(at(e.x, 1.0, e.z), f.color, 30, 11);
         soundBy(e.actor, () => sfx.linkFinal());
         shakeBy(e.actor, 0.8);
-        if (local(e.actor)) hud.flash('link');
       } else {
-        fx.spark(at(e.x, 1.0, e.z), f.color, 8, 6);
         soundBy(e.actor, () => sfx.hit(0.4));
         shakeBy(e.actor, 0.15);
       }
@@ -384,28 +375,26 @@ export function attachPresentation(d: PresentationDeps): () => void {
 
   unsubs.push(
     bus.on('crestStart', (e) => {
-      const c = CREST_COLOR[e.crest];
-      fx.shockwave(e, 1.6, c, 0.3);
+      // 疾踏沿路判定，不會發出 crestHit，起步時留下一小撮火花。
+      if (e.crest === 'dash') fx.spark(at(e.x, 0.25, e.z), CREST_COLOR.dash, 4, 3);
       soundBy(e.actor, () => sfx.crest(e.crest === 'smash' || e.crest === 'guard'));
-      if (e.crest === 'starRush') fx.slash(e, e.facing, 'hR', 2.0, c, 0.22);
       if (local(e.actor)) hud.banner(T.crests[e.crest].name, 'info');
     }),
     bus.on('crestHit', (e) => {
       const c = CREST_COLOR[e.crest];
-      fx.shockwave(e, e.radius, c, e.final ? 0.4 : 0.2);
+      fx.shockwave(e, e.radius, c, e.final ? 0.26 : 0.14, 'skill');
       if (e.crest === 'whirl' || e.crest === 'windmill') {
         soundBy(e.actor, () => sfx.swing(e.final, 1.2));
       } else {
-        fx.shockwave(e, e.radius * 0.6, 0xffffff, 0.3);
-        fx.spark(at(e.x, 0.6, e.z), c, 18, 8);
+        fx.spark(at(e.x, 0.6, e.z), c, e.final ? 6 : 3, 4);
         soundBy(e.actor, () => sfx.enemyStrike());
         shakeBy(e.actor, 0.3);
       }
     }),
     bus.on('crestGuard', (e) => {
       hud.popNumber(at(e.x, 1.9, e.z), '擋下', 'g');
-      fx.shockwave(e, 2.4, CREST_COLOR.guard, 0.4);
-      fx.spark(at(e.x, 1.1, e.z), CREST_COLOR.guard, 22, 8);
+      fx.shockwave(e, 1.4, CREST_COLOR.guard, 0.22, 'skill');
+      fx.spark(at(e.x, 1.1, e.z), CREST_COLOR.guard, 6, 4);
       soundBy(e.actor, () => sfx.guard());
       shakeBy(e.actor, 0.25);
     }),

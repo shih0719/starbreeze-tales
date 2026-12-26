@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { Fx } from './fx';
 import { lightningArrow, WeaponTrail, WindVortex, type BladePose } from './vfx';
 
 const REACH = 2;
@@ -56,6 +57,21 @@ describe('weapon trail', () => {
     for (let i = 0; i < 30; i++) trail.update(1 / 60, pose(1), false, REACH, 0xffffff);
     expect(rim()).toHaveLength(0);
   });
+});
+
+it('keeps a wide skill ring thin, fades without additive blending and clears on time', () => {
+  const scene = new THREE.Scene();
+  const fx = new Fx(scene);
+  fx.shockwave({ x: 2, z: 3 }, 8, 0xffcc00, 0.3, 'skill');
+  const ring = scene.children[0] as THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  expect(ring.material.blending).toBe(THREE.NormalBlending);
+  expect((1 - ring.geometry.parameters.innerRadius) * 8).toBeCloseTo(0.14);
+  const opacity = ring.material.opacity;
+  fx.update(0.15);
+  expect(ring.material.opacity).toBeCloseTo(opacity / 2);
+  expect(ring.scale.x).toBeLessThanOrEqual(8);
+  fx.update(0.15);
+  expect(scene.children).toHaveLength(0);
 });
 
 it('keeps the visible wind vortex when trimming the legacy runtime', () => {

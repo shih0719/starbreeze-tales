@@ -439,8 +439,8 @@ export class PlayerView {
           squash = t >= 0.8 && t < 1.0 ? 0.85 : 1;
         }
         this.chargeMat.color.setHex(LUMI_FORMS[sim.linkForm].color);
-        this.chargeRing.scale.setScalar(1.6 + Math.sin(this.time * 20) * 0.1);
-        this.chargeMat.opacity = 0.85;
+        this.chargeRing.scale.setScalar(1.35);
+        this.chargeMat.opacity = 0.45;
         break;
       }
       case 'skill': {
@@ -478,7 +478,7 @@ export class PlayerView {
           if (def.id === 'smash' && t < def.hits[0].at) {
             this.chargeMat.color.setHex(COLOR.charge1);
             this.chargeRing.scale.setScalar(1 + t * 1.6);
-            this.chargeMat.opacity = 0.7;
+            this.chargeMat.opacity = 0.48;
           }
           if (t >= def.hits[0].at && t < def.hits[0].at + 0.15) squash = 0.86;
         }
@@ -598,7 +598,7 @@ export class PlayerView {
     const move = swinging ? (sim.state === 'heavy' ? moves.heavy : moves[sim.spec!.swing]) : null;
     const finish = move ? this.forged?.style : undefined;
     const color = finish?.trail ?? move?.color ?? (sim.state === 'link' ? LUMI_FORMS[sim.linkForm].color : COLOR.trailHeavy);
-    const width = (move?.width ?? 0.62) + (sim.state === 'heavy' ? sim.chargeLv * 0.08 : 0);
+    const width = (move?.width ?? 0.32) + (sim.state === 'heavy' ? sim.chargeLv * 0.08 : 0);
     if (move && sim.spec) {
       const anchor = move.accent === 'stab' ? this.pivot : this.group;
       if (this.accent.parent !== anchor) anchor.add(this.accent);

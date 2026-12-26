@@ -55,6 +55,18 @@ function act(bus: EventBus, actor: string): void {
   bus.emit('crestGuard', { actor, ...at });
 }
 
+describe('crest visuals', () => {
+  it('marks the actual impact radius once and reserves sparks for non-spinning skills', () => {
+    for (const crest of ['smash', 'whirl', 'windmill', 'guard', 'starRush'] as const) {
+      const { bus, visuals } = setup();
+      bus.emit('crestHit', { actor: 'p1', crest, x: 1, z: 2, radius: 3, final: true });
+      expect(visuals[0]).toEqual(['shockwave', 3, expect.any(Number), 0.26, 'skill']);
+      if (crest === 'whirl' || crest === 'windmill') expect(visuals).toHaveLength(1);
+      else expect(visuals.slice(1)).toEqual([['spark', visuals[0][2], 6, 4]]);
+    }
+  });
+});
+
 describe('enchantments', () => {
   it.each(['fire', 'ice', 'thunder'] as const)('adds %s visuals only to link hits', (enchant) => {
     const base = setup();
@@ -66,8 +78,10 @@ describe('enchantments', () => {
     for (const final of [false, true]) {
       const { bus, visuals } = setup();
       bus.emit('linkHit', { actor: 'p1', form: 0, x: 0, z: 0, radius: 4, enchant, final });
-      expect(visuals).toContainEqual(['shockwave', 3, ELEMENT[enchant], final ? 0.6 : 0.3]);
-      expect(visuals).toContainEqual(['spark', ELEMENT[enchant], final ? 26 : 6, final ? 9 : 5]);
+      expect(visuals).toEqual([
+        ['shockwave', 4, expect.any(Number), final ? 0.32 : 0.16, 'skill'],
+        ['spark', ELEMENT[enchant], final ? 9 : 3, final ? 5 : 3],
+      ]);
     }
   });
 

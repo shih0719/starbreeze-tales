@@ -193,16 +193,22 @@ export class Fx {
     }, [batch, mat]);
   }
 
-  shockwave(pos: Vec2, radius: number, color: number, life = 0.32): void {
-    const geo = new THREE.RingGeometry(0.85, 1, 64);
-    const mat = additive(color, 0.9);
+  shockwave(pos: Vec2, radius: number, color: number, life = 0.32, style: 'burst' | 'skill' = 'burst'): void {
+    // 技能只描範圍外緣。大範圍招式限制線寬，連擊時也不疊加亮度。
+    const skill = style === 'skill';
+    const width = skill ? Math.min(0.08, 0.14 / radius) : 0.15;
+    const opacity = skill ? 0.62 : 0.9;
+    const start = skill ? 0.72 : 0.25;
+    const geo = new THREE.RingGeometry(1 - width, 1, 64);
+    const mat = additive(color, opacity);
+    if (skill) mat.blending = THREE.NormalBlending;
     const m = new THREE.Mesh(geo, mat);
     m.rotation.x = -Math.PI / 2;
     m.position.set(pos.x, 0.06, pos.z);
     this.timed(m, life, (u) => {
       const e = 1 - Math.pow(1 - u, 3);
-      m.scale.setScalar(Math.max(0.01, radius * (0.25 + 0.75 * e)));
-      mat.opacity = 0.9 * (1 - u);
+      m.scale.setScalar(Math.max(0.01, radius * (start + (1 - start) * e)));
+      mat.opacity = opacity * (1 - u);
     }, [geo, mat]);
   }
 
