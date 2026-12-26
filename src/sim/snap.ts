@@ -38,6 +38,8 @@ export interface LumiSnap {
 
 export interface PlayerSnap {
   id: string;
+  /** 拿主手 0 或副手 1 */
+  hand: 0 | 1;
   x: number;
   z: number;
   facing: number;

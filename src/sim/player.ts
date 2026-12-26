@@ -916,7 +916,7 @@ export class PlayerSim implements Targetable {
 
   snap(): PlayerSnap {
     return {
-      id: this.id, x: this.pos.x, z: this.pos.z, facing: this.facing, state: this.state, t: this.t, hp: this.hp,
+      id: this.id, hand: this.hand, x: this.pos.x, z: this.pos.z, facing: this.facing, state: this.state, t: this.t, hp: this.hp,
       swing: this.swingNo, combo: this.comboIndex, lightSpeed: this.lightSpeed, chargeLv: this.chargeLv, chargeT: this.chargeT, crest: this.crest.def?.id ?? null, countered: this.crest.countered,
       linkForm: this.linkForm, elev: this.elev, invuln: this.hurtInvulnT, perfect: this.perfectThisDodge, thunder: this.thunderT, lumi: this.world.lumiOf(this).snap(),
     };
@@ -935,6 +935,10 @@ export class PlayerSim implements Targetable {
     this.state = now.state;
     this.t = blendT(b);
     this.isHeavy = now.state === 'heavy';
+    if (now.hand !== this.hand) {
+      this.setHand(now.hand);
+      this._spec = null;
+    }
     // 揮擊的動作資料由招式編號重建，每一招都要是新的物件，畫面才知道要重新擺姿勢
     if (now.swing !== this.swingNo || !this._spec) {
       this.lightSpeed = now.lightSpeed;

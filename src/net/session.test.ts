@@ -85,6 +85,23 @@ function target(r: ReturnType<typeof room>, hp = 1e5): MobSim {
 }
 
 describe('加入與離開', () => {
+  it('任一方換手後，另一端看到同一把武器與紋章', () => {
+    const r = room();
+    const once = () => {
+      let done = false;
+      return () => ({ swap: !done && (done = true) });
+    };
+    r.a.hands = once();
+    r.b.hands = once();
+    r.step(1);
+    for (const m of [r.a, r.b]) {
+      const remote = m.world.players.find(p => p.remote)!;
+      expect(remote.hand).toBe(1);
+      expect(remote.weaponIndex).toBe(1);
+      expect(remote.crests[0]).toBe('smash');
+    }
+  });
+
   it('訪客進入房主的世界，雙方看到同樣的人與敵人', () => {
     const r = room(BAD);
     r.step(1);
