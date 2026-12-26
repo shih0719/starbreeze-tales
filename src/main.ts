@@ -16,7 +16,7 @@ import { Profile, newSave, pointsFor } from './progress/profile';
 import { loadSave, writeSave } from './progress/save';
 import { CREST_IDS } from './progress/build';
 import { forgeBudget } from './progress/equipment';
-import { bossLoot, itemName, itemText, materials } from './progress/smith';
+import { bossLoot, itemName, itemText, materials, weaponFor } from './progress/smith';
 import { CREST_ICON, ENCHANT_ICON, ENCHANT_NAME } from './progress/text';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './sim/world';
 import { DummySim } from './sim/dummy';
@@ -334,7 +334,6 @@ function save(): boolean {
 /** 把目前的配置套到角色身上並存檔 */
 function applyLoadout(): void {
   player.setLoadout(profile.loadout);
-  hud.setWeapon(player.weapon.name, player.weapon.tag);
   lobby.session?.setLoadout(profile.loadout);
   save();
 }
@@ -588,7 +587,6 @@ lumi.setForm(profile.data.lumi, true);
 resetAll();
 if (loaded.status === 'broken') hud.banner('存檔讀不出來，已另外備份並重新開始', 'info');
 else if (loaded.status === 'unavailable') hud.banner('瀏覽器不允許存檔，進度不會保留', 'info');
-hud.setWeapon(player.weapon.name, player.weapon.tag);
 
 // ───────────── 調整面板 ─────────────
 const gui = import.meta.env.DEV ? createTuningPanel() : null;
@@ -1021,6 +1019,8 @@ function frame(): void {
   sun.target.position.copy(camTarget);
 
   hud.setBlade(player.blade);
+  const spare = weaponFor(player.loadout.hands[player.hand ? 0 : 1]).name;
+  hud.setWeapon(player.weapon.name, player.weapon.tag, player.swapCd > 0 ? `${spare}・${player.swapCd.toFixed(1)}s` : `Q 換${spare}`);
   hud.setPlayer(player.hp, player.maxHp, player.resonance, player.stats.maxResonance);
   const en = player.loadout.enchant;
   hud.setSkills(

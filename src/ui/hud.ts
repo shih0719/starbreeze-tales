@@ -88,9 +88,14 @@ export class Hud {
     this.resFill.classList.toggle('full', resonance >= 100);
   }
 
-  setWeapon(name: string, tag: string): void {
-    document.getElementById('weapon-name')!.textContent = name;
-    document.getElementById('weapon-tag')!.textContent = `攻速 ${tag}`;
+  setWeapon(name: string, tag: string, alt: string): void {
+    const put = (id: string, text: string) => {
+      const el = document.getElementById(id)!;
+      if (el.textContent !== text) el.textContent = text;
+    };
+    put('weapon-name', name);
+    put('weapon-tag', `攻速 ${tag}`);
+    put('weapon-alt', alt);
   }
 
   /** 露米面板：目前型態、切換冷卻比例（0 = 可切換）、狀態文字 */
