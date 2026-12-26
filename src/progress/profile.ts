@@ -3,15 +3,15 @@ import { T, type CrestId, type StatId } from '../tuning';
 import { emptyEquipment, forgeBudget, validEquipment, sets, slots, type SetId } from './equipment';
 import { MAPS, type Exploration, type SiteId } from '../sim/forest';
 import type { TrialKind } from '../sim/trial';
-import { copyItem, newWorkshop, readWorkshop, type Workshop } from './smith';
-import { CREST_IDS, ENCHANT_IDS, STAT_IDS, cloneLoadout, pointsUsed, type Loadout } from './build';
+import { copyItem, newWorkshop, readWorkshop, type Treasure, type Workshop } from './smith';
+import { CREST_IDS, ENCHANT_IDS, STAT_IDS, cloneLoadout, defaultHands, pointsUsed, type Hand, type Loadout } from './build';
 
 // 玩家的養成進度：星塵、齒輪核心、已解鎖的紋章、三組配置。只有規則，不碰畫面與儲存空間。
 
 export const PRESET_COUNT = 3;
 
 export interface SaveData {
-  v: 1;
+  v: 2;
   /** 累積拿到的星塵（不會被花掉，用來換算配點） */
   dust: number;
   /** 還沒用掉的齒輪核心 */
@@ -29,18 +29,22 @@ export interface SaveData {
   dungeonBest: { time: number; stars: number } | null;
 }
 
+/** 每種武器的 I 格：取偏好清單中第一個不是該武器專屬的紋章 */
+const defaultFree = (preferred: readonly (CrestId | null)[]) =>
+  T.weapons.map(w => preferred.find(c => c !== null && c !== w.crest) ?? null);
+
 /** 三種方向的起始配置，只用到一開始就有的紋章與配點 */
 export function newSave(): SaveData {
   return {
-    v: 1,
+    v: 2,
     dust: 0,
     gears: 0,
     workshop: newWorkshop(),
-    crests: ['smash', 'whirl', 'dash'],
+    crests: ['smash', 'whirl', 'dash', 'guard'],
     presets: [
-      { weapon: 0, crests: ['smash', 'dash'], enchant: 'fire', points: { edge: 5, grit: 0, star: 0 } },
-      { weapon: 0, crests: ['whirl', 'smash'], enchant: 'ice', points: { edge: 0, grit: 5, star: 0 } },
-      { weapon: 0, crests: ['dash', 'whirl'], enchant: 'thunder', points: { edge: 0, grit: 0, star: 5 } },
+      { hands: defaultHands(0), free: defaultFree(['smash', 'dash']), enchant: 'fire', points: { edge: 5, grit: 0, star: 0 } },
+      { hands: defaultHands(0), free: defaultFree(['whirl', 'smash']), enchant: 'ice', points: { edge: 0, grit: 5, star: 0 } },
+      { hands: defaultHands(0), free: defaultFree(['dash', 'whirl']), enchant: 'thunder', points: { edge: 0, grit: 0, star: 5 } },
     ],
     active: 0,
     lumi: 2,
@@ -62,16 +66,38 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const count = (v: unknown, max = Number.MAX_SAFE_INTEGER): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, Math.floor(v))) : 0;
 
-function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, fallback: Loadout, shop: Workshop): Loadout {
+function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, fallback: Loadout, shop: Workshop, legacy: boolean): Loadout {
   if (!isObj(raw)) return cloneLoadout(fallback);
-  const src = Array.isArray(raw.crests) ? raw.crests : [];
   const pick = (v: unknown): CrestId | null => unlocked.find((c) => c === v) ?? null;
-  const a = pick(src[0]);
-  const b = pick(src[1]);
+  const itemOf = (ref: unknown) => isObj(ref) ? shop.items.find(t => t.id === ref.id) : undefined;
+  const readHand = (h: unknown, d: Hand): Hand => {
+    if (!isObj(h)) return { weapon: d.weapon };
+    const weapon = count(h.weapon ?? d.weapon, T.weapons.length - 1);
+    const item = itemOf(h.forged);
+    return { weapon, ...(item?.kind === 'weapon' && item.base === weapon && { forged: copyItem(item) }) };
+  };
+  let hands: [Hand, Hand];
+  let free: (CrestId | null)[];
+  if (legacy) {
+    // v1 的 preset 本身就帶 weapon / forged，直接當成一手來讀
+    const main = readHand(raw, fallback.hands[0]);
+    hands = [main, { weapon: main.weapon === 0 ? 1 : 0 }];
+    free = Array.isArray(raw.crests) ? defaultFree(raw.crests.map(pick)) : [...fallback.free];
+  } else {
+    const src = Array.isArray(raw.hands) ? raw.hands : [];
+    const main = readHand(src[0], fallback.hands[0]);
+    let sub = readHand(src[1], fallback.hands[1]);
+    if (sub.weapon === main.weapon) sub = { weapon: main.weapon === 0 ? 1 : 0 };
+    hands = [main, sub];
+    const wanted = Array.isArray(raw.free) ? raw.free : [];
+    free = T.weapons.map((w, i) => {
+      const c = pick(wanted[i]);
+      return c === w.crest ? null : c;
+    });
+  }
   const pts = isObj(raw.points) ? raw.points : {};
   const out: Loadout = {
-    weapon: count(raw.weapon ?? fallback.weapon, T.weapons.length - 1),
-    crests: [a, b === a ? null : b],
+    hands, free,
     enchant: ENCHANT_IDS.find((e) => e === raw.enchant) ?? null,
     points: { edge: count(pts.edge, T.growth.statMax), grit: count(pts.grit, T.growth.statMax), star: count(pts.star, T.growth.statMax) },
   };
@@ -79,21 +105,16 @@ function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, f
   if (validTree(raw.talents, talentBudget(dust))) out.talents = { ...raw.talents };
   if (validEquipment(raw.equipment, forgeBudget(dust))) out.equipment = raw.equipment.map(p => p && { ...p });
   // 配置只依編號從收藏還原，避免同件物品在三套配置中出現相異詞綴。
-  for (const key of ['forged', 'relic'] as const) {
-    const ref = raw[key];
-    if (!isObj(ref)) continue;
-    const item = shop.items.find(t => t.id === ref.id);
-    if (!item) continue;
-    if (key === 'forged' && item.kind === 'weapon' && item.base === out.weapon) out.forged = copyItem(item);
-    if (key === 'relic' && item.kind === 'relic') out.relic = copyItem(item);
-  }
+  const relic = itemOf(raw.relic);
+  if (relic?.kind === 'relic') out.relic = copyItem(relic);
   if (pointsUsed(out) > pointsFor(dust)) out.points = { edge: 0, grit: 0, star: 0 };
   return out;
 }
 
 /** 把讀到的內容整理成合法存檔；完全不是存檔時回傳 null */
 export function readSave(raw: unknown): SaveData | null {
-  if (!isObj(raw) || raw.v !== 1) return null;
+  if (!isObj(raw) || (raw.v !== 1 && raw.v !== 2)) return null;
+  const legacy = raw.v === 1;
   const base = newSave();
   const owned = Array.isArray(raw.crests) ? raw.crests : [];
   const crests = CREST_IDS.filter((c) => base.crests.includes(c) || owned.includes(c));
@@ -111,13 +132,16 @@ export function readSave(raw: unknown): SaveData | null {
   const workshop = readWorkshop(raw.workshop);
   const readBest = (b: unknown) => isObj(b) && typeof b.time === 'number' && b.time > 0 && Number.isFinite(b.time)
     ? { time: b.time, stars: count(b.stars, 3) } : null;
+  // 鐵壁架改為直接解鎖，v1 花過的核心退還一次
+  const refund = legacy && owned.includes('guard') ? T.growth.gearsPerCrest : 0;
   return {
-    v: 1,
+    v: 2,
     dust,
-    gears: count(raw.gears),
+    gears: count(raw.gears) + refund,
     crests,
     workshop,
-    presets: base.presets.map((d, i) => readLoadout(presets[i], crests, dust, { ...d, weapon: legacyWeapon }, workshop)),
+    presets: base.presets.map((d, i) => readLoadout(presets[i], crests, dust,
+      legacy ? { ...d, hands: defaultHands(legacyWeapon) } : d, workshop, legacy)),
     active: count(raw.active, PRESET_COUNT - 1),
     lumi: count(raw.lumi, 2),
     forest: discoveries('forest'),
@@ -127,6 +151,25 @@ export function readSave(raw: unknown): SaveData | null {
     orbitBest: readBest(raw.orbitBest),
     dungeonBest: readBest(raw.dungeonBest),
   };
+}
+
+/** 裝上或卸下一件寶物後的配置，以及受影響的那一手。營地預覽共用 */
+export function withTreasure(l: Loadout, item: Treasure, hand: 0 | 1): { next: Loadout; hand: 0 | 1 } {
+  const next = cloneLoadout(l);
+  if (item.kind === 'relic') {
+    if (next.relic?.id === item.id) delete next.relic;
+    else next.relic = copyItem(item);
+    return { next, hand };
+  }
+  const worn = next.hands.findIndex(h => h.forged?.id === item.id);
+  if (worn >= 0) {
+    delete next.hands[worn].forged;
+    return { next, hand: worn as 0 | 1 };
+  }
+  const same = next.hands.findIndex(h => h.weapon === item.base);
+  const at = (same < 0 ? hand : same) as 0 | 1;
+  next.hands[at] = { weapon: item.base, forged: copyItem(item) };
+  return { next, hand: at };
 }
 
 export class Profile {
@@ -165,32 +208,26 @@ export class Profile {
     return true;
   }
 
-  /** 把紋章裝到指定格；已經在另一格時兩格對調 */
-  equipCrest(slot: 0 | 1, id: CrestId): boolean {
-    if (!this.unlocked(id)) return false;
-    const c = this.loadout.crests;
-    const other = slot === 0 ? 1 : 0;
-    if (c[other] === id) c[other] = c[slot];
-    c[slot] = id;
+  equipFree(weapon: number, id: CrestId | null): boolean {
+    const def = T.weapons[weapon];
+    if (!def || (id !== null && (!this.unlocked(id) || id === def.crest))) return false;
+    this.loadout.free[weapon] = id;
     return true;
   }
 
-  equipWeapon(index: number): boolean {
+  /** 選到另一手正拿著的類型時，兩手對調 */
+  equipWeapon(hand: 0 | 1, index: number): boolean {
     if (!Number.isInteger(index) || !T.weapons[index]) return false;
-    this.loadout.weapon = index;
-    delete this.loadout.forged;
+    const hands = this.loadout.hands;
+    if (hands[hand ? 0 : 1].weapon === index) hands.reverse();
+    else hands[hand] = { weapon: index };
     return true;
   }
 
-  toggleTreasure(id: number): boolean {
+  toggleTreasure(id: number, hand: 0 | 1 = 0): boolean {
     const item = this.data.workshop.items.find(t => t.id === id);
     if (!item) return false;
-    const key = item.kind === 'weapon' ? 'forged' : 'relic';
-    if (this.loadout[key]?.id === id) delete this.loadout[key];
-    else {
-      this.loadout[key] = copyItem(item);
-      if (key === 'forged') this.loadout.weapon = item.base;
-    }
+    this.data.presets[this.data.active] = withTreasure(this.loadout, item, hand).next;
     return true;
   }
 

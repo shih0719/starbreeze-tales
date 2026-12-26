@@ -1,3 +1,4 @@
+import { defaultHands } from '../../progress/build';
 import { NodeIO } from '@gltf-transform/core';
 import { describe, expect, it } from 'vitest';
 import { angleDiff, angleTo, areaHit, dist, facingVec } from '../../combat/shapes';
@@ -199,7 +200,7 @@ describe('沉星墓衛 諾克斯', () => {
   /** 看標記閃避、弱點露出時全力進攻的機器人 */
   function fight(weapon: number, seed = 7) {
     const { world, p, b } = setup(1, seed);
-    p.setLoadout({ ...p.loadout, weapon });
+    p.setLoadout({ ...p.loadout, hands: defaultHands(weapon) });
     p.reset(0, 6);
     let breaks = 0;
     let damage = 0;

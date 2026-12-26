@@ -184,7 +184,7 @@ export class PlayerView {
       bus.on('chargeLevel', (e) => {
         if (e.actor !== sim.id) return;
         this.chargeMat.color.setHex(e.level === 2 ? COLOR.charge2 : COLOR.charge1);
-        const finish = finishFor(sim.loadout.forged?.tier);
+        const finish = finishFor(sim.forged?.tier);
         this.flash(finish ? (e.level === 2 ? finish.light : finish.glow) : e.level === 2 ? 0xfff2b0 : 0xffd166, 0.12);
       }),
       bus.on('hurt', (e) => {
@@ -314,7 +314,7 @@ export class PlayerView {
 
     // 只需底型和品質，不逐幀重建星鍛武器的名稱與傷害資料。
     const kind = T.weapons[sim.weaponIndex].id;
-    const tier = sim.loadout.forged?.tier;
+    const tier = sim.forged?.tier;
     if (kind !== this.shownWeapon || tier !== this.forged?.tier) {
       const changedType = kind !== this.shownWeapon;
       this.shownWeapon = kind;

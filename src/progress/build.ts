@@ -11,32 +11,51 @@ export const CREST_IDS: readonly CrestId[] = ['smash', 'whirl', 'dash', 'guard',
 export const ENCHANT_IDS: readonly EnchantId[] = ['fire', 'ice', 'thunder'];
 export const STAT_IDS: readonly StatId[] = ['edge', 'grit', 'star'];
 
-export interface Loadout {
+export interface Hand {
   weapon: number;
+  forged?: Treasure;
+}
+
+export type CrestPair = [CrestId, CrestId | null];
+
+export interface Loadout {
+  /** 主手、副手；類型必須不同 */
+  hands: [Hand, Hand];
+  /** 各武器類型的 I 格 */
+  free: (CrestId | null)[];
   talents?: Tree;
   equipment?: Equipment;
-  forged?: Treasure;
   relic?: Treasure;
-  crests: [CrestId | null, CrestId | null];
   enchant: EnchantId | null;
   points: Record<StatId, number>;
 }
 
-export const EMPTY_LOADOUT: Readonly<Loadout> = { weapon: 0, crests: [null, null], enchant: null, points: { edge: 0, grit: 0, star: 0 } };
+export const defaultHands = (main: number): [Hand, Hand] => [{ weapon: main }, { weapon: main === 0 ? 1 : 0 }];
+
+export const EMPTY_LOADOUT: Readonly<Loadout> = {
+  hands: defaultHands(0), free: [null, null, null, null], enchant: null, points: { edge: 0, grit: 0, star: 0 },
+};
+
+export const crestsOf = (l: Loadout, hand: 0 | 1): CrestPair => {
+  const w = l.hands[hand].weapon;
+  return [T.weapons[w].crest, l.free[w] ?? null];
+};
+
+const copyHand = (h: Hand): Hand => ({ weapon: h.weapon, ...(h.forged && { forged: copyItem(h.forged) }) });
 
 export const cloneLoadout = (l: Loadout): Loadout => ({
-  weapon: l.weapon, ...(l.talents && { talents: { ...l.talents } }),
+  hands: [copyHand(l.hands[0]), copyHand(l.hands[1])], free: [...l.free],
+  ...(l.talents && { talents: { ...l.talents } }),
   ...(l.equipment && { equipment: l.equipment.map(p => p && { ...p }) }),
-  ...(l.forged && { forged: copyItem(l.forged) }),
   ...(l.relic && { relic: copyItem(l.relic) }),
-  crests: [...l.crests], enchant: l.enchant, points: { ...l.points },
+  enchant: l.enchant, points: { ...l.points },
 });
 
 /** 營地與模擬共用同一份常駐能力，條件式傷害在出招時才套用。 */
-export function loadoutStats(l: Loadout) {
+export function loadoutStats(l: Loadout, hand: 0 | 1 = 0) {
   const s = deriveStats(l.points);
   const b = equipmentBonus(l.equipment);
-  const extra = treasureBonus(l.forged, l.relic);
+  const extra = treasureBonus(l.hands[hand].forged, l.relic);
   for (const key of Object.keys(extra) as (keyof typeof extra)[]) b[key] += extra[key];
   s.damageMul += b.power / 100;
   s.staggerMul += b.impact / 100;
@@ -60,8 +79,8 @@ export function applyHeavy(spec: AttackSpec, crush: number, empowered: boolean, 
 }
 
 /** 不含條件增益、星紋、額外震波或敵方狀態的單次直接命中。 */
-export function attackPreview(l: Loadout, stats = loadoutStats(l)) {
-  const scale = (spec: AttackSpec) => applyPower(applyWeapon(spec, weaponFor(l)), stats);
+export function attackPreview(l: Loadout, stats = loadoutStats(l), hand: 0 | 1 = 0) {
+  const scale = (spec: AttackSpec) => applyPower(applyWeapon(spec, weaponFor(l.hands[hand])), stats);
   return {
     light: scale(T.light[0]),
     heavy: applyHeavy(scale(T.heavy.levels[2]), l.talents?.crush ?? 0, false, stats.heavyMul),

@@ -1,3 +1,4 @@
+import { defaultHands } from '../progress/build';
 import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
 import { T } from '../tuning';
@@ -76,7 +77,7 @@ it('同一種類換品質、回到基礎武器及移除隊友都會釋放舊模�
   for (const [tier, u] of [0, 0.4, 0.8, 0.99].entries()) {
     const forged = craft(newWorkshop(), [0, 1, 2], () => u)!;
     forged.base = 0;
-    player.setLoadout({ ...player.loadout, forged });
+    player.setLoadout({ ...player.loadout, hands: [{ weapon: forged.base, forged }, { weapon: forged.base === 0 ? 1 : 0 }] });
     const before = JSON.stringify(player.loadout);
     const release = previous && vi.spyOn(previous, 'dispose');
     view.update(1, 1 / 60);
@@ -98,12 +99,12 @@ it('同一種類換品質、回到基礎武器及移除隊友都會釋放舊模�
     expect(seal.visible).toBe(false);
     expect(JSON.stringify(player.loadout)).toBe(before);
   }
-  player.setLoadout({ ...player.loadout, forged: undefined });
+  player.setLoadout({ ...player.loadout, hands: defaultHands(0) });
   view.update(1, 1 / 60);
   expect(find()).toHaveLength(0);
   expect(player.hp).toBe(oldHp);
   const forged = craft(newWorkshop(), [0, 0, 0], () => 0)!;
-  player.setLoadout({ ...player.loadout, forged });
+  player.setLoadout({ ...player.loadout, hands: [{ weapon: forged.base, forged }, { weapon: forged.base === 0 ? 1 : 0 }] });
   view.update(1, 1 / 60);
   const release = vi.spyOn(find()[0], 'dispose');
   view.dispose();

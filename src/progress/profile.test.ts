@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Profile, newSave, pointsFor, readSave } from './profile';
 import { loadSave, writeSave } from './save';
-import { deriveStats, pointsUsed } from './build';
+import { deriveStats, pointsUsed, crestsOf } from './build';
 import { T } from '../tuning';
 
 const memory = (init: Record<string, string> = {}) => {
@@ -10,12 +10,46 @@ const memory = (init: Record<string, string> = {}) => {
 };
 
 describe('profile', () => {
+  const v1 = (over: object) => readSave({
+    v: 1, dust: 0, gears: 0, crests: ['smash', 'whirl', 'dash'],
+    presets: [{ weapon: 0, crests: ['smash', 'dash'], enchant: null, points: {} }], ...over,
+  })!;
+
+  it('v1 配置轉成兩手：原武器當主手，專屬招不重複放進 I 格', () => {
+    const s = v1({});
+    expect(s.v).toBe(2);
+    expect(s.presets[0].hands).toEqual([{ weapon: 0 }, { weapon: 1 }]);
+    expect(s.presets[0].free).toEqual(['smash', 'dash', 'smash', 'smash']);
+    expect(crestsOf(s.presets[0], 0)).toEqual(['whirl', 'smash']);
+    expect(crestsOf(s.presets[0], 1)).toEqual(['smash', 'dash']);
+    const hammer = v1({ presets: [{ weapon: 1, crests: [null, null] }] });
+    expect(hammer.presets[0].hands).toEqual([{ weapon: 1 }, { weapon: 0 }]);
+  });
+
+  it('花核心解鎖過鐵壁架的存檔只退一次', () => {
+    const s = v1({ crests: ['guard'], gears: 1 });
+    expect(s.gears).toBe(2);
+    expect(readSave(JSON.parse(JSON.stringify(s)))!.gears).toBe(2);
+    expect(v1({}).crests).toContain('guard');
+  });
+
+  it('兩手類型不能相同；選到另一手的武器時對調', () => {
+    const p = new Profile();
+    expect(p.equipWeapon(0, 1)).toBe(true);
+    expect(p.loadout.hands.map(h => h.weapon)).toEqual([1, 0]);
+    expect(p.equipWeapon(1, 3)).toBe(true);
+    expect(p.loadout.hands.map(h => h.weapon)).toEqual([1, 3]);
+    expect(p.equipFree(1, 'smash')).toBe(false);
+    expect(p.equipFree(1, 'whirl')).toBe(true);
+    expect(crestsOf(p.loadout, 0)).toEqual(['smash', 'whirl']);
+  });
+
   it('starting presets are legal and different from each other', () => {
     const p = new Profile();
     for (let i = 0; i < 3; i++) {
       p.selectPreset(i);
       expect(p.pointsLeft).toBe(0);
-      for (const c of p.loadout.crests) expect(p.unlocked(c!)).toBe(true);
+      for (const c of crestsOf(p.loadout, 0)) expect(p.unlocked(c!)).toBe(true);
     }
     expect(new Set(p.data.presets.map((l) => JSON.stringify(l))).size).toBe(3);
   });
@@ -43,18 +77,16 @@ describe('profile', () => {
     expect(p.pointsLeft).toBe(20);
   });
 
-  it('crests: unlocking costs a core, equipping never duplicates', () => {
+  it('crests: unlocking costs a core, then it fits the free slot', () => {
     const p = new Profile();
-    expect(p.equipCrest(0, 'guard')).toBe(false);
-    expect(p.unlockCrest('guard')).toBe(false);
+    expect(p.equipFree(0, 'starRush')).toBe(false);
+    expect(p.unlockCrest('starRush')).toBe(false);
     p.addReward(0, 1);
-    expect(p.unlockCrest('guard')).toBe(true);
-    expect(p.unlockCrest('guard')).toBe(false);
+    expect(p.unlockCrest('starRush')).toBe(true);
+    expect(p.unlockCrest('starRush')).toBe(false);
     expect(p.data.gears).toBe(0);
-    p.equipCrest(0, 'guard');
-    expect(p.loadout.crests).toEqual(['guard', 'dash']);
-    p.equipCrest(1, 'guard');
-    expect(p.loadout.crests).toEqual(['dash', 'guard']);
+    expect(p.equipFree(0, 'starRush')).toBe(true);
+    expect(crestsOf(p.loadout, 0)).toEqual(['whirl', 'starRush']);
   });
 
   it('keeps the best result: more stars first, then faster', () => {
@@ -90,7 +122,7 @@ describe('save', () => {
     p.addReward(130, 2);
     p.unlockCrest('windmill');
     p.selectPreset(2);
-    p.equipCrest(0, 'windmill');
+    p.equipFree(0, 'windmill');
     p.addPoint('star', 1);
     expect(writeSave(p.data, store)).toBe(true);
     const r = loadSave(store);
@@ -108,7 +140,7 @@ describe('save', () => {
   });
 
   it('an unreadable save is backed up instead of lost', () => {
-    for (const text of ['{oops', 'null', '[]', '{"v":2}']) {
+    for (const text of ['{oops', 'null', '[]', '{"v":3}']) {
       const { m, store } = memory({ 'starbreeze-tales.save': text });
       const r = loadSave(store);
       expect(r.status).toBe('broken');
@@ -118,20 +150,19 @@ describe('save', () => {
   });
 
   it('migrates the shared weapon, then saves equipment separately for each preset', () => {
-    const legacy = newSave();
-    const presets = legacy.presets.map(({ crests, enchant, points }) => ({ crests, enchant, points }));
-    const p = new Profile(readSave({ ...legacy, presets, weapon: 2 })!);
-    expect(p.data.presets.map(l => l.weapon)).toEqual([2, 2, 2]);
-    expect(p.equipWeapon(3)).toBe(true);
-    expect(p.equipWeapon(9)).toBe(false);
-    expect(p.equipWeapon(1.5)).toBe(false);
+    const legacy = { v: 1, presets: [['smash', 'dash'], ['whirl', 'smash'], ['dash', 'whirl']].map(crests => ({ crests, enchant: null, points: {} })) };
+    const p = new Profile(readSave({ ...legacy, weapon: 2 })!);
+    expect(p.data.presets.map(l => l.hands[0].weapon)).toEqual([2, 2, 2]);
+    expect(p.equipWeapon(0, 3)).toBe(true);
+    expect(p.equipWeapon(0, 9)).toBe(false);
+    expect(p.equipWeapon(0, 1.5)).toBe(false);
     p.selectPreset(1);
-    p.equipWeapon(0);
-    p.equipCrest(1, 'dash');
+    p.equipWeapon(0, 0);
+    p.equipFree(0, 'dash');
     const saved = readSave(JSON.parse(JSON.stringify(p.data)))!;
-    expect(saved.presets.map(l => l.weapon)).toEqual([3, 0, 2]);
-    expect(saved.presets[1].crests).toEqual(['whirl', 'dash']);
-    expect(saved.presets[0].crests).toEqual(legacy.presets[0].crests);
+    expect(saved.presets.map(l => l.hands[0].weapon)).toEqual([3, 0, 2]);
+    expect(crestsOf(saved.presets[1], 0)).toEqual(['whirl', 'dash']);
+    expect(saved.presets[0].free).toEqual(p.data.presets[0].free);
   });
 
   it('cleans illegal values', () => {
@@ -139,9 +170,9 @@ describe('save', () => {
       v: 1, dust: 'x', gears: -3, crests: ['guard', 'nope'], active: 99, weapon: 1.7, lumi: NaN,
       presets: [{ crests: ['starRush', 'guard'], enchant: 'poison', points: { edge: 99, grit: 3 } }, { crests: ['dash', 'dash'], enchant: 'ice', points: { star: 5 } }],
     })!;
-    expect(s).toMatchObject({ dust: 0, gears: 0, crests: ['smash', 'whirl', 'dash', 'guard'], active: 2, lumi: 0 });
-    expect(s.presets[0]).toEqual({ weapon: 1, crests: [null, 'guard'], enchant: null, points: { edge: 0, grit: 0, star: 0 } });
-    expect(s.presets[1]).toEqual({ weapon: 1, crests: ['dash', null], enchant: 'ice', points: { edge: 0, grit: 0, star: 5 } });
+    expect(s).toMatchObject({ dust: 0, gears: 1, crests: ['smash', 'whirl', 'dash', 'guard'], active: 2, lumi: 0 });
+    expect(s.presets[0]).toEqual({ hands: [{ weapon: 1 }, { weapon: 0 }], free: ['guard', 'guard', null, 'guard'], enchant: null, points: { edge: 0, grit: 0, star: 0 } });
+    expect(s.presets[1]).toEqual({ hands: [{ weapon: 1 }, { weapon: 0 }], free: ['dash', 'dash', 'dash', null], enchant: 'ice', points: { edge: 0, grit: 0, star: 5 } });
     expect(s.presets).toHaveLength(3);
     for (const l of s.presets) expect(pointsUsed(l)).toBeLessThanOrEqual(5);
   });

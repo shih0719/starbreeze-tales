@@ -1,3 +1,4 @@
+import { defaultHands } from '../progress/build';
 import { describe, expect, it } from 'vitest';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './world';
 import type { MobKind } from './enemy';
@@ -192,7 +193,7 @@ describe('mobs', () => {
 describe('waves', () => {
   /** 簡單的機器人：走向最近的敵人並連按普攻，不閃避 */
   function bot(world: SimWorld, weapon: number) {
-    world.players[0].setLoadout({ ...world.players[0].loadout, weapon });
+    world.players[0].setLoadout({ ...world.players[0].loadout, hands: defaultHands(weapon) });
     return (): PlayerInput => {
       // 每步會被玩家與露米各呼叫一次，所以用世界時間推算步數，不能自己累加
       const i = Math.round(world.time / SIM_DT);

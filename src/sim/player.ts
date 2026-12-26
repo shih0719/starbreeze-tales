@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { T, makeAttack, type AttackSpec, type CrestId, type LinkDef, type LinkHitDef, type WeaponDef } from '../tuning';
 import type { HitResult, Hittable } from '../core/types';
-import { EMPTY_LOADOUT, applyPower, cloneLoadout, loadoutStats, type Loadout } from '../progress/build';
+import { EMPTY_LOADOUT, applyPower, cloneLoadout, crestsOf, loadoutStats, type CrestPair, type Hand, type Loadout } from '../progress/build';
 import { applyWeapon } from '../combat/weapons';
 import { weaponFor } from '../progress/smith';
 import { angleDiff, angleTo, circleHit, DEG, dist, facingVec, sectorHit, type Vec2 } from '../combat/shapes';
@@ -122,12 +122,19 @@ export class PlayerSim implements Targetable {
     return this.hp > 0;
   }
 
-  get weaponIndex(): number {
-    return this.loadout.weapon;
-  }
+  /** 目前拿的是主手 0 或副手 1 */
+  hand: 0 | 1 = 0;
 
-  get weapon(): WeaponDef {
-    return weaponFor(this.loadout);
+  get held(): Hand { return this.loadout.hands[this.hand]; }
+  get weaponIndex(): number { return this.held.weapon; }
+  get weapon(): WeaponDef { return weaponFor(this.held); }
+  get forged() { return this.held.forged; }
+  get crests(): CrestPair { return crestsOf(this.loadout, this.hand); }
+
+  /** 鍛造詞綴跟著手上的武器，換手要重算能力 */
+  private setHand(hand: 0 | 1): void {
+    this.hand = hand;
+    this.stats = loadoutStats(this.loadout, hand);
   }
 
   get maxHp(): number {
@@ -141,13 +148,14 @@ export class PlayerSim implements Targetable {
   /** 換上一套配置：HP 依比例換算，紋章冷卻歸零 */
   setLoadout(l: Loadout): void {
     const ratio = this.hp / this.maxHp;
-    if ((l.weapon !== this.weaponIndex || l.forged?.id !== this.loadout.forged?.id) && ['charge', 'attack', 'heavy'].includes(this.state)) {
+    const main = l.hands[0];
+    if ((main.weapon !== this.weaponIndex || main.forged?.id !== this.forged?.id) && ['charge', 'attack', 'heavy'].includes(this.state)) {
       this.enter('idle');
       this._spec = null;
       this.bufAttack = this.bufHeavy = 0;
     }
     this.loadout = cloneLoadout(l);
-    this.stats = loadoutStats(l);
+    this.setHand(0);
     this.resetBlade();
     this.hp = Math.round(this.maxHp * ratio);
     this.resonance = Math.min(this.resonance, this.stats.maxResonance);
@@ -191,6 +199,7 @@ export class PlayerSim implements Targetable {
     this.prevPos.copy(this.pos);
     this.facing = this.prevFacing = Math.PI;
     this.resetBlade();
+    if (this.hand) this.setHand(0);
     this.hp = this.maxHp;
     this.resonance = 0;
     this.thunderT = 0;
@@ -859,7 +868,10 @@ export class PlayerSim implements Targetable {
     const down = this.hp <= 0;
     // 試煉中倒下就爬不起來；訓練場直接復原
     const revived = down && !this.world.trial.active;
-    if (down) this.resetBlade();
+    if (down) {
+      this.resetBlade();
+      if (this.hand) this.setHand(0);
+    }
     if (revived) this.hp = this.maxHp;
     // 霸體中的紋章硬吃傷害，不會被打斷
     if (down || guard !== 'armor') {

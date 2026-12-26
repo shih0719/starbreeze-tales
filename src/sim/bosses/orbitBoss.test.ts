@@ -1,3 +1,4 @@
+import { defaultHands } from '../../progress/build';
 import { NodeIO } from '@gltf-transform/core';
 import { describe, expect, it } from 'vitest';
 import { angleTo, areaHit, dist, facingVec, type Vec2 } from '../../combat/shapes';
@@ -227,7 +228,7 @@ describe('觀星者 阿斯特拉', () => {
   function fight(weapon: number, skill: number) {
     const world = new SimWorld(7);
     const p = world.addPlayer('p1');
-    p.setLoadout({ ...p.loadout, weapon });
+    p.setLoadout({ ...p.loadout, hands: defaultHands(weapon) });
     world.area = CORE;
     const b = new OrbitBossSim(world, 0, -6);
     world.enemies.push(b);

@@ -1,3 +1,4 @@
+import { defaultHands } from '../progress/build';
 import { describe, expect, it } from 'vitest';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './world';
 import type { EventMap, EventName } from './events';
@@ -16,11 +17,12 @@ const once = (p: Partial<PlayerInput>) => {
 function run(world: SimWorld, seconds: number, input: () => PlayerInput = () => NO_INPUT): void {
   for (let i = 0; i < Math.round(seconds / SIM_DT); i++) world.step(SIM_DT, input);
 }
-function build(l: { crests?: Loadout['crests']; enchant?: Loadout['enchant']; points?: Partial<Loadout['points']> } = {}) {
+function build(l: { crest?: CrestId; enchant?: Loadout['enchant']; points?: Partial<Loadout['points']> } = {}) {
   const world = new SimWorld(3);
   const p = world.addPlayer('p1');
   world.lumiOf(p).setForm(1, true); // 癒之型：不會自己攻擊，測起來乾淨
-  p.setLoadout({ weapon: 0, crests: l.crests ?? [null, null], enchant: l.enchant ?? null, points: { edge: 0, grit: 0, star: 0, ...l.points } });
+  const free = [l.crest && l.crest !== 'whirl' ? l.crest : null, null, null, null];
+  p.setLoadout({ hands: defaultHands(0), free, enchant: l.enchant ?? null, points: { edge: 0, grit: 0, star: 0, ...l.points } });
   p.reset(0, 0);
   const seen: { name: EventName; e: any }[] = [];
   const watch = (...names: EventName[]) => names.forEach((n) => world.bus.on(n, (e: EventMap[EventName]) => seen.push({ name: n, e })));
@@ -39,16 +41,16 @@ function heavy(b: ReturnType<typeof build>, hold: number): void {
 
 describe('crests', () => {
   it('崩山 hits hard, goes on cooldown, and cannot be used again until it is over', () => {
-    const b = build({ crests: ['smash', null] });
+    const b = build({ crest: 'smash' });
     const d = b.world.addDummy(0, -1.8, false);
     b.watch('hit', 'crestDenied');
-    run(b.world, 1.4, once({ skill1: true }));
+    run(b.world, 1.4, once({ skill2: true }));
     expect(b.of('hit')).toHaveLength(1);
     expect(d.stagger.value).toBeCloseTo(90, 0);
-    run(b.world, 0.2, once({ skill1: true }));
-    expect(b.of('crestDenied')[0]).toMatchObject({ slot: 0, reason: 'cooldown' });
+    run(b.world, 0.2, once({ skill2: true }));
+    expect(b.of('crestDenied')[0]).toMatchObject({ slot: 1, reason: 'cooldown' });
     run(b.world, 8);
-    run(b.world, 1.4, once({ skill1: true }));
+    run(b.world, 1.4, once({ skill2: true }));
     expect(b.of('hit')).toHaveLength(2);
   });
 
@@ -61,7 +63,7 @@ describe('crests', () => {
   });
 
   it('迴風旋 pulls mobs in and hits several times', () => {
-    const b = build({ crests: ['whirl', null] });
+    const b = build({ crest: 'whirl' });
     const m = b.world.addMob('shooter', 0, -5);
     run(b.world, 0.7);
     const before = dist(m.pos, b.p.pos);
@@ -72,34 +74,34 @@ describe('crests', () => {
   });
 
   it('疾踏 passes through enemies, hits each once, and cancels both a swing and hitstun', () => {
-    const b = build({ crests: ['dash', null] });
+    const b = build({ crest: 'dash' });
     const d = b.world.addDummy(0, -2.2, false);
     b.watch('hit');
     run(b.world, 0.05, once({ attack: true }));
     expect(b.p.state).toBe('attack');
-    run(b.world, 0.5, once({ skill1: true, mz: -1 }));
+    run(b.world, 0.5, once({ skill2: true, mz: -1 }));
     expect(b.of('hit')).toHaveLength(1);
     expect(b.p.pos.z).toBeLessThan(d.pos.z - 1);
 
-    const c = build({ crests: ['dash', null] });
+    const c = build({ crest: 'dash' });
     hitMe(c);
     expect(c.p.state).toBe('hurt');
-    run(c.world, 0.05, once({ skill1: true, mx: 1 }));
+    run(c.world, 0.05, once({ skill2: true, mx: 1 }));
     expect(c.p.state).toBe('skill');
     c.p.hurtInvulnT = 0;
     expect(hitMe(c)).toBe('dodged');
   });
 
   it('鐵壁架 blocks one attack and answers it; without an attack nothing happens', () => {
-    const b = build({ crests: ['guard', null] });
+    const b = build({ crest: 'guard' });
     const d = b.world.addDummy(0, -2, false);
     b.watch('hit', 'crestGuard');
-    run(b.world, 1.2, once({ skill1: true }));
+    run(b.world, 1.2, once({ skill2: true }));
     expect(b.of('hit')).toHaveLength(0);
     expect(b.p.state).toBe('idle');
 
     run(b.world, 7);
-    run(b.world, 0.2, once({ skill1: true }));
+    run(b.world, 0.2, once({ skill2: true }));
     expect(hitMe(b, 50)).toBe('blocked');
     run(b.world, 1);
     expect(b.p.hp).toBe(100);
@@ -110,43 +112,43 @@ describe('crests', () => {
   });
 
   it('a charging mob that runs into 鐵壁架 is stunned', () => {
-    const b = build({ crests: ['guard', null] });
+    const b = build({ crest: 'guard' });
     b.world.addMob('charger', 0, -4);
     b.watch('enemyDizzy');
-    run(b.world, 12, () => inp({ skill1: b.world.enemies.some((e) => 'state' in e && e.state === 'attack') }));
+    run(b.world, 12, () => inp({ skill2: b.world.enemies.some((e) => 'state' in e && e.state === 'attack') }));
     expect(b.of('enemyDizzy').length).toBeGreaterThan(0);
   });
 
   it('星裂衝 needs a shattered enemy and leaps to it', () => {
-    const b = build({ crests: ['starRush', null] });
+    const b = build({ crest: 'starRush' });
     const d = b.world.addDummy(0, -7, false);
     b.watch('hit', 'crestDenied');
-    run(b.world, 0.2, once({ skill1: true }));
+    run(b.world, 0.2, once({ skill2: true }));
     expect(b.of('crestDenied')[0].reason).toBe('noBreak');
     d.stagger.add(9999);
-    run(b.world, 0.7, once({ skill1: true }));
+    run(b.world, 0.7, once({ skill2: true }));
     expect(dist(b.p.pos, d.pos)).toBeLessThan(2);
     expect(b.of('hit')).toHaveLength(1);
     expect(b.of('hit')[0].damage).toBe(105);
   });
 
   it('風車連轉 spends resonance and gives none back', () => {
-    const b = build({ crests: ['windmill', null] });
+    const b = build({ crest: 'windmill' });
     b.world.addDummy(0, -1.8, false);
     b.watch('hit', 'crestDenied');
-    run(b.world, 0.2, once({ skill1: true }));
+    run(b.world, 0.2, once({ skill2: true }));
     expect(b.of('crestDenied')[0].reason).toBe('resonance');
     b.p.resonance = 60;
-    run(b.world, 2, once({ skill1: true }));
+    run(b.world, 2, once({ skill2: true }));
     expect(b.of('hit')).toHaveLength(8);
     expect(b.p.resonance).toBe(10);
   });
 
   it('armored crests take the damage but keep going; others are interrupted', () => {
     for (const [id, state] of [['smash', 'skill'], ['whirl', 'skill'], ['windmill', 'skill']] as [CrestId, string][]) {
-      const b = build({ crests: [id, null] });
+      const b = build({ crest: id });
       b.p.resonance = 100;
-      run(b.world, 0.1, once({ skill1: true }));
+      run(b.world, 0.1, once(id === 'whirl' ? { skill1: true } : { skill2: true }));
       expect(hitMe(b)).toBe('hit');
       expect(b.p.hp).toBe(90);
       expect(b.p.state, id).toBe(state);
@@ -154,18 +156,18 @@ describe('crests', () => {
   });
 
   it('falling during an armored crest still puts the player down in a trial', () => {
-    const b = build({ crests: ['smash', null] });
+    const b = build({ crest: 'smash' });
     b.world.trial.start();
-    run(b.world, 0.1, once({ skill1: true }));
+    run(b.world, 0.1, once({ skill2: true }));
     expect(b.p.state).toBe('skill');
     hitMe(b, 999);
     expect(b.p.state).toBe('down');
-    run(b.world, 1, () => inp({ skill1: true }));
+    run(b.world, 1, () => inp({ skill2: true }));
     expect(b.p.state).toBe('down');
   });
 
   it('crests light star lamps', () => {
-    const b = build({ crests: ['smash', null] });
+    const b = build({ crest: 'smash' });
     b.world.trial.start();
     b.world.trial.stage = STAGE.lamps;
     b.world.trial.retry();
@@ -173,7 +175,7 @@ describe('crests', () => {
     run(b.world, 0.1);
     const l = b.world.trial.lamps[1];
     b.p.pos.set(l.pos.x, 0, l.pos.z + 1.5);
-    run(b.world, 0.7, once({ skill1: true }));
+    run(b.world, 0.7, once({ skill2: true }));
     expect(l.lit).toBe(true);
   });
 });
@@ -197,8 +199,8 @@ describe('enchants', () => {
   });
 
   it('fire does not hurt the player', () => {
-    const b = build({ enchant: 'fire', crests: ['smash', null] });
-    run(b.world, 3, once({ skill1: true }));
+    const b = build({ enchant: 'fire', crest: 'smash' });
+    run(b.world, 3, once({ skill2: true }));
     expect(b.p.hp).toBe(100);
   });
 
@@ -309,14 +311,14 @@ describe('stat tiers', () => {
   });
 
   it('星 shortens cooldowns; at 5 Lumi switches sooner, at 10 two link skills can be stored', () => {
-    const b = build({ crests: ['smash', null], points: { star: 10 } });
+    const b = build({ crest: 'smash', points: { star: 10 } });
     expect(b.p.crest.cooldownMax('smash')).toBeCloseTo(7.2);
     const lumi = b.world.lumiOf(b.p);
     lumi.setForm(0);
     expect(lumi.switchCd).toBe(5);
     b.p.gainResonance(999);
     expect(b.p.resonance).toBe(200);
-    b.p.setLoadout({ weapon: 0, crests: [null, null], enchant: null, points: { edge: 0, grit: 0, star: 0 } });
+    b.p.setLoadout({ hands: defaultHands(0), free: [null, null, null, null], enchant: null, points: { edge: 0, grit: 0, star: 0 } });
     expect(b.p.resonance).toBe(100);
   });
 });

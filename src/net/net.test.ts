@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { T } from '../tuning';
-import { EMPTY_LOADOUT } from '../progress/build';
+import { defaultHands, EMPTY_LOADOUT } from '../progress/build';
 import { NO_INPUT, SIM_DT, SimWorld } from '../sim/world';
 import type { EventMap, EventName } from '../sim/events';
 import { FakeNetwork } from './fakeLink';
@@ -8,7 +8,7 @@ import { EVENT_CHECKS, eventCheck, guestMaySend, type NetEvent } from './events'
 import { newRoomCode, parseRoomCode } from './peerTransport';
 import { cleanName, decodeGuest, decodeHost, encode, helloVersion, PROTOCOL, tuningHash, type GuestMsg } from './protocol';
 
-const loadout = { ...EMPTY_LOADOUT, crests: ['smash', null] as ['smash', null], points: { edge: 5, grit: 0, star: 0 } };
+const loadout = { ...EMPTY_LOADOUT, free: ['smash', null, null, null] as ['smash', null, null, null], points: { edge: 5, grit: 0, star: 0 } };
 const hello = (p: object = {}) => encode({ t: 'hello', protocol: PROTOCOL, tuning: 'x', name: '小風', loadout, ...p } as GuestMsg);
 
 function connect(quality = {}, seed = 1) {
@@ -107,9 +107,9 @@ describe('protocol', () => {
   it('rejects impossible loadouts and names', () => {
     const points = { edge: 10, grit: 10, star: 10 };
     expect(decodeGuest(hello({ loadout: { ...loadout, points } }))).toBeNull();
-    expect(decodeGuest(hello({ loadout: { ...loadout, crests: ['smash', 'smash'] } }))).toBeNull();
-    expect(decodeGuest(hello({ loadout: { ...loadout, crests: ['nope', null] } }))).toBeNull();
-    expect(decodeGuest(hello({ loadout: { ...loadout, weapon: 4 } }))).toBeNull();
+    expect(decodeGuest(hello({ loadout: { ...loadout, free: ['whirl', null, null, null] } }))).toBeNull();
+    expect(decodeGuest(hello({ loadout: { ...loadout, free: ['nope', null, null, null] } }))).toBeNull();
+    expect(decodeGuest(hello({ loadout: { ...loadout, hands: [{ weapon: 4 }, { weapon: 1 }] } }))).toBeNull();
     expect(decodeGuest(hello({ name: '' }))).toBeNull();
     expect(decodeGuest(hello({ name: 'x'.repeat(13) }))).toBeNull();
   });
@@ -170,7 +170,7 @@ describe('network events', () => {
       });
     }
     const p = world.addPlayer('p1');
-    p.setLoadout({ weapon: 0, crests: ['smash', 'whirl'], enchant: 'fire', points: { edge: 10, grit: 5, star: 5 } });
+    p.setLoadout({ hands: defaultHands(0), free: ['smash', null, null, null], enchant: 'fire', points: { edge: 10, grit: 5, star: 5 } });
     const play = (steps: number) => {
       for (let i = 0; i < steps; i++) {
         if (i % 300 === 0) p.hp = p.maxHp;

@@ -139,7 +139,7 @@ attachPresentation({
   localId: () => player.id,
   weaponTier: (id) => {
     const p = world.players.find(actor => actor.id === id);
-    return p?.state === 'link' || p?.state === 'skill' ? undefined : p?.loadout.forged?.tier;
+    return p?.state === 'link' || p?.state === 'skill' ? undefined : p?.forged?.tier;
   },
   singlePlayer: () => !coop(),
   cameraZoom: (scale, seconds) => {
@@ -1024,7 +1024,7 @@ function frame(): void {
   hud.setPlayer(player.hp, player.maxHp, player.resonance, player.stats.maxResonance);
   const en = player.loadout.enchant;
   hud.setSkills(
-    player.loadout.crests.map((id) => {
+    player.crests.map((id) => {
       if (!id) return { icon: '—', name: '未裝備', cd: 0, ratio: 0, usable: false };
       const cd = player.crest.cooldown(id);
       return { icon: CREST_ICON[id], name: T.crests[id].name, cd, ratio: cd / Math.max(0.01, player.crest.cooldownMax(id)), usable: player.resonance >= T.crests[id].cost };

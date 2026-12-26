@@ -1,9 +1,9 @@
 import { paths, pathCost, spent, talentBudget, talentInfo, maxTalents } from '../progress/talents';
 import { T } from '../tuning';
 import type { MenuCmd } from '../core/input';
-import { CREST_IDS, ENCHANT_IDS, STAT_IDS, attackPreview, loadoutStats, type Loadout } from '../progress/build';
+import { CREST_IDS, ENCHANT_IDS, STAT_IDS, attackPreview, crestsOf, loadoutStats, type Loadout } from '../progress/build';
 import { attributes, countSet, emptyEquipment, equipmentRules, forgeBudget, forgeUsed, maxForge, sets, slots, type SetId } from '../progress/equipment';
-import { PRESET_COUNT, type Profile } from '../progress/profile';
+import { PRESET_COUNT, withTreasure, type Profile } from '../progress/profile';
 import { CREST_ICON, ENCHANT_ICON, ENCHANT_NAME, STAT_NAME, crestText, enchantText, statText } from '../progress/text';
 import { formatTime } from './hud';
 import { craft, itemName, itemText, materials, rarities, recipeOdds, types, weaponFor, type Treasure } from '../progress/smith';
@@ -22,9 +22,9 @@ interface Cell {
 
 const $ = (id: string) => document.getElementById(id)!;
 
-function sheet(loadout: Loadout) {
-  const s = loadoutStats(loadout);
-  const { light, heavy } = attackPreview(loadout, s);
+function sheet(loadout: Loadout, hand: 0 | 1) {
+  const s = loadoutStats(loadout, hand);
+  const { light, heavy } = attackPreview(loadout, s, hand);
   const pct = (v: number) => +(v * 100).toFixed(1) + '%';
   return {
     生命: String(s.maxHp), 傷害加成: pct(s.damageMul - 1), 失衡加成: pct(s.staggerMul - 1),
@@ -51,7 +51,7 @@ export class Camp {
   private latest: Treasure | null = null;
   private bagPage = 0;
   private filter: 'all' | 'weapon' | 'relic' = 'all';
-  private slot: 0 | 1 = 0;
+  private hand: 0 | 1 = 0;
   private rows: Cell[][] = [];
   private row = 0;
   private col = 0;
@@ -76,9 +76,9 @@ export class Camp {
     this.latest = null;
     this.bagPage = 0;
     this.filter = 'all';
+    this.hand = 0;
     this.previewEquipped();
     this.previewMode = 'idle';
-    this.slot = 0;
     this.row = 0;
     this.col = this.profile.data.active;
     this.message = '';
@@ -98,7 +98,7 @@ export class Camp {
   }
 
   private previewEquipped(): void {
-    const { weapon, forged } = this.profile.loadout;
+    const { weapon, forged } = this.profile.loadout.hands[this.hand];
     this.previewWeapon = weapon;
     this.previewTier = forged?.tier ?? 0;
   }
@@ -174,9 +174,9 @@ export class Camp {
     $('camp-presets').replaceChildren(
       ...Array.from({ length: PRESET_COUNT }, (_, i) => {
         const l = data.presets[i];
-        const parts = [...l.crests.map((c) => (c ? CREST_ICON[c] : '—')), l.enchant ? ENCHANT_ICON[l.enchant] : '—'].join(' ');
+        const parts = [...crestsOf(l, 0).map((c) => (c ? CREST_ICON[c] : '—')), l.enchant ? ENCHANT_ICON[l.enchant] : '—'].join(' ');
         const pts = STAT_IDS.map((s) => l.points[s]).join('/');
-        const weapon = weaponFor(l).name;
+        const weapon = l.hands.map((h) => weaponFor(h).name).join('／');
         const summary = this.page === 'gallery' ? weapon : `${weapon}・${parts}・${pts}`;
         return this.cell(0, `配置 ${i + 1}<small>${summary}</small>`, i === data.active ? 'on' : '', `配置 ${i + 1}`,
           '三組配置各自記住武器、裝備、強化、技能樹、附魔與配點。選取後立刻換上。', this.act(() => {
@@ -226,15 +226,28 @@ export class Camp {
       return this.page === 'passive' ? this.renderTree() : this.renderCrests();
     }
 
-    $('current-weapon').textContent = '使用中 · ' + weaponFor(loadout).name + (loadout.forged ? ' #' + loadout.forged.id : '');
+    const held = loadout.hands[this.hand];
+    $('current-weapon').textContent = '選擇中 · ' + weaponFor(held).name + (held.forged ? ' #' + held.forged.id : '');
+    $('camp-hands').replaceChildren(
+      ...([0, 1] as const).map(i => {
+        const title = i ? '副手' : '主手';
+        return this.cell(1, title + '<small>' + weaponFor(loadout.hands[i]).name + '</small>', this.hand === i ? 'on' : '', title,
+          '選擇要更換的手。出戰時拿主手，按 Q 或 LB 互換。', () => {
+            this.hand = i;
+            this.message = '';
+            this.previewEquipped();
+            this.render();
+          });
+      }),
+    );
     $('camp-weapons').replaceChildren(
       ...T.weapons.map((w, i) => {
-        const equipped = !loadout.forged && loadout.weapon === i;
+        const equipped = !held.forged && held.weapon === i;
         const label = w.name + '<small>' + (equipped ? '✓ 已裝備' : '攻速 ' + w.tag) + '</small>';
-        const desc = '攻速 ×' + w.speed + '　傷害 ×' + w.damage + '　失衡 ×' + w.stagger + '　範圍 ×' + w.range
+        const desc = '專屬武技：' + T.crests[w.crest].name + '<br>攻速 ×' + w.speed + '　傷害 ×' + w.damage + '　失衡 ×' + w.stagger + '　範圍 ×' + w.range
           + '<br>蓄力時間 ×' + w.charge + '　星碎傷害 ×' + w.breakBonus + '　星碎延長 ' + w.breakExtend + ' 秒';
-        return this.cell(1, label, equipped ? 'on' : '', w.name, desc + (loadout.forged ? '<br>換回基礎武器，鍛造武器會留在收藏。' : ''), this.act(() => {
-          profile.equipWeapon(i);
+        return this.cell(2, label, equipped ? 'on' : '', w.name, desc + (held.forged ? '<br>換回基礎武器，鍛造武器會留在收藏。' : ''), this.act(() => {
+          profile.equipWeapon(this.hand, i);
           this.previewEquipped();
         }));
       }),
@@ -242,7 +255,7 @@ export class Camp {
 
     $('camp-enchants').replaceChildren(
       ...[null, ...ENCHANT_IDS].map((id) =>
-        this.cell(2, id ? `<span>${ENCHANT_ICON[id]}</span>${ENCHANT_NAME[id]}` : '無', `${id ?? ''}${loadout.enchant === id ? ' on' : ''}`,
+        this.cell(3, id ? `<span>${ENCHANT_ICON[id]}</span>${ENCHANT_NAME[id]}` : '無', `${id ?? ''}${loadout.enchant === id ? ' on' : ''}`,
           id ? `${ENCHANT_NAME[id]}附魔` : '無附魔', enchantText(id), this.act(() => profile.setEnchant(id))),
       ),
     );
@@ -268,17 +281,17 @@ export class Camp {
           if (d < 0) return '已經是 0 點';
           return v >= T.growth.statMax ? `最多 ${T.growth.statMax} 點` : '沒有可用的配點了，先從其他項目收回';
         });
-        line.append(name, this.cell(3 + i, '−', 'step', STAT_NAME[id], desc, change(-1)), bar, num, this.cell(3 + i, '＋', 'step', STAT_NAME[id], desc, change(1)));
+        line.append(name, this.cell(4 + i, '−', 'step', STAT_NAME[id], desc, change(-1)), bar, num, this.cell(4 + i, '＋', 'step', STAT_NAME[id], desc, change(1)));
         return line;
       }),
     );
 
     $('camp-actions').replaceChildren(
-      this.cell(6, '裝備與能力', '', '裝備與能力', '查看能力數值、混搭套裝，使用強化點提升個別部位。', () => this.switchPage('equipment')),
-      this.cell(6, '鍛造與收藏', 'smith-entry', '鍛造與收藏', '投入三份素材打造武器，管理鍛造武器與卡隆專屬遺物。', () => this.switchPage('smith')),
-      this.cell(6, '技能樹', '', '技能樹', '分配被動天賦，解鎖並配置兩個武技紋章。', () => this.switchPage('passive')),
-      this.cell(6, '重置配點', '', '重置配點', '收回這組配置的所有點數，免費，隨時可以重配。', this.act(() => profile.resetPoints())),
-      this.cell(6, '完成', '', '完成', '變更已經自動儲存。', () => this.close()),
+      this.cell(7, '裝備與能力', '', '裝備與能力', '查看能力數值、混搭套裝，使用強化點提升個別部位。', () => this.switchPage('equipment')),
+      this.cell(7, '鍛造與收藏', 'smith-entry', '鍛造與收藏', '投入三份素材打造武器，管理鍛造武器與卡隆專屬遺物。', () => this.switchPage('smith')),
+      this.cell(7, '技能樹', '', '技能樹', '分配被動天賦，解鎖並配置兩個武技紋章。', () => this.switchPage('passive')),
+      this.cell(7, '重置配點', '', '重置配點', '收回這組配置的所有點數，免費，隨時可以重配。', this.act(() => profile.resetPoints())),
+      this.cell(7, '完成', '', '完成', '變更已經自動儲存。', () => this.close()),
     );
     this.focus();
   }
@@ -286,7 +299,7 @@ export class Camp {
   private switchPage(page: Camp['page']): void {
     if (this.page === 'gallery' && page !== 'gallery') this.gallery?.hide();
     this.page = page;
-    this.row = page === 'gear' ? 6 : 1;
+    this.row = page === 'gear' ? 7 : 1;
     this.col = page === 'gallery' ? 2 : page === 'active' || page === 'bag' ? 1 : 0;
     this.message = '';
     this.render();
@@ -397,7 +410,7 @@ export class Camp {
       this.message = '';
       this.render();
     };
-    $('worn').innerHTML = '武器　' + weaponFor(loadout).name + (loadout.forged ? ' #' + loadout.forged.id : '')
+    $('worn').innerHTML = loadout.hands.map((h, i) => (i ? '副手　' : '主手　') + weaponFor(h).name + (h.forged ? ' #' + h.forged.id : '')).join('<br>')
       + '<br>遺物　' + (loadout.relic ? itemName(loadout.relic) + ' #' + loadout.relic.id : '未裝備');
     $('bag-filter').replaceChildren(...(['all', 'weapon', 'relic'] as const).map((kind, i) =>
       this.cell(2, ['全部', '鍛造武器', '卡隆遺物'][i], this.filter === kind ? 'on' : '', '篩選收藏', '最新取得的物品排在最前，同件可用於三組配置。', () => {
@@ -409,17 +422,15 @@ export class Camp {
     const slice = items.slice(this.bagPage * size, (this.bagPage + 1) * size);
     const grid = $('bag-items');
     grid.replaceChildren(...slice.map((t, i) => {
-      const worn = (t.kind === 'weapon' ? loadout.forged : loadout.relic)?.id === t.id;
+      const worn = t.kind === 'weapon' ? loadout.hands.some(h => h.forged?.id === t.id) : loadout.relic?.id === t.id;
       const origin = t.kind === 'weapon' ? '配方　' + t.recipe.map(n => materials[n]).join(' ＋ ') : '卡隆專屬 · 佔用獨立遺物欄';
-      const next = { ...loadout };
-      if (t.kind === 'weapon') { next.weapon = t.base; next.forged = worn ? undefined : t; }
-      else next.relic = worn ? undefined : t;
-      const a = sheet(loadout), b = sheet(next);
+      const { next, hand } = withTreasure(loadout, t, this.hand);
+      const a = sheet(loadout, hand), b = sheet(next, hand);
       const diff = (Object.keys(a) as (keyof typeof a)[]).filter(k => a[k] !== b[k]).map(k => `<span>${k} ${a[k]} → ${b[k]}</span>`).join('');
       return this.cell(3 + i, `<b class="tier-${t.tier}">${worn ? '✓ ' : ''}${itemName(t)} #${t.id}</b><small>${itemText(t)}</small>`,
         worn ? 'on' : '', (worn ? '卸下' : '裝備') + itemName(t), origin + '<br>' + (diff || '面板數值不變'),
         this.act(() => {
-          this.profile.toggleTreasure(t.id);
+          this.profile.toggleTreasure(t.id, this.hand);
           if (t.kind === 'weapon') { this.previewWeapon = t.base; this.previewTier = t.tier; }
         }));
     }));
@@ -436,7 +447,7 @@ export class Camp {
     const { profile } = this;
     const { loadout, data } = profile;
     const gear = loadout.equipment ?? emptyEquipment();
-    const stats = sheet(loadout);
+    const stats = sheet(loadout, this.hand);
     const budget = forgeBudget(data.dust);
     const step = equipmentRules.dustPerRank;
     $('forge-budget').textContent = `強化點 ${budget - forgeUsed(gear)} / ${budget} · ` +
@@ -459,7 +470,7 @@ export class Camp {
       const preview = (set: SetId | null, level: number) => {
         const next = gear.slice();
         next[i] = set && { set, rank: level };
-        const after = sheet({ ...loadout, equipment: next });
+        const after = sheet({ ...loadout, equipment: next }, this.hand);
         return (Object.keys(stats) as (keyof typeof stats)[]).filter(k => stats[k] !== after[k])
           .map(k => `<span>${k} ${stats[k]} → ${after[k]}</span>`).join('') || '面板數值不變';
       };
@@ -491,29 +502,32 @@ export class Camp {
   }
 
   private renderCrests(): void {
-    const { profile, slot } = this;
-    const equipped = profile.loadout.crests;
+    const { profile } = this;
+    const { loadout } = profile;
     $('crest-slots').replaceChildren(...([0, 1] as const).map(i => {
-      const id = equipped[i];
-      const key = i ? 'I' : 'U';
-      const label = key + ' · ' + (id ? T.crests[id].name : '未裝備');
-      return this.cell(2, label, slot === i ? 'on' : '', label, '選擇此欄後，點下方武技裝備。若武技已裝在另一欄，兩欄會對調。', () => {
-        this.slot = i;
+      const [own, free] = crestsOf(loadout, i);
+      const title = (i ? '副手 · ' : '主手 · ') + weaponFor(loadout.hands[i]).name;
+      const label = title + '<small>U ' + T.crests[own].name + '　I ' + (free ? T.crests[free].name : '未裝備') + '</small>';
+      return this.cell(2, label, this.hand === i ? 'on' : '', title, 'U 是武器的專屬武技，不能更換。選擇一把武器後，點下方武技裝到它的 I 欄。', () => {
+        this.hand = i;
         this.message = '';
+        this.previewEquipped();
         this.render();
       });
     }));
+    const weapon = loadout.hands[this.hand].weapon;
+    const [own, free] = crestsOf(loadout, this.hand);
     $('camp-crests').replaceChildren(...CREST_IDS.map((id, i) => {
-      const index = equipped.indexOf(id);
       const open = profile.unlocked(id);
       const need = T.growth.gearsPerCrest;
-      const key = slot ? 'I' : 'U';
-      const status = !open ? '⚙ ' + need + ' 解鎖' : index < 0 ? '可裝備' : '已裝備 · ' + (index ? 'I' : 'U');
-      const hint = open ? '點選裝備至 ' + key + ' 欄。' : '擊敗卡隆取得齒輪核心。點選消耗 ' + need + ' 個解鎖，再點一次裝備。';
+      const status = !open ? '⚙ ' + need + ' 解鎖' : id === own ? '專屬 · U' : id === free ? '已裝備 · I' : '可裝備';
+      const hint = id === own ? '這把武器的專屬武技，固定在 U。'
+        : open ? '點選裝備至 I 欄。' : '擊敗卡隆取得齒輪核心。點選消耗 ' + need + ' 個解鎖，再點一次裝備。';
       const label = CREST_ICON[id] + ' ' + T.crests[id].name + '<small>' + status + '</small>';
-      return this.cell(i < 3 ? 3 : 4, label, index >= 0 ? 'on' : open ? '' : 'locked',
+      return this.cell(i < 3 ? 3 : 4, label, id === own || id === free ? 'on' : open ? '' : 'locked',
         T.crests[id].name, crestText(id) + '<br>' + hint, this.act(() => {
-          if (open) profile.equipCrest(slot, id);
+          if (id === own) return '專屬武技固定在 U';
+          if (open) profile.equipFree(weapon, id);
           else if (!profile.unlockCrest(id)) return '齒輪核心不足';
         }));
     }));
@@ -523,7 +537,8 @@ export class Camp {
   private treeActions(row: number): void {
     const middle = this.page === 'passive'
       ? this.cell(row, '重置被動', '', '重置被動', '免費退回本配置的被動技能點，不影響武技紋章或三維配點。', this.act(() => { delete this.profile.loadout.talents; }))
-      : this.cell(row, '對調欄位', '', '對調欄位', '對調 U 和 I 的武技。', this.act(() => { this.profile.loadout.crests.reverse(); }));
+      : this.cell(row, '清空 I 欄', '', '清空 I 欄', '卸下目前選擇武器的 I 欄武技。',
+          this.act(() => { this.profile.equipFree(this.profile.loadout.hands[this.hand].weapon, null); }));
     const back = this.cell(row, '返回營地', '', '返回營地', '保留技能樹，返回裝備與三維配點。', () => this.switchPage('gear'));
     const done = this.cell(row, '完成', '', '完成', '變更已自動儲存。', () => this.close());
     $('camp-actions').replaceChildren(middle, back, done);

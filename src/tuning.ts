@@ -53,6 +53,8 @@ export type WeaponId = 'greatsword' | 'hammer' | 'longsword' | 'dagger';
 
 /** 武器：同一套招式，以倍率改變節奏與數值 */
 export interface WeaponDef {
+  /** 專屬武技，固定在 U 格 */
+  crest: CrestId;
   id: WeaponId;
   name: string;
   /** 攻速標籤（顯示用） */
@@ -214,11 +216,14 @@ const crest = (p: Partial<CrestDef> & Pick<CrestDef, 'id' | 'name' | 'cooldown' 
 
 export const T = {
   weapons: [
-    { id: 'greatsword', name: '轉風刃', tag: '標準', speed: 1.0, damage: 1.0, stagger: 1.0, range: 1.0, arc: 1.0, lunge: 1.0, hitstop: 1.0, shake: 1.0, charge: 1.0, breakBonus: 1.0, breakExtend: 0 },
-    { id: 'hammer', name: '磨坊巨錘', tag: '慢', speed: 0.65, damage: 1.6, stagger: 1.8, range: 1.1, arc: 1.0, lunge: 0.8, hitstop: 1.4, shake: 1.5, charge: 1.2, breakBonus: 1.0, breakExtend: 0 },
-    { id: 'longsword', name: '晴空長劍', tag: '快', speed: 1.25, damage: 0.8, stagger: 0.8, range: 1.05, arc: 0.95, lunge: 1.0, hitstop: 0.8, shake: 0.8, charge: 0.85, breakBonus: 1.15, breakExtend: 0.05 },
-    { id: 'dagger', name: '燕尾短匕', tag: '極快', speed: 1.8, damage: 0.55, stagger: 0.5, range: 0.7, arc: 0.9, lunge: 1.2, hitstop: 0.5, shake: 0.5, charge: 0.7, breakBonus: 1.6, breakExtend: 0.15 },
+    { id: 'greatsword', crest: 'whirl', name: '轉風刃', tag: '標準', speed: 1.0, damage: 1.0, stagger: 1.0, range: 1.0, arc: 1.0, lunge: 1.0, hitstop: 1.0, shake: 1.0, charge: 1.0, breakBonus: 1.0, breakExtend: 0 },
+    { id: 'hammer', crest: 'smash', name: '磨坊巨錘', tag: '慢', speed: 0.65, damage: 1.6, stagger: 1.8, range: 1.1, arc: 1.0, lunge: 0.8, hitstop: 1.4, shake: 1.5, charge: 1.2, breakBonus: 1.0, breakExtend: 0 },
+    { id: 'longsword', crest: 'guard', name: '晴空長劍', tag: '快', speed: 1.25, damage: 0.8, stagger: 0.8, range: 1.05, arc: 0.95, lunge: 1.0, hitstop: 0.8, shake: 0.8, charge: 0.85, breakBonus: 1.15, breakExtend: 0.05 },
+    { id: 'dagger', crest: 'dash', name: '燕尾短匕', tag: '極快', speed: 1.8, damage: 0.55, stagger: 0.5, range: 0.7, arc: 0.9, lunge: 1.2, hitstop: 0.5, shake: 0.5, charge: 0.7, breakBonus: 1.6, breakExtend: 0.15 },
   ] as WeaponDef[],
+
+  /** 戰中切換武器 */
+  swap: { cooldown: 1 },
 
   moveSpeed: 6.5,
   turnSpeed: 15,

@@ -1,3 +1,4 @@
+import type { Hand } from './build';
 import { expect, it } from 'vitest';
 import { EMPTY_LOADOUT, attackPreview, cloneLoadout, loadoutStats } from './build';
 import { Profile, newSave, readSave } from './profile';
@@ -75,13 +76,13 @@ it('舊檔領一次起始材料，三組可共用收藏，切換普通武器只�
   const first = cloneLoadout(p.loadout);
   p.selectPreset(1);
   p.toggleTreasure(sword.id);
-  expect(p.loadout.forged).toEqual(first.forged);
+  expect(p.loadout.hands[0].forged).toEqual(first.hands[0].forged);
   expect(p.loadout.relic).toBeUndefined();
   p.selectPreset(0);
   expect(readSave(JSON.parse(JSON.stringify(p.data)))).toEqual(p.data);
   expect(shop.stock[0]).toBe(0);
-  p.equipWeapon(2);
-  expect(p.loadout.forged).toBeUndefined();
+  p.equipWeapon(0, 2);
+  expect(p.loadout.hands[0].forged).toBeUndefined();
   expect(p.loadout.relic).toEqual(relic);
   p.toggleTreasure(relic.id);
   expect(p.loadout.relic).toBeUndefined();
@@ -97,14 +98,14 @@ it('收藏只接受有效詞綴，讀檔依編號還原，網路拒絕跨欄與�
   for (const bad of [{ ...item, tier: 4 }, { ...item, recipe: [1] }, { ...item, mods: [] },
     ...[{ key: 'power', roll: 99 }, { key: 'hp', roll: 0 }, { key: 'bad', roll: 1 }].map(m => ({ ...item, tier: 0, mods: [m] })),
     { ...item, tier: 1, mods: [item.mods[0], item.mods[0]] }]) {
-    expect(loadoutCheck({ ...p.loadout, forged: bad })).toBe(false);
+    expect(loadoutCheck({ ...p.loadout, hands: [{ ...p.loadout.hands[0], forged: bad }, p.loadout.hands[1]] })).toBe(false);
   }
-  expect(loadoutCheck({ ...p.loadout, weapon: 1 })).toBe(false);
+  expect(loadoutCheck({ ...p.loadout, hands: [{ ...p.loadout.hands[0], weapon: 1 }, { weapon: 0 }] })).toBe(false);
   expect(loadoutCheck({ ...EMPTY_LOADOUT, relic: item })).toBe(false);
-  p.loadout.forged!.mods.length = 0;
-  expect(readSave(p.data)?.presets[0].forged).toEqual(item);
+  p.loadout.hands[0].forged!.mods.length = 0;
+  expect(readSave(p.data)?.presets[0].hands[0].forged).toEqual(item);
   p.data.workshop.items = [];
-  expect(readSave(p.data)?.presets[0].forged).toBeUndefined();
+  expect(readSave(p.data)?.presets[0].hands[0].forged).toBeUndefined();
 });
 
 it('鍛造主屬性、隨機詞綴與遺物在滿蓄命中時套用，和預估一致', () => {
@@ -114,10 +115,10 @@ it('鍛造主屬性、隨機詞綴與遺物在滿蓄命中時套用，和預估�
   const shop = newWorkshop();
   const forged = craft(shop, [0, 0, 0], rolls(0, 0, 0, 0.99))!;
   const relic = bossLoot(shop, true, rolls(0, 0, 0, 0, 0))!.relic!;
-  const l = { ...EMPTY_LOADOUT, forged, relic };
+  const l = { ...EMPTY_LOADOUT, hands: [{ weapon: forged.base, forged }, { weapon: forged.base === 0 ? 1 : 0 }] as [Hand, Hand], relic };
   player.setLoadout(l);
   player.reset(0, 0);
-  expect(weaponFor(l).damage).toBeCloseTo(T.weapons[0].damage * 1.02);
+  expect(weaponFor(l.hands[0]).damage).toBeCloseTo(T.weapons[0].damage * 1.02);
   expect(player.stats.damageMul).toBeCloseTo(1.04);
   expect(player.stats.heavyMul).toBeCloseTo(1.06);
   const result = attackPreview(l);

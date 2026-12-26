@@ -1,3 +1,4 @@
+import { defaultHands } from '../../progress/build';
 import { NodeIO } from '@gltf-transform/core';
 import { describe, expect, it } from 'vitest';
 import { angleDiff, angleTo, areaHit, dist, facingVec, type Vec2 } from '../../combat/shapes';
@@ -230,7 +231,7 @@ describe('赤帆船長 珊瑚錨', () => {
   function fight(weapon: number) {
     const world = new SimWorld(7 + weapon);
     const p = world.addPlayer('p1');
-    p.setLoadout({ ...p.loadout, weapon });
+    p.setLoadout({ ...p.loadout, hands: defaultHands(weapon) });
     world.area = AREA;
     world.enemies.length = 0;
     const b = new HarborBossSim(world, AREA.x, AREA.z - 5);

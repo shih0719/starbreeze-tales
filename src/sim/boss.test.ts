@@ -1,3 +1,4 @@
+import { defaultHands } from '../progress/build';
 import { describe, expect, it } from 'vitest';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './world';
 import { makeAttack, T } from '../tuning';
@@ -165,7 +166,7 @@ describe('boss', () => {
   function fight(weapon: number, flank: boolean) {
     const world = new SimWorld(7);
     const p = world.addPlayer('p1');
-    p.setLoadout({ ...p.loadout, weapon });
+    p.setLoadout({ ...p.loadout, hands: defaultHands(weapon) });
     const b = world.startBoss();
     let breaks = 0;
     let damage = 0;

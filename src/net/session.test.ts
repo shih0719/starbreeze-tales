@@ -1,3 +1,4 @@
+import { defaultHands } from '../progress/build';
 import { describe, expect, it } from 'vitest';
 import { T } from '../tuning';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from '../sim/world';
@@ -18,7 +19,7 @@ import type { EndReason } from './session';
 import { Timeline } from './timeline';
 
 const BAD: LinkQuality = { latency: 0.075, jitter: 0.03, loss: 0.05 };
-const LOADOUT: Loadout = { weapon: 0, crests: ['smash', 'whirl'], enchant: 'fire', points: { edge: 0, grit: 0, star: 0 } };
+const LOADOUT: Loadout = { hands: defaultHands(0), free: ['smash', null, null, null], enchant: 'fire', points: { edge: 0, grit: 0, star: 0 } };
 type Hands = (w: SimWorld) => Partial<PlayerInput>;
 const idle: Hands = () => ({});
 
@@ -97,12 +98,12 @@ describe('加入與離開', () => {
   });
 
   it('雙方武器跟隨營地配置，後續動作快照不覆蓋裝備', () => {
-    const r = room({}, { ...LOADOUT, weapon: 3 });
+    const r = room({}, { ...LOADOUT, hands: defaultHands(3) });
     const remoteWeapon = (m: Machine) => m.world.players.find(p => p.remote)?.weaponIndex;
     expect(remoteWeapon(r.a)).toBe(3);
-    r.a.me.setLoadout({ ...LOADOUT, weapon: 2 });
+    r.a.me.setLoadout({ ...LOADOUT, hands: defaultHands(2) });
     r.host.setLoadout(r.a.me.loadout);
-    r.b.me.setLoadout({ ...LOADOUT, weapon: 1 });
+    r.b.me.setLoadout({ ...LOADOUT, hands: defaultHands(1) });
     r.guest.setLoadout(r.b.me.loadout);
     r.step(1);
     expect(remoteWeapon(r.b)).toBe(2);
@@ -128,7 +129,7 @@ describe('加入與離開', () => {
     const shop = newWorkshop();
     const forged = craft(shop, [0, 0, 0], () => 0.999)!;
     const relic = bossLoot(shop, true, () => 0.999).relic!;
-    const r = room(BAD, { ...LOADOUT, weapon: forged.base, forged, relic });
+    const r = room(BAD, { ...LOADOUT, hands: [{ weapon: forged.base, forged }, { weapon: forged.base === 0 ? 1 : 0 }], relic });
     const remote = r.a.world.players.find(p => p.remote)!;
     expect(remote.loadout).toEqual(r.b.me.loadout);
     expect(remote.weapon.damage).toBeCloseTo(T.weapons[3].damage * 1.08);
@@ -326,9 +327,9 @@ describe('訪客攻擊敵人', () => {
   const CASES: [string, Loadout, (r: ReturnType<typeof room>, m: MobSim) => Hands][] = [
     ['普攻', LOADOUT, () => (w) => ({ attack: Math.round(w.time * 60) % 20 === 0 })],
     ['蓄力重擊與燃燒', LOADOUT, () => (w) => ({ heavy: Math.round(w.time * 60) % 120 === 0, heavyDown: Math.round(w.time * 60) % 120 < 80 })],
-    ['崩山', LOADOUT, () => (w) => ({ skill1: Math.round(w.time * 60) % 60 === 0 })],
-    ['迴風旋', LOADOUT, () => (w) => ({ skill2: Math.round(w.time * 60) % 60 === 0 })],
-    ['疾踏', { ...LOADOUT, crests: ['dash', null] }, () => (w) => ({ mz: -0.01, skill1: Math.round(w.time * 60) % 60 === 0 })],
+    ['崩山', LOADOUT, () => (w) => ({ skill2: Math.round(w.time * 60) % 60 === 0 })],
+    ['迴風旋', LOADOUT, () => (w) => ({ skill1: Math.round(w.time * 60) % 60 === 0 })],
+    ['疾踏', { ...LOADOUT, free: ['dash', null, null, null] }, () => (w) => ({ mz: -0.01, skill2: Math.round(w.time * 60) % 60 === 0 })],
     ['落雷', { ...LOADOUT, enchant: 'thunder' }, (r) => (w) => {
       r.b.me.thunderT = 5;
       return { attack: Math.round(w.time * 60) % 30 === 0 };
@@ -393,7 +394,7 @@ describe('訪客攻擊敵人', () => {
     c.update = () => {};
     c.state = 'chase';
     r.step(0.5);
-    r.b.hands = (w) => ({ skill2: Math.round(w.time * 60) % 60 === 0 });
+    r.b.hands = (w) => ({ skill1: Math.round(w.time * 60) % 60 === 0 });
     r.step(3);
     expect(m).toBeDefined();
     expect(c.pos.distanceTo(r.b.me.pos)).toBeLessThan(3);
@@ -854,6 +855,8 @@ describe('從入口打到結算', () => {
     // 等訪客端的門也打開
     stop();
     r.step(0.5);
+    // 招式進行中瞬移會被收招位置蓋掉
+    expect(r.step(5, () => [r.a.me, r.b.me].every(p => p.state === 'idle'))).toBe(true);
     both(ROOM_BOSS.x, ROOM_BOSS.z);
     go();
     expect(r.step(400, () => tr.phase === 'result')).toBe(true);

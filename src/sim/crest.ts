@@ -54,7 +54,7 @@ export class CrestCtl {
   }
 
   press(slot: 0 | 1): void {
-    const id = this.p.loadout.crests[slot];
+    const id = this.p.crests[slot];
     if (!id) this.deny(slot, 'empty');
     // 冷卻快好時先記著，轉好就出招
     else if (this.cooldown(id) > T.combo.bufferWindow) this.deny(slot, 'cooldown');
@@ -68,7 +68,7 @@ export class CrestCtl {
 
   tryStart(mv: MoveInput): boolean {
     for (const slot of [0, 1] as const) {
-      const id = this.p.loadout.crests[slot];
+      const id = this.p.crests[slot];
       if (this.buf[slot] <= 0 || !id || this.cooldown(id) > 0 || !this.p.canCast(id)) continue;
       const def = T.crests[id];
       if (this.p.resonance < def.cost) {

@@ -1,3 +1,4 @@
+import { defaultHands } from '../progress/build';
 import { describe, expect, it } from 'vitest';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './world';
 import { BossSim } from './boss';
@@ -384,7 +385,7 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadou
   });
   const harbor = kind === 'harbor' ? harborRoutes(!!(seed & 1), !!(seed & 2)) : null;
   const routes = trial.dungeon?.forks.map((fork, i) => [...fork.paths[(seed + i) % 2]]);
-  p.setLoadout({ ...(loadout ?? p.loadout), weapon });
+  p.setLoadout({ ...(loadout ?? p.loadout), hands: defaultHands(weapon) });
   const log: string[] = [];
   world.bus.on('roomClear', (e) => log.push(`${e.stage}@${trial.time.toFixed(0)}`));
   world.bus.on('trialFail', () => log.push(`fail@${trial.time.toFixed(0)}`));
@@ -419,7 +420,7 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadou
   /** 紋章冷卻好就用；鐵壁架只在對方快出手時用，風車連轉留到共鳴夠再用 */
   const skills = (i: number, near: boolean, foe?: EnemySim): Partial<PlayerInput> => {
     const ready = (s: 0 | 1): boolean => {
-      const id = p.loadout.crests[s];
+      const id = p.crests[s];
       if (!id || i % 20 !== s * 10 || p.crest.cooldown(id) > 0) return false;
       if (id === 'starRush') return !!foe?.broken;
       if (id === 'windmill') return near && p.resonance >= T.crests.windmill.cost;

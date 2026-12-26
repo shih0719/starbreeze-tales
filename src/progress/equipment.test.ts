@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { loadoutCheck } from '../net/protocol';
-import { EMPTY_LOADOUT, attackPreview, cloneLoadout, loadoutStats } from './build';
+import { EMPTY_LOADOUT, attackPreview, cloneLoadout, loadoutStats, defaultHands } from './build';
 import { equipmentBonus, forgeBudget, forgeUsed, type Equipment, type SetId } from './equipment';
 import { newSave, Profile, readSave } from './profile';
 import { NO_INPUT, SIM_DT, SimWorld } from '../sim/world';
@@ -87,7 +87,7 @@ it('熾羽僅加成滿蓄重擊，與星紋依序取整', () => {
 it('四武器的滿蓄傷害與失衡和營地預估一致', () => {
   for (const weapon of T.weapons.keys()) {
     const { world, p, damage, dummy } = arena('ember');
-    p.setLoadout({ ...p.loadout, weapon, talents: { vigor: 1, focus: 1, crush: 2 } });
+    p.setLoadout({ ...p.loadout, hands: defaultHands(weapon), talents: { vigor: 1, focus: 1, crush: 2 } });
     const { heavy } = attackPreview(p.loadout);
     for (let i = 0; i < 108 && !damage.length; i++) world.step(SIM_DT, () => ({ ...NO_INPUT, heavy: i === 0, heavyDown: i < 80 }));
     expect(damage).toEqual([heavy.damage]);
