@@ -558,10 +558,10 @@
         <div class="bar thin"><i id="boss-st"></i></div>
       </div>
       <div id="forest" hidden>
-        蕨光之森
-        <canvas width="360" height="360" aria-label="森林地圖，白點為角色位置"></canvas>
+        <span id="forest-name"></span>
+        <canvas width="360" height="360" aria-label="探索地圖，白點為角色位置"></canvas>
         <div id="forest-goal"></div>
-        <small>Esc 暫停　M 回訓練場</small>
+        <small>Esc 暫停　<span id="forest-key"></span> 回訓練場</small>
       </div>
       <div id="trial">
         <div class="name"><span id="trial-name"></span><span id="trial-stage"></span></div>
@@ -587,7 +587,7 @@
         <div><b>扶起隊友</b>按住 <kbd>H</kbd> / <kbd>Y</kbd></div>
         <div><b>營地</b><kbd>Tab</kbd> / 十字鍵下　鍛造、圖鑑、裝備與養成</div>
         <div><b>訓練</b><kbd>T</kbd> 雜兵戰、<kbd>B</kbd> 隨機 Boss 戰（<kbd>Back</kbd> / <kbd>L3</kbd>）</div>
-        <div><b>單人探索</b><kbd>M</kbd> 蕨光之森</div>
+        <div><b>單人探索</b><kbd>M</kbd> 蕨光之森　<kbd>Y</kbd> 霜鈴群島</div>
         <div><b>試煉</b><kbd>G</kbd> / <kbd>R3</kbd> 進入；試煉中為暫停（或 <kbd>Esc</kbd>）</div>
         <div><b>重置</b><kbd>R</kbd>　<label><input type="checkbox" id="debug-toggle" /> 顯示狀態</label></div>
       </div>

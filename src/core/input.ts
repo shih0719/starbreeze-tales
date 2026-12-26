@@ -1,3 +1,4 @@
+import type { Exploration } from '../sim/forest';
 import type { PlayerInput } from '../sim/world';
 import type { TrialKind } from '../sim/trial';
 
@@ -59,7 +60,7 @@ export class Input {
   private resetFlag = false;
   private wavesFlag = false;
   private bossFlag = false;
-  private forestFlag = false;
+  private forestFlag: Exploration | null = null;
   private campFlag = false;
   private appearanceFlag = false;
   private lobbyFlag = false;
@@ -107,7 +108,8 @@ export class Input {
     if (RESET.includes(code)) this.resetFlag = true;
     if (WAVES.includes(code)) this.wavesFlag = true;
     if (BOSS.includes(code)) this.bossFlag = true;
-    if (code === 'KeyM') this.forestFlag = true;
+    if (code === 'KeyM') this.forestFlag = 'forest';
+    if (code === 'KeyY') this.forestFlag = 'frost';
     if (CAMP.includes(code)) this.campFlag = true;
     if (code === 'KeyP') this.appearanceFlag = true;
     if (LOBBY.includes(code)) this.lobbyFlag = true;
@@ -148,9 +150,9 @@ export class Input {
     }
   }
 
-  consumeForest(): boolean {
+  consumeForest(): Exploration | null {
     const r = this.forestFlag;
-    this.forestFlag = false;
+    this.forestFlag = null;
     return r;
   }
 

@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import type { Vec2 } from '../combat/shapes';
 import { glowTexture } from '../render/toon';
-import { FOREST, GLADES, SITES, SITE_IDS, type ForestSim, type SiteId } from '../sim/forest';
+import { FOREST, MAPS, type Exploration, type ForestSim, type SiteId, type Site } from '../sim/forest';
 import { buildForest, paintForest } from '../world/forest';
 import { buildForestProps } from '../world/forestProps';
+import { buildFrost, paintFrost } from '../world/frost';
 import { rng } from '../world/scenery';
 
-function beacon(id: SiteId) {
-  const site = SITES[id];
+function beacon(id: SiteId, site: Site) {
   const mat = new THREE.MeshBasicMaterial();
   const root = new THREE.Group();
   root.position.set(site.x, 0, site.z);
@@ -19,32 +19,42 @@ function beacon(id: SiteId) {
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, depthWrite: false }));
   glow.scale.setScalar(3.2);
   root.add(ring, jewel, glow);
-  return { id, root, mat, jewel, glow };
+  return { id, site, root, mat, jewel, glow };
 }
 
 export class ForestView {
   private readonly group = new THREE.Group();
-  private readonly markers = SITE_IDS.map(beacon);
+  private readonly markers: ReturnType<typeof beacon>[] = [];
   private readonly hud = document.getElementById('forest')!;
   private readonly goal = document.getElementById('forest-goal')!;
   private readonly map = this.hud.querySelector('canvas')!.getContext('2d')!;
   private readonly fireflies = new THREE.Group();
-  private readonly props = buildForestProps();
+  private readonly props?: ReturnType<typeof buildForestProps>;
   private t = 0;
 
   constructor(
     scene: THREE.Scene,
     private readonly sim: ForestSim,
+    private readonly kind: Exploration,
   ) {
     this.group.visible = false;
-    this.build();
+    const { sites, targets } = MAPS[kind];
+    for (const id of [...targets, 'shrine' as const]) {
+      const marker = beacon(id, sites[id]!);
+      this.markers.push(marker);
+      this.group.add(marker.root);
+    }
+    if (kind === 'frost') buildFrost(this.group);
+    else {
+      this.props = buildForestProps();
+      this.group.add(this.props.group);
+      this.build();
+    }
     scene.add(this.group);
   }
 
   private build(): void {
     buildForest(this.group);
-    this.group.add(this.props.group);
-    for (const marker of this.markers) this.group.add(marker.root);
     const rand = rng(84);
     const vertices = [];
     for (let i = 0; i < 850; i++) vertices.push(rand() * 58 - 29, 0.4 + rand() * 2.6, rand() * 58 - 29);
@@ -66,16 +76,24 @@ export class ForestView {
   }
 
   update(player: Vec2, dt: number): void {
-    if (this.group.visible !== this.sim.active) {
-      this.group.visible = this.sim.active;
+    const active = this.sim.active && this.kind === this.sim.kind;
+    if (this.group.visible !== active) {
+      this.group.visible = active;
       this.hud.hidden = !this.sim.active;
+      if (active) {
+        document.getElementById('forest-name')!.textContent = this.sim.map.name;
+        document.getElementById('forest-key')!.textContent = this.sim.map.key;
+      }
     }
-    if (!this.sim.active) return;
+    if (!active) return;
     this.t += dt;
-    this.props.update(this.t);
+    this.props?.update(this.t);
     this.fireflies.position.set(Math.sin(this.t * 0.53), 0.32 * Math.sin(this.t), Math.cos(this.t * 0.47));
     const { ready, found } = this.sim;
-    const goal = found.has('shrine') ? '祭壇甦醒・探索完成' : ready ? '前往中央祭壇' : `尋找林間光芒　${found.size} / ${GLADES.length}`;
+    const frost = this.kind === 'frost';
+    const task = frost ? '敲響風鈴' : '尋找林間光芒';
+    const destination = frost ? '前往北島祭壇' : '前往中央祭壇';
+    const goal = found.has('shrine') ? '祭壇甦醒・探索完成' : ready ? destination : `${task}　${found.size} / ${this.sim.map.targets.length}`;
     if (this.goal.textContent !== goal) this.goal.textContent = goal;
 
     const ctx = this.map;
@@ -83,8 +101,9 @@ export class ForestView {
     const radius = FOREST.r + 3;
     ctx.setTransform(half / radius, 0, 0, half / radius, half, half);
     ctx.clearRect(-radius, -radius, 2 * radius, 2 * radius);
-    paintForest(ctx, false);
-    for (const { id, mat, jewel, glow } of this.markers) {
+    if (frost) paintFrost(ctx);
+    else paintForest(ctx, false);
+    for (const { id, site, mat, jewel, glow } of this.markers) {
       const done = found.has(id);
       const locked = id === 'shrine' && !ready;
       const color = locked ? '#9dadbc' : done ? '#72ffeb' : '#ffda58';
@@ -93,7 +112,7 @@ export class ForestView {
       jewel.visible = glow.visible = !locked && !done;
       jewel.position.y = glow.position.y = 1.65 + 0.21 * Math.sin(this.t * 2);
       jewel.rotation.y = this.t;
-      const { x, z } = SITES[id];
+      const { x, z } = site;
       ctx.save();
       ctx.translate(x, z);
       ctx.rotate(Math.PI / 4);

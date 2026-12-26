@@ -1,7 +1,7 @@
 import type { CrestId, EnchantId, SwingKind } from '../tuning';
 import type { CrestDenied } from './crest';
 import type { TrialKind } from './trial';
-import type { SiteId } from './forest';
+import type { SiteId, Site } from './forest';
 import type { EnemyKind, MobKind } from './enemy';
 
 // 戰鬥事件：邏輯層（sim）只發事件，畫面層（view）訂閱事件播特效/音效/HUD。
@@ -110,7 +110,7 @@ export interface EventMap {
   waveClear: { index: number; total: number; last: boolean };
   /** 玩家被移到別處，鏡頭要直接跟上 */
   warp: { x: number; z: number };
-  forestDiscovery: { id: SiteId };
+  forestDiscovery: { id: SiteId; site: Site };
   trialStart: { kind: TrialKind };
   /** 房間封鎖，戰鬥開始 */
   roomLock: { x: number; z: number; r: number };

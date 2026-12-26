@@ -48,7 +48,7 @@ import type { HarborView } from './view/harborView';
 import type { OrbitView } from './view/orbitView';
 import type { DungeonView } from './view/dungeonView';
 import type { ForestView } from './view/forestView';
-import { FOREST_DUST } from './sim/forest';
+import { FOREST_DUST, MAPS, type Exploration } from './sim/forest';
 import { attachPresentation } from './view/presentation';
 import { MATE_ID, mateInput } from './sim/mate';
 import { buildArena } from './world/arena';
@@ -114,7 +114,7 @@ let trialEffects: TrialEffects | undefined;
 let harborView: HarborView | undefined;
 let orbitView: OrbitView | undefined;
 let dungeonView: DungeonView | undefined;
-let forestView: ForestView | undefined;
+const explorationViews = new Map<Exploration, ForestView>();
 let loadingMap = false;
 const party = new PartyView(scene, world, fx, hud, () => player.id, (id) => lobby.nameOf(id) ?? '練習夥伴');
 const appearance = new AppearanceEditor(() => party.appearance, text => hud.banner(text, 'info'));
@@ -196,15 +196,15 @@ async function loadTrial(kind?: TrialKind): Promise<void> {
   }
 }
 
-async function enterMap(map: TrialKind | 'forest'): Promise<void> {
+async function enterMap(map: TrialKind | Exploration): Promise<void> {
   if (loadingMap || world.trial.active || world.forest.active) return;
   loadingMap = true;
   try {
-    if (map !== 'forest') {
+    if (map !== 'forest' && map !== 'frost') {
       await loadTrial(map);
-    } else if (!forestView) {
+    } else if (!explorationViews.has(map)) {
       const { ForestView } = await import('./view/forestView');
-      forestView = new ForestView(scene, world.forest);
+      explorationViews.set(map, new ForestView(scene, world.forest, map));
     }
   } catch (err) {
     console.error(err);
@@ -213,7 +213,7 @@ async function enterMap(map: TrialKind | 'forest'): Promise<void> {
   } finally {
     loadingMap = false;
   }
-  if (map === 'forest') return startForest();
+  if (map === 'forest' || map === 'frost') return startForest(map);
   if (map !== 'wind' && !lobby.session) {
     world.removePlayer(MATE_ID);
     gui?.hide();
@@ -225,7 +225,7 @@ async function enterMap(map: TrialKind | 'forest'): Promise<void> {
 const lobby = new Lobby(world, {
   blocked: () => {
     if (loadingMap) return '地圖載入中';
-    if (world.forest.active) return '請先離開蕨光之森';
+    if (world.forest.active) return '請先回到訓練場';
     return world.trial.active ? '請先離開試煉，再開房間或加入房間' : null;
   },
   loadTrial,
@@ -367,32 +367,35 @@ world.bus.on('trialBank', (e) => {
   if (e.gears === 0) hud.banner(`帶回星塵 ✦ ${e.dust}`, 'info');
 });
 
-// ───────────── 蕨光之森 ─────────────
+// ───────────── 單人探索 ─────────────
 world.bus.on('forestDiscovery', ({ id }) => {
-  profile.data.forest = [...world.forest.found];
+  profile.data[world.forest.kind] = [...world.forest.found];
   if (id === 'shrine') profile.addReward(FOREST_DUST, 0);
   save();
 });
 
-function toggleForest(): void {
-  if (world.forest.active) return resetAll();
-  if (lobby.session) return hud.banner('蕨光之森限單機，請先離開房間', 'info');
+function toggleForest(kind: Exploration): void {
+  if (world.forest.active) {
+    if (world.forest.kind === kind) resetAll();
+    return;
+  }
+  if (lobby.session) return hud.banner('探索限單機，請先離開房間', 'info');
   if (world.trial.active || world.waves.active || world.boss) return hud.banner('請先回到訓練場', 'info');
-  void enterMap('forest');
+  void enterMap(kind);
 }
 
-function startForest(): void {
+function startForest(kind: Exploration): void {
   world.removePlayer(MATE_ID);
-  world.forest.start(profile.data.forest);
+  world.forest.start(profile.data[kind], kind);
   if (!world.forest.active) return;
   gui?.hide();
-  hud.banner('蕨光之森', 'link');
+  hud.banner(MAPS[kind].name, 'link');
 }
 
 function pauseForest(): void {
   menu.show({
-    title: '蕨光之森',
-    body: '靠近三處金色光芒，再回到中央的蕨光祭壇。探索進度會自動保存。',
+    title: world.forest.map.name,
+    body: world.forest.kind === 'frost' ? '沿橋敲響三座風鈴，再到北島祭壇。探索進度會自動保存。' : '靠近三處金色光芒，再回到中央的蕨光祭壇。探索進度會自動保存。',
     items: [{ label: '繼續探索', run: () => {} }, { label: '回到訓練場', run: resetAll }],
   });
 }
@@ -919,7 +922,8 @@ function frame(): void {
     }
   }
   if (input.consumeLobby() && !paused && !world.forest.active) lobby.show();
-  if (input.consumeForest() && !paused && !camp.open && !lobby.open) toggleForest();
+  const exploration = input.consumeForest();
+  if (exploration && !paused && !camp.open && !lobby.open) toggleForest(exploration);
   const wheel = input.consumeWheel();
   if (!paused) playerZoom.scroll(wheel);
   const trialKey = input.consumeTrial();
@@ -971,7 +975,7 @@ function frame(): void {
   for (const v of projectileViews.values()) v.update(alpha, simDt);
   fx.update(simDt);
   arena.group.visible = !world.trial.active && !world.forest.active;
-  forestView?.update(party.drawPos(player.id), simDt);
+  for (const view of explorationViews.values()) view.update(party.drawPos(player.id), simDt);
   if (arena.group.visible) arena.update(simDt);
   trialView?.update(alpha, simDt);
   trialEffects?.update(alpha, simDt);

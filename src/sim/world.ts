@@ -11,7 +11,7 @@ import type { FireZoneSim } from './effects';
 import { ProjectileSim } from './projectile';
 import { WaveDirector, spawnPoint } from './waves';
 import { TrialSim, type TrialKind } from './trial';
-import { ForestSim, confineForest } from './forest';
+import { ForestSim } from './forest';
 import { clampCircle, type Circle } from './trialMap';
 import type { EnemySim, MobKind } from './enemy';
 import { angleTo, areaHit, type Vec2 } from '../combat/shapes';
@@ -160,7 +160,7 @@ export class SimWorld {
 
   /** 把玩家限制在可走的範圍內（就地修改） */
   confine(p: Vec2): void {
-    if (this.forest.active) confineForest(p);
+    if (this.forest.active) this.forest.map.confine(p);
     else if (this.trial.active) this.trial.confine(p);
     else clampCircle(p, this.area);
   }

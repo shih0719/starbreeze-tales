@@ -1,3 +1,4 @@
+import { BELLS, FROST_SITES, LANDING, confineFrost } from './frost';
 import type { Vec2 } from '../combat/shapes';
 import { clampCircle, inCircle, type Circle } from './trialMap';
 import type { SimWorld } from './world';
@@ -10,9 +11,10 @@ export const SITES = {
   crystal: { x: 21, z: 2, r: 2, name: '晶簇泉' },
   shrine: { x: 0, z: 0, r: 2.4, name: '蕨光祭壇' },
 };
-export type SiteId = keyof typeof SITES;
+export type SiteId = keyof typeof SITES | keyof typeof FROST_SITES;
+export type Exploration = 'forest' | 'frost';
+export type Site = Circle & { name: string };
 export const GLADES = ['mushroom', 'arch', 'crystal'] as const;
-export const SITE_IDS: SiteId[] = [...GLADES, 'shrine'];
 export const FOREST_DUST = 20;
 
 // 水面與密林都不可穿越。各區互不相交，外緣留有環繞的步道。
@@ -48,32 +50,51 @@ export function confineForest(p: Vec2): void {
   }
 }
 
+interface ExplorationMap {
+  name: string;
+  key: string;
+  start: Vec2;
+  sites: Partial<Record<SiteId, Site>>;
+  targets: readonly SiteId[];
+  confine: (p: Vec2) => void;
+}
+
+export const MAPS: Record<Exploration, ExplorationMap> = {
+  forest: { name: '蕨光之森', key: 'M', start: TRAILHEAD, sites: SITES, targets: GLADES, confine: confineForest },
+  frost: { name: '霜鈴群島', key: 'Y', start: LANDING, sites: FROST_SITES, targets: BELLS, confine: confineFrost },
+};
+
 export class ForestSim {
+  kind: Exploration = 'forest';
+  get map() { return MAPS[this.kind]; }
   active = false;
   readonly found = new Set<SiteId>();
 
   constructor(private readonly world: SimWorld) {}
 
   get ready(): boolean {
-    return GLADES.every((id) => this.found.has(id));
+    return this.map.targets.every((id) => this.found.has(id));
   }
 
-  start(saved: readonly SiteId[]): void {
+  start(saved: readonly SiteId[], kind: Exploration = 'forest'): void {
     const w = this.world;
     if (this.active || w.role !== 'solo' || w.players.length !== 1 || w.trial.active || w.waves.active || w.boss) return;
     w.clearEnemies();
+    this.kind = kind;
     this.found.clear();
     for (const id of saved) this.found.add(id);
     this.active = true;
-    w.placePlayers(TRAILHEAD.x, TRAILHEAD.z);
+    w.placePlayers(this.map.start.x, this.map.start.z);
   }
 
   update(): void {
     if (!this.active) return;
     const p = this.world.players[0];
-    const id = SITE_IDS.find((k) => !this.found.has(k) && inCircle(p.pos, SITES[k]));
-    if (!id || (id === 'shrine' && !this.ready)) return;
+    const { sites, targets } = this.map;
+    const candidates: readonly SiteId[] = this.ready ? ['shrine'] : targets;
+    const id = candidates.find(k => !this.found.has(k) && inCircle(p.pos, sites[k]!));
+    if (!id) return;
     this.found.add(id);
-    this.world.bus.emit('forestDiscovery', { id });
+    this.world.bus.emit('forestDiscovery', { id, site: sites[id]! });
   }
 }

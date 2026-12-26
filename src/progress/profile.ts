@@ -1,7 +1,7 @@
 import { validTree, treeError, talentBudget, type Talent } from './talents';
 import { T, type CrestId, type StatId } from '../tuning';
 import { emptyEquipment, forgeBudget, validEquipment, sets, slots, type SetId } from './equipment';
-import { GLADES, type SiteId } from '../sim/forest';
+import { MAPS, type Exploration, type SiteId } from '../sim/forest';
 import type { TrialKind } from '../sim/trial';
 import { copyItem, newWorkshop, readWorkshop, type Workshop } from './smith';
 import { CREST_IDS, ENCHANT_IDS, STAT_IDS, cloneLoadout, pointsUsed, type Loadout } from './build';
@@ -22,6 +22,7 @@ export interface SaveData {
   active: number;
   lumi: number;
   forest: SiteId[];
+  frost: SiteId[];
   best: { time: number; stars: number } | null;
   harborBest: { time: number; stars: number } | null;
   orbitBest: { time: number; stars: number } | null;
@@ -44,6 +45,7 @@ export function newSave(): SaveData {
     active: 0,
     lumi: 2,
     forest: [],
+    frost: [],
     best: null,
     harborBest: null,
     orbitBest: null,
@@ -96,9 +98,13 @@ export function readSave(raw: unknown): SaveData | null {
   const owned = Array.isArray(raw.crests) ? raw.crests : [];
   const crests = CREST_IDS.filter((c) => base.crests.includes(c) || owned.includes(c));
   const dust = count(raw.dust);
-  const visited = Array.isArray(raw.forest) ? raw.forest : [];
-  const forest: SiteId[] = GLADES.filter(id => visited.includes(id));
-  if (forest.length === GLADES.length && visited.includes('shrine')) forest.push('shrine');
+  const discoveries = (kind: Exploration) => {
+    const entries = raw[kind];
+    const { targets } = MAPS[kind];
+    const found = targets.filter(id => Array.isArray(entries) && entries.includes(id));
+    if (found.length === targets.length && Array.isArray(entries) && entries.includes('shrine')) found.push('shrine');
+    return found;
+  };
   // 舊存檔的武器是全角色共用，第一次讀取時沿用到每一組配置。
   const legacyWeapon = count(raw.weapon, T.weapons.length - 1);
   const presets = Array.isArray(raw.presets) ? raw.presets : [];
@@ -114,7 +120,8 @@ export function readSave(raw: unknown): SaveData | null {
     presets: base.presets.map((d, i) => readLoadout(presets[i], crests, dust, { ...d, weapon: legacyWeapon }, workshop)),
     active: count(raw.active, PRESET_COUNT - 1),
     lumi: count(raw.lumi, 2),
-    forest,
+    forest: discoveries('forest'),
+    frost: discoveries('frost'),
     best: readBest(raw.best),
     harborBest: readBest(raw.harborBest),
     orbitBest: readBest(raw.orbitBest),
