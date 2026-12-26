@@ -34,6 +34,7 @@ export interface PlayerInput {
   /** 聯攜技 */
   link: boolean;
   /** 武技紋章（兩個技能格） */
+  swap: boolean;
   skill1: boolean;
   skill2: boolean;
   lumiSelect: number | null;
@@ -50,6 +51,7 @@ export const NO_INPUT: Readonly<PlayerInput> = {
   heavyDown: false,
   dodge: false,
   link: false,
+  swap: false,
   skill1: false,
   skill2: false,
   lumiSelect: null,

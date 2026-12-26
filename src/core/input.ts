@@ -14,8 +14,10 @@ const WAVES = ['KeyT', 'Pad8'];
 const BOSS = ['KeyB', 'Pad10'];
 /** 訓練場：進入試煉；試煉中：開關暫停選單 */
 const TRIAL = ['KeyG', 'Pad11'];
-const ORBIT = ['KeyQ', 'Pad5'];
-const DUNGEON = ['KeyN', 'Pad4'];
+const ORBIT = ['Pad5'];
+const DUNGEON = ['KeyN'];
+/** 切換主副手武器 */
+const SWAP = ['KeyQ', 'Pad4'];
 const MENU_UP = ['ArrowUp', 'KeyW', 'Pad12'];
 const MENU_DOWN = ['ArrowDown', 'KeyS', 'Pad13'];
 const MENU_LEFT = ['ArrowLeft', 'KeyA', 'Pad14'];
@@ -252,6 +254,7 @@ export class Input {
       heavyDown: HEAVY.some((c) => d.has(c)),
       dodge: this.anyPressed(DODGE),
       link: this.anyPressed(LINK),
+      swap: this.anyPressed(SWAP),
       skill1: this.anyPressed(SKILL1),
       skill2: this.anyPressed(SKILL2),
       lumiSelect: lumiIdx >= 0 ? lumiIdx : null,

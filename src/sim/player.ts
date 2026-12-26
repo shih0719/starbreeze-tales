@@ -90,6 +90,9 @@ export class PlayerSim implements Targetable {
   private bufDodge = 0;
   private bufHeavy = 0;
   private bufLink = 0;
+  private bufSwap = 0;
+  /** 切換武器的冷卻 */
+  swapCd = 0;
   private linkDef: LinkDef | null = null;
   private linkHitIdx = 0;
   private linkTarget: Hittable | null = null;
@@ -215,6 +218,7 @@ export class PlayerSim implements Targetable {
     this._spec = null;
     this.linkDef = null;
     this.elev = 0;
+    this.bufSwap = this.swapCd = 0;
   }
 
   private enter(s: PlayerState): void {
@@ -234,6 +238,12 @@ export class PlayerSim implements Targetable {
     this.bufHeavy = Math.max(0, this.bufHeavy - dt);
     if (input.attack) this.bufAttack = T.combo.bufferWindow;
     if (input.dodge) this.bufDodge = T.combo.bufferWindow;
+    this.swapCd = Math.max(0, this.swapCd - dt);
+    this.bufSwap = Math.max(0, this.bufSwap - dt);
+    // 只有這些狀態收得下切換；閃避、受傷、施放中按了不算
+    if (input.swap && this.swapCd <= T.combo.bufferWindow && ['idle', 'move', 'attack', 'heavy', 'charge'].includes(this.state)) {
+      this.bufSwap = T.combo.bufferWindow;
+    }
     if (input.heavy) this.bufHeavy = T.combo.bufferWindow;
     this.bufLink = Math.max(0, this.bufLink - dt);
     if (input.link) this.bufLink = T.combo.bufferWindow;
@@ -266,6 +276,7 @@ export class PlayerSim implements Targetable {
     const mv: MoveInput = { x: input.mx, z: input.mz, len };
     // 聯攜技可以取消受擊以外的任何動作
     if (ldt > 0 && !this.tryLink()) this.crest.tryStart(mv);
+    if (ldt > 0) this.trySwap(ldt);
     switch (this.state) {
       case 'link':
         this.updateLink(ldt);
@@ -703,6 +714,25 @@ export class PlayerSim implements Targetable {
   }
 
   // ───────────────────────── 聯攜技 ─────────────────────────
+
+  private trySwap(dt: number): void {
+    if (this.bufSwap <= 0 || this.swapCd > 0) return;
+    const swinging = this.state === 'attack' || this.state === 'heavy';
+    if (swinging) {
+      // 上一步已離開判定期間才換，避免漏掉最後一段判定
+      if (this.t - dt < this._spec!.startup + this._spec!.active) return;
+    } else if (this.state !== 'idle' && this.state !== 'move' && this.state !== 'charge') return;
+    this.bufSwap = 0;
+    this.swapCd = T.swap.cooldown;
+    if (swinging || this.state === 'charge') this.enter('idle');
+    this._spec = null;
+    this.chargeT = this.chargeLv = 0;
+    this.comboIndex = this.nextCombo = 0;
+    this.comboTimer = 0;
+    const ratio = this.hp / this.maxHp;
+    this.setHand(this.hand ? 0 : 1);
+    this.hp = Math.min(this.maxHp, this.maxHp * ratio);
+  }
 
   private tryLink(): boolean {
     if (this.bufLink <= 0 || !this.alive || this.state === 'hurt' || this.state === 'link') return false;
