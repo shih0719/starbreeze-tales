@@ -3,6 +3,9 @@ import type { Circle, Rect } from './trialMap';
 
 // 北為 -Z。石磚邊長 2，所有地板邊緣都對齊磚縫，場景與小地圖直接使用 floors。
 export const HALL_HALF = 4;
+export const GUARD_HALLS = 5;
+/** 伏兵廣場封鎖時的活動半徑 */
+export const AMBUSH_R = 9;
 const EDGE = 0.6;
 
 export interface Fork {
@@ -19,17 +22,20 @@ export interface Dungeon {
   floors: Rect[];
   forks: Fork[];
   springs: Circle[];
-  /** 前三間為守衛廳，最後一間為 Boss 房。半徑是戰鬥時的活動範圍。 */
+  /** 每段的伏兵廣場，依序為西、東。 */
+  ambushes: [Circle, Circle][];
+  /** 前五間為守衛廳，最後一間為 Boss 房。半徑是戰鬥時的活動範圍。 */
   rooms: Circle[];
 }
 
-/** 一次開局只用一個亂數。每段取八個位元，訪客可從同一個種子重建整座地宮。 */
+/** 一次開局只用一個亂數。24 位元切成五個重疊的 8 位元窗口，訪客可從同一個種子重建整座地宮。 */
 export function generateDungeon(seed: number): Dungeon {
   const start = { x: 0, z: 0 };
   const floors: Rect[] = [{ ...start, hx: 6, hz: 6 }];
   const forks: Fork[] = [];
   const springs: Circle[] = [];
   const rooms: Circle[] = [];
+  const ambushes: [Circle, Circle][] = [];
 
   function corridor(a: Vec2, b: Vec2): void {
     floors.push({
@@ -46,9 +52,14 @@ export function generateDungeon(seed: number): Dungeon {
     return room;
   }
 
+  function plaza(x: number, z: number): Circle {
+    floors.push({ x, z, hx: AMBUSH_R + 1, hz: AMBUSH_R + 1 });
+    return { x, z, r: AMBUSH_R };
+  }
+
   let previous = start;
-  for (let i = 0; i < 3; i++) {
-    const bits = (seed >>> (8 * i)) & 255;
+  for (let i = 0; i < GUARD_HALLS; i++) {
+    const bits = (seed >>> (4 * i)) & 255;
     const split = { x: previous.x, z: previous.z - (i === 0 ? 16 : 24) };
     const join = {
       x: split.x + (bits & 1 ? -1 : 1) * (bits & 2 ? 8 : 4),
@@ -62,7 +73,7 @@ export function generateDungeon(seed: number): Dungeon {
       const long = side === longSide;
       const reach = long ? (bits & 32 ? 30 : 26) : (bits & 64 ? 18 : 14);
       const outer = sign * (Math.max(sign * split.x, sign * join.x) + reach);
-      const bend = long ? 12 : i === 1 ? 6 : 0;
+      const bend = long ? 12 : i % 2 ? 6 : 0;
       const inner = outer - sign * bend;
       const x1 = bits & 128 ? outer : inner;
       const x2 = bits & 128 ? inner : outer;
@@ -76,11 +87,15 @@ export function generateDungeon(seed: number): Dungeon {
       for (let j = 1; j < points.length; j++) corridor(points[j - 1], points[j]);
       return points;
     }
-    forks.push({ split, join, paths: [path(0), path(1)], longSide });
-    previous = chamber(join, 22, i === 2 ? 12 : 10);
+    const paths: [Vec2[], Vec2[]] = [path(0), path(1)];
+    forks.push({ split, join, paths, longSide });
+    // 廣場放在匯流前最後一段直路上，走哪條都會經過
+    const [west, east] = paths.map((p) => plaza(p[p.length - 2].x, join.z + 12));
+    ambushes.push([west, east]);
+    previous = chamber(join, 22, i === GUARD_HALLS - 1 ? 12 : 10);
   }
   chamber(previous, 48, 16);
-  return { seed, start, floors, forks, springs, rooms };
+  return { seed, start, floors, forks, springs, ambushes, rooms };
 }
 
 /** 貼著石牆滑動，未清空的守衛廳北門不可穿越。 */

@@ -74,7 +74,7 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
   forestDiscovery: (_): _ is EventMap['forestDiscovery'] => false,
   trialStart: obj({ kind: oneOf(...TRIAL_KINDS) }),
   roomLock: obj({ ...at, r: len }),
-  roomClear: obj({ stage: int(0, 3), kind: oneOf(...TRIAL_KINDS) }),
+  roomClear: obj({ stage: int(0, 5), kind: oneOf(...TRIAL_KINDS) }),
   portWinch: obj(at),
   windPlate: obj({ index: int(0, 9), ...at }),
   lampLit: obj({ index: int(0, 2), ...at }),
@@ -83,7 +83,7 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
   pickup: obj({ kind: oneOf('dust', 'gear'), amount, ...at }),
   trialBank: obj({ dust: int(0, 1e5), gears: int(0, 100) }),
   trainingLoot: obj(enemy),
-  trialFail: obj({ stage: int(0, 3) }),
+  trialFail: obj({ stage: int(0, 5) }),
   trialClear: obj({ time: secs, stars: int(0, 3) }),
 };
 

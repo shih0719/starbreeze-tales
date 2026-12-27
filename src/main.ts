@@ -532,7 +532,7 @@ function trialGoal(): string {
       if (tr.dungeon) {
         const { x, z } = player.pos;
         if (z < tr.nextRoom.z + tr.nextRoom.r) return '走向大廳中央';
-        if (tr.stage === STAGE.boss) return '向北進入 Boss 房';
+        if (tr.stage === tr.bossStage) return '向北進入 Boss 房';
         const { split, join, longSide } = tr.dungeon.forks[tr.stage];
         if (z < join.z + HALL_HALF) {
           if (Math.abs(x - join.x) < HALL_HALF) return '向北進入守衛廳';

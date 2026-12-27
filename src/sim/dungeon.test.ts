@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dist, type Vec2 } from '../combat/shapes';
 import { makeAttack, T } from '../tuning';
-import { confineDungeon, generateDungeon } from './dungeon';
+import { AMBUSH_R, confineDungeon, generateDungeon, GUARD_HALLS } from './dungeon';
 import { inCircle } from './trialMap';
 import { NO_INPUT, SIM_DT, SimWorld } from './world';
 
@@ -33,6 +33,16 @@ function wait(world: SimWorld, seconds: number) {
   for (let i = 0; i < seconds / SIM_DT; i++) world.step(SIM_DT, () => NO_INPUT);
 }
 
+/** 把目前這場戰鬥的每一波都打完 */
+function clear(world: SimWorld) {
+  for (let i = 0; i < 20 && world.trial.phase === 'fight'; i++) {
+    wait(world, T.trial.restTime + 0.2);
+    strike(world);
+    wait(world, 0.2);
+  }
+  expect(world.trial.phase).toBe('explore');
+}
+
 describe('沉星地宮', () => {
   it('從訓練場進入地宮，直走到第一個岔口，不能穿牆抄近路', () => {
     const { world, player, trial } = start();
@@ -46,12 +56,25 @@ describe('沉星地宮', () => {
   it('逐段窮舉 256 種地形，兩路連通、繞路有泉水，最短路線也有一分鐘的步程', () => {
     for (let bits = 0; bits < 256; bits++) {
       const map = generateDungeon(bits * 0x010101);
-      expect(map.forks).toHaveLength(3);
-      expect(map.rooms).toHaveLength(4);
+      expect(map.forks).toHaveLength(GUARD_HALLS);
+      expect(map.rooms).toHaveLength(GUARD_HALLS + 1);
       let length = 0;
       for (const [stage, fork] of map.forks.entries()) {
         const from = stage === 0 ? map.start : map.rooms[stage - 1];
         const room = map.rooms[stage];
+        const plazas = map.ambushes[stage];
+        // 兩個廣場的地板不重疊，整個活動範圍都可走，而且擋在該側支路上
+        expect(Math.abs(plazas[0].x - plazas[1].x)).toBeGreaterThanOrEqual(2 * (AMBUSH_R + 1));
+        plazas.forEach((c, side) => {
+          for (let a = 0; a < 16; a++) {
+            const x = c.x + Math.cos(a * Math.PI / 8) * c.r, z = c.z + Math.sin(a * Math.PI / 8) * c.r;
+            const p = { x, z };
+            confineDungeon(p, map, stage);
+            expect(p).toEqual({ x, z });
+          }
+          expect(fork.paths[side].at(-2)!.x).toBe(c.x);
+          expect(c.z - c.r).toBeGreaterThan(room.z + room.r);
+        });
         const distances = fork.paths.map((path, side) => {
           expect(path[0]).toEqual(fork.split);
           expect(path.at(-1)).toEqual(fork.join);
@@ -79,11 +102,11 @@ describe('沉星地宮', () => {
         confineDungeon(north, map, stage);
         expect(north.z).toBeGreaterThanOrEqual(room.z - room.r);
       }
-      expect(length + dist(map.rooms[2], map.rooms[3])).toBeGreaterThanOrEqual(60 * T.moveSpeed);
+      expect(length + dist(map.rooms[GUARD_HALLS - 1], map.rooms[GUARD_HALLS])).toBeGreaterThanOrEqual(60 * T.moveSpeed);
     }
   });
 
-  it.each([0, 1, 2, 3, 4, 5, 6, 7])('選路組合 %i 可從入口走到卡隆並結算一次', (route) => {
+  it.each([0, 5, 10, 15, 16, 21, 26, 31])('選路組合 %i 可從入口走到卡隆並結算一次', (route) => {
     const { world, player, trial } = start(70 + route);
     const map = trial.dungeon!;
     const rewards: number[] = [];
@@ -102,16 +125,14 @@ describe('沉星地宮', () => {
       expect(trial.platesActive).toBe(false);
       wait(world, T.trial.restTime + 0.2);
       expect(world.enemies.some(e => e.alive)).toBe(true);
-      strike(world);
-      wait(world, 0.2);
-      expect(trial.phase).toBe('explore');
+      clear(world);
       expect(trial.stage).toBe(i + 1);
       expect(trial.lock).toBeNull();
     }
-    walk(world, map.rooms[3]);
+    walk(world, map.rooms[GUARD_HALLS]);
     expect(trial.phase).toBe('boss');
-    expect(trial.lock).toEqual(map.rooms[3]);
-    expect(inCircle(world.boss!.pos, map.rooms[3])).toBe(true);
+    expect(trial.lock).toEqual(map.rooms[GUARD_HALLS]);
+    expect(inCircle(world.boss!.pos, map.rooms[GUARD_HALLS])).toBe(true);
     strike(world);
     wait(world, 6);
     expect(trial.phase).toBe('result');
@@ -143,7 +164,7 @@ describe('沉星地宮', () => {
     expect(trial.phase).toBe('fight');
     trial.start(trial.kind);
     expect(trial.dungeon!.seed).not.toBe(map.seed);
-    expect(trial.flowerUsed).toEqual([false, false, false]);
+    expect(trial.flowerUsed).toEqual(Array(GUARD_HALLS).fill(false));
     world.startTraining();
     trial.start();
     expect(trial.dungeon).toBeNull();
@@ -153,7 +174,7 @@ describe('沉星地宮', () => {
 
   it('和卡隆同一幀倒下，已進入掉落階段仍能收完獎勵，不會卡在王房', () => {
     const { world, player, trial } = start();
-    trial.stage = 3;
+    trial.stage = GUARD_HALLS;
     const bossRoom = trial.nextRoom;
     player.pos.set(bossRoom.x, 0, bossRoom.z);
     wait(world, 0.1);

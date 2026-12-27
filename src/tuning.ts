@@ -446,12 +446,22 @@ export const T = {
     },
     dungeon: {
       name: '沉星地宮',
-      /** 每間守衛廳一波。 */
-      guards: [
-        [{ kind: 'charger', count: 2 }],
-        [{ kind: 'brute', count: 1 }, { kind: 'shooter', count: 1 }],
-        [{ kind: 'charger', count: 2 }, { kind: 'shooter', count: 1 }, { kind: 'brute', count: 1 }],
+      /** 每段路上的伏兵，一波。 */
+      ambushes: [
+        [{ kind: 'charger', count: 5 }, { kind: 'shooter', count: 1 }],
+        [{ kind: 'charger', count: 5 }, { kind: 'shooter', count: 1 }],
+        [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 2 }],
+        [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 2 }],
+        [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }, { kind: 'brute', count: 1 }],
       ] as MobGroup[][],
+      /** 每間守衛廳兩波。 */
+      guards: [
+        [[{ kind: 'charger', count: 5 }], [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }]],
+        [[{ kind: 'charger', count: 5 }, { kind: 'shooter', count: 1 }], [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }, { kind: 'brute', count: 1 }]],
+        [[{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 1 }], [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 1 }]],
+        [[{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 2 }], [{ kind: 'charger', count: 5 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 1 }]],
+        [[{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 2 }], [{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 2 }]],
+      ] as MobGroup[][][],
     },
   },
 

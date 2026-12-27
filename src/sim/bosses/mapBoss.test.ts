@@ -3,7 +3,7 @@ import { laneHit } from '../../combat/shapes';
 import { worldCheck } from '../../net/snapCheck';
 import { Replica } from '../../net/replica';
 import { makeAttack, T } from '../../tuning';
-import { STAGE, type TrialKind } from '../trial';
+import { type TrialKind } from '../trial';
 import { NO_INPUT, SIM_DT, SimWorld } from '../world';
 import { createMapBoss } from '.';
 import { MapBossSim } from './mapBoss';
@@ -28,7 +28,7 @@ describe('地圖 Boss 共用部分', () => {
     const world = new SimWorld();
     world.addPlayer('p1');
     world.trial.start(kind);
-    world.trial.stage = STAGE.boss;
+    world.trial.stage = world.trial.bossStage;
     world.spawnTrialBoss();
     const b = world.boss!;
     expect(b instanceof MapBossSim ? b.boss : 'wind').toBe(kind);

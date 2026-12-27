@@ -610,7 +610,7 @@ describe('試煉（流程在房主端）', () => {
     r.a.hands = r.b.hands = idle;
     r.step(0.6);
     expect(r.b.world.trial.lock).toEqual(map.rooms[0]);
-    expect(r.b.world.trial.flowerUsed).toEqual([true, false, false]);
+    expect(r.b.world.trial.flowerUsed).toEqual([true, false, false, false, false]);
     trial.retry();
     r.step(0.7);
     expect(r.b.world.trial.dungeon).toEqual(map);

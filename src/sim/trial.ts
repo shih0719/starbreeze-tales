@@ -5,7 +5,7 @@ import { approach, arcOpen, confineOrbit, CORE, LANDING, SPRINGS, stationAt, STA
 import { LampSim } from './lamp';
 import { PickupSim, type PickupKind } from './pickup';
 import { spawnGroups } from './waves';
-import { confineDungeon, generateDungeon, type Dungeon } from './dungeon';
+import { confineDungeon, generateDungeon, GUARD_HALLS, type Dungeon } from './dungeon';
 import {
   CHECKPOINTS, FLOWERS, HUB_START, LAMPS, PLATES, ROOM_A, ROOM_B, ROOM_BOSS,
   carryByHub, clampCircle, confineToMap, inCircle, onHub, type Circle,
@@ -23,7 +23,7 @@ export const TRIAL_KINDS = ['wind', 'dungeon', 'orbit', 'harbor'] as const;
 export type TrialKind = typeof TRIAL_KINDS[number];
 export const trialName = (kind: TrialKind) => kind === 'wind' ? T.trial.name : T.trial[kind].name;
 
-/** 風車試煉的進度與重試點。地宮用 0～2 表示守衛廳，3 同樣是 Boss。 */
+/** 風車試煉的進度與重試點。地宮用 0～4 表示守衛廳，5 是 Boss。 */
 export const STAGE = { entrance: 0, wind: 1, lamps: 2, boss: 3 } as const;
 
 export interface TrialResult {
@@ -108,8 +108,13 @@ export class TrialSim {
     return this.kind === 'wind' && this.stage >= STAGE.wind && this.phase === 'explore';
   }
 
+  /** Boss 那一區的進度值；地宮的守衛廳比較多 */
+  get bossStage(): number {
+    return this.dungeon ? GUARD_HALLS : STAGE.boss;
+  }
+
   get gateOpen(): boolean {
-    return this.stage >= STAGE.boss && this.winch !== false;
+    return this.stage >= this.bossStage && this.winch !== false;
   }
 
   get litLamps(): number {
@@ -345,7 +350,7 @@ export class TrialSim {
       room = STATIONS[i];
     } else if (!ps.every(p => this.insideRoom(p.pos))) return;
     if (this.kind === 'wind' && this.stage === STAGE.wind) this.stage = STAGE.lamps;
-    if (this.stage === STAGE.boss) {
+    if (this.stage === this.bossStage) {
       this.closeRoom(room);
       this.world.spawnTrialBoss();
       this.enter('boss');
@@ -365,7 +370,7 @@ export class TrialSim {
     if (lampRoom) this.updateLamps(dt);
     const waves = this.winch !== null ? T.trial.harbor.waves[this.stage]
       : this.orbitMask !== null ? T.trial.orbit.waves[this.stationIndex]
-      : this.dungeon ? [T.trial.dungeon.guards[this.stage]] : lampRoom ? T.trial.roomB : T.trial.roomA;
+      : this.dungeon ? T.trial.dungeon.guards[this.stage] : lampRoom ? T.trial.roomB : T.trial.roomA;
     if (this.resting) {
       if (this.t < T.trial.restTime) return;
       this.resting = false;

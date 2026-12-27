@@ -1,3 +1,4 @@
+import { GUARD_HALLS } from '../sim/dungeon';
 import * as THREE from 'three';
 import { trialName, type TrialKind } from '../sim/trial';
 import { T } from '../tuning';
@@ -160,7 +161,8 @@ export class Hud {
       if (n.textContent !== s) n.textContent = s;
     };
     put('trial-name', t.kind === 'wind' ? '試煉・' + T.trial.name : trialName(t.kind));
-    put('trial-stage', t.kind === 'orbit' ? `星台 ${t.stage}/3` : t.stage === 3 ? 'Boss 房' : `第 ${t.stage + 1} / 3 區`);
+    const sections = t.kind === 'dungeon' ? GUARD_HALLS : 3;
+    put('trial-stage', t.kind === 'orbit' ? `星台 ${t.stage}/3` : t.stage === sections ? 'Boss 房' : `第 ${t.stage + 1} / ${sections} 區`);
     put('trial-goal', t.goal);
     put('trial-time', formatTime(t.time));
     put('trial-dust', String(t.dust));

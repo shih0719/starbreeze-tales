@@ -1,3 +1,4 @@
+import { GUARD_HALLS } from '../sim/dungeon';
 import type { BossInfo } from '../sim/bosses/info';
 import * as THREE from 'three';
 import { T } from '../tuning';
@@ -338,7 +339,10 @@ export function attachPresentation(d: PresentationDeps): () => void {
         hud.banner(['', '鹽灘解圍・登上赤帆號', '船艙安全・前往北岸', '貨場守衛已擊退'][e.stage], 'perfect');
       } else if (e.kind === 'orbit') {
         hud.banner(e.stage === 3 ? '三星歸位・回到中央星盤' : `星台點亮 ${e.stage} / 3・沿星環前進`, 'perfect');
-      } else hud.banner(e.kind === 'dungeon' && e.stage < 3 ? '守衛已擊退・北門開啟' : ROOM_CLEAR_TEXT[e.stage] ?? '', 'perfect');
+      } else {
+        const text = e.kind !== 'dungeon' ? ROOM_CLEAR_TEXT[e.stage] : e.stage < GUARD_HALLS ? '守衛已擊退・北門開啟' : 'Boss 門開啟了';
+        hud.banner(text ?? '', 'perfect');
+      }
       sfx.perfect();
     }),
     bus.on('portWinch', (e) => {
