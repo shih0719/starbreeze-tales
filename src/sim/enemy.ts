@@ -88,6 +88,8 @@ export abstract class EnemySim implements Hittable {
 
   /** 被迴風旋往玩家身邊拉；預設拉不動 */
   pullToward(_to: Vec2, _amount: number): void {}
+  /** 被挑起來，一段時間不能行動；只有小怪會 */
+  launch(_seconds: number): void {}
 
   holdBreak(seconds: number): void {
     if (this.world.role === 'guest') this.world.outbox.push({ k: 'hold', target: this.id, secs: seconds });

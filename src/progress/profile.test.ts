@@ -170,7 +170,7 @@ describe('save', () => {
       v: 1, dust: 'x', gears: -3, crests: ['guard', 'nope'], active: 99, weapon: 1.7, lumi: NaN,
       presets: [{ crests: ['starRush', 'guard'], enchant: 'poison', points: { edge: 99, grit: 3 } }, { crests: ['dash', 'dash'], enchant: 'ice', points: { star: 5 } }],
     })!;
-    expect(s).toMatchObject({ dust: 0, gears: 1, crests: ['smash', 'whirl', 'dash', 'guard'], active: 2, lumi: 0 });
+    expect(s).toMatchObject({ dust: 0, gears: 1, crests: ['smash', 'whirl', 'dash', 'guard', 'wave', 'leap', 'gather', 'starfall', 'swallow', 'uppercut'], active: 2, lumi: 0 });
     expect(s.presets[0]).toEqual({ hands: [{ weapon: 1 }, { weapon: 0 }], free: ['guard', 'guard', null, 'guard'], enchant: null, points: { edge: 0, grit: 0, star: 0 } });
     expect(s.presets[1]).toEqual({ hands: [{ weapon: 1 }, { weapon: 0 }], free: ['dash', 'dash', 'dash', null], enchant: 'ice', points: { edge: 0, grit: 0, star: 5 } });
     expect(s.presets).toHaveLength(3);

@@ -208,6 +208,9 @@ export class HostSession implements Session {
       case 'chill':
         tg.chill?.(act.secs);
         break;
+      case 'launch':
+        world.enemies.find((e) => e.id === act.target)?.launch(act.secs);
+        break;
       case 'pull':
         world.enemies.find((e) => e.id === act.target)?.pullToward(act, act.amount);
         break;

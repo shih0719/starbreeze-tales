@@ -7,7 +7,7 @@ import { T, type AttackSpec, type CrestId, type EnchantId, type StatId } from '.
 // 一套配置（武器、裝備、紋章、附魔、三維、被動）與它換算出的能力。
 // 全部是純資料與純函式：可以存檔，之後多人連線也能直接傳送。
 
-export const CREST_IDS: readonly CrestId[] = ['smash', 'whirl', 'dash', 'guard', 'starRush', 'windmill'];
+export const CREST_IDS: readonly CrestId[] = ['smash', 'whirl', 'dash', 'guard', 'wave', 'leap', 'gather', 'starfall', 'swallow', 'uppercut', 'starRush', 'windmill'];
 export const ENCHANT_IDS: readonly EnchantId[] = ['fire', 'ice', 'thunder'];
 export const STAT_IDS: readonly StatId[] = ['edge', 'grit', 'star'];
 

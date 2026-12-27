@@ -153,7 +153,8 @@ const linkHit = (p: Partial<LinkHitDef> & Pick<LinkHitDef, 'at' | 'damage'>): Li
 
 // ───────────── 養成 ─────────────
 
-export type CrestId = 'smash' | 'whirl' | 'dash' | 'guard' | 'starRush' | 'windmill';
+export type CrestId = 'smash' | 'whirl' | 'dash' | 'guard' | 'starRush' | 'windmill'
+  | 'wave' | 'leap' | 'gather' | 'starfall' | 'swallow' | 'uppercut';
 export type EnchantId = 'fire' | 'ice' | 'thunder';
 export type StatId = 'edge' | 'grit' | 'star';
 
@@ -190,6 +191,8 @@ export interface CrestDef {
   moveTime: number;
   /** 把周圍雜兵往身邊拉的範圍 */
   pull: number;
+  /** 視為一段蓄力重擊：火、冰附魔與衝擊波會生效 */
+  enchanted: boolean;
   hits: CrestHitDef[];
 }
 
@@ -210,7 +213,7 @@ const crest = (p: Partial<CrestDef> & Pick<CrestDef, 'id' | 'name' | 'cooldown' 
   spin: 0,
   dist: 0,
   moveTime: 0,
-  pull: 0,
+  pull: 0, enchanted: false,
   ...p,
 });
 
@@ -542,7 +545,7 @@ export const T = {
 
   crests: {
     smash: crest({
-      id: 'smash', name: '崩山', cooldown: 9, duration: 1.0, cancelAt: 0.72, armor: true,
+      id: 'smash', name: '崩山', cooldown: 9, duration: 1.0, cancelAt: 0.72, armor: true, enchanted: true,
       hits: [crestHit({ at: 0.55, damage: 45, stagger: 90, radius: 2.4, offset: 1.5, hitstop: 0.15, shake: 0.6, knockback: 1.0 })],
     }),
     whirl: crest({
@@ -569,6 +572,32 @@ export const T = {
       hits: [0.15, 0.32, 0.49, 0.66, 0.83, 1.0, 1.17].map((at) => crestHit({ at, damage: 12, stagger: 6, radius: 2.9, hitstop: 0.02, shake: 0.08, knockback: 0.1 }))
         .concat(crestHit({ at: 1.36, damage: 26, stagger: 14, radius: 3.4, hitstop: 0.12, shake: 0.45, knockback: 1.0 })),
     }),
+    wave: crest({
+      id: 'wave', name: '星風斬波', cooldown: 7, duration: 0.65, cancelAt: 0.45, dist: 12, moveTime: 0.25, enchanted: true,
+      // 判定圓沿直線往前掃，每個敵人只算一次
+      hits: [crestHit({ at: 0.2, damage: 30, stagger: 20, radius: 1.5, hitstop: 0.04, shake: 0.15, knockback: 0.3 })],
+    }),
+    leap: crest({
+      id: 'leap', name: '踏星跳劈', cooldown: 8, duration: 0.75, cancelAt: 0.55, dist: 7, moveTime: 0.4, enchanted: true,
+      hits: [crestHit({ at: 0.4, damage: 40, stagger: 45, radius: 3, hitstop: 0.12, shake: 0.45, knockback: 1.2 })],
+    }),
+    gather: crest({
+      id: 'gather', name: '聚星陣', cooldown: 10, duration: 1.1, cancelAt: 0.85, dist: 5, pull: 4.5, enchanted: true,
+      hits: [crestHit({ at: 0.8, damage: 35, stagger: 30, radius: 3, hitstop: 0.1, shake: 0.4, knockback: 0.2 })],
+    }),
+    starfall: crest({
+      id: 'starfall', name: '落星雨', cooldown: 14, duration: 1.55, cancelAt: 1.3, armor: true, enchanted: true,
+      hits: [0.5, 0.7, 0.9, 1.1, 1.3].map((at) => crestHit({ at, damage: 16, stagger: 10, radius: 5, hitstop: 0.02, shake: 0.2, knockback: 0.1 })),
+    }),
+    swallow: crest({
+      id: 'swallow', name: '燕返', cooldown: 6, duration: 0.6, cancelAt: 0.48, dist: 5, moveTime: 0.44, enchanted: true,
+      // 去程與回程各判定一次
+      hits: [crestHit({ at: 0, damage: 22, stagger: 14, radius: 1.4, hitstop: 0.03, shake: 0.12, knockback: 0.1 })],
+    }),
+    uppercut: crest({
+      id: 'uppercut', name: '挑空斬', cooldown: 9, duration: 0.6, cancelAt: 0.4, enchanted: true,
+      hits: [crestHit({ at: 0.2, damage: 20, stagger: 15, radius: 3.2, hitstop: 0.08, shake: 0.3, knockback: 0.1 })],
+    }),
   } as Record<CrestId, CrestDef>,
 
   crest: {
@@ -580,6 +609,10 @@ export const T = {
     /** 擋下後剩餘冷卻打幾折 */
     guardRefund: 0.5,
     pullSpeed: 7,
+    /** 挑空後不能行動的秒數 */
+    launchTime: 1.6,
+    /** 踏星跳劈最高點 */
+    leapHeight: 2.2,
   },
 
   enchants: {

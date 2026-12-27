@@ -49,7 +49,7 @@ function act(bus: EventBus, actor: string): void {
   const at = { x: 0, z: 0 };
   attack(bus, actor);
   bus.emit('linkHit', { actor, form: 0, enchant: null, ...at, radius: 3, final: true });
-  bus.emit('crestHit', { actor, crest: 'smash', ...at, radius: 3, final: true });
+  bus.emit('crestHit', { actor, enchant: null, crest: 'smash', ...at, radius: 3, final: true });
   bus.emit('lightning', { actor, ...at, radius: 2 });
   bus.emit('blocked', { actor, ...at });
   bus.emit('crestGuard', { actor, ...at });
@@ -59,7 +59,7 @@ describe('crest visuals', () => {
   it('marks the actual impact radius once and reserves sparks for non-spinning skills', () => {
     for (const crest of ['smash', 'whirl', 'windmill', 'guard', 'starRush'] as const) {
       const { bus, visuals } = setup();
-      bus.emit('crestHit', { actor: 'p1', crest, x: 1, z: 2, radius: 3, final: true });
+      bus.emit('crestHit', { actor: 'p1', enchant: null, crest, x: 1, z: 2, radius: 3, final: true });
       expect(visuals[0]).toEqual(['shockwave', 3, expect.any(Number), 0.26, 'skill']);
       if (crest === 'whirl' || crest === 'windmill') expect(visuals).toHaveLength(1);
       else expect(visuals.slice(1)).toEqual([['spark', visuals[0][2], 6, 4]]);

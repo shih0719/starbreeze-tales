@@ -72,6 +72,7 @@ const ACTS: { [K in Act['k']]: Check<Extract<Act, { k: K }>> } = {
   hold: obj({ k: oneOf('hold'), target: id, secs: num(0, 10) }),
   chill: obj({ k: oneOf('chill'), target: id, secs: num(0, 20) }),
   pull: obj({ k: oneOf('pull'), target: id, ...at, amount: num(0, 5) }),
+  launch: obj({ k: oneOf('launch'), target: id, secs: num(0, 5) }),
   met: obj({ k: oneOf('met'), what: oneOf('enemy', 'shot', 'wind'), id, atk: id }),
 };
 export const actCheck: Check<Act> = (v): v is Act => {

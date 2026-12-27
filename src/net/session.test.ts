@@ -584,6 +584,17 @@ describe('試煉（流程在房主端）', () => {
     expect(r.b.ended).toBeNull();
   });
 
+  it('訪客挑空與跳劈在房主端生效', () => {
+    const r = room(BAD, { ...LOADOUT, free: ['uppercut', null, null, null] });
+    r.a.world.waves.phase = 'off';
+    const m = r.a.world.addMob('charger', 0, 2) as MobSim;
+    r.b.me.pos.set(0, 0, 0.5);
+    r.step(1);
+    let first = true;
+    r.b.hands = () => (first ? ((first = false), { skill2: true }) : {});
+    expect(r.step(2, () => m.airborne)).toBe(true);
+  });
+
   it('地宮路上冒出的怪，訪客同步看得到', () => {
     const r = room(BAD);
     const trial = r.a.world.trial;

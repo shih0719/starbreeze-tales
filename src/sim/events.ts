@@ -68,9 +68,9 @@ export interface EventMap {
   /** 無法發動：共鳴不足 / 附近沒有星碎中的敵人 */
   linkDenied: { actor: string; reason: 'resonance' | 'noBreak' };
   /** 武技紋章發動 */
-  crestStart: { actor: string; crest: CrestId; x: number; z: number; facing: number; duration: number };
+  crestStart: { actor: string; enchant: EnchantId | null; crest: CrestId; x: number; z: number; facing: number; duration: number };
   /** 武技紋章的一次判定（疾踏沿路判定，不發這個事件） */
-  crestHit: { actor: string; crest: CrestId; x: number; z: number; radius: number; final: boolean };
+  crestHit: { actor: string; enchant: EnchantId | null; crest: CrestId; x: number; z: number; radius: number; final: boolean };
   /** 鐵壁架擋下攻擊 */
   crestGuard: { actor: string; x: number; z: number };
   crestDenied: { actor: string; slot: number; reason: CrestDenied };

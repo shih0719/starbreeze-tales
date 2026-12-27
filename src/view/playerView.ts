@@ -473,6 +473,19 @@ export class PlayerView {
           this.pose = lerpPose(SWING_POSES.hL.wind, SWING_POSES.hL.end, easeOut(Math.min(1, t / 0.18)));
           if (t < 0.18) cut = def.hits[0].radius;
           lean = 0.25;
+        } else if (def.id === 'wave' || def.id === 'swallow') {
+          const start = def.hits[0].at;
+          this.pose = lerpPose(SWING_POSES.hR.wind, SWING_POSES.hR.end, easeOut(Math.min(1, Math.max(0, t - start) / 0.18)));
+          if (t >= start && t < start + Math.max(def.moveTime, 0.18)) cut = 2.4;
+          lean = def.id === 'swallow' && t < def.moveTime ? 0.45 : 0.22;
+        } else if (def.id === 'uppercut') {
+          const at = def.hits[0].at;
+          this.pose = lerpPose(SWING_POSES.v.end, SWING_POSES.v.wind, easeOut(Math.min(1, Math.max(0, t - at + 0.1) / 0.16)));
+          if (t >= at - 0.08 && t < at + 0.08) cut = 2.4;
+          lean = t < at ? 0.3 : -0.2;
+        } else if (def.id === 'starfall') {
+          approach(CHARGE_POSE, 16);
+          lean = -0.16;
         } else {
           chop(def.hits[0].at);
           if (def.id === 'smash' && t < def.hits[0].at) {

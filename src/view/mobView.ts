@@ -122,6 +122,8 @@ export class MobView extends EnemyView {
     this.updateCommon(dt);
 
     this.root.position.lerpVectors(sim.prevPos, sim.pos, alpha);
+    // 被挑空的前半段在空中
+    this.root.position.y = sim.airborne ? Math.sin(Math.PI * Math.min(1, sim.t / 0.8)) * 1.6 : 0;
     this.root.rotation.y = sim.prevFacing + angleDiff(sim.facing, sim.prevFacing) * alpha;
     this.bar.anchor.set(this.root.position.x, HEIGHT[sim.mob] + 0.4, this.root.position.z);
 

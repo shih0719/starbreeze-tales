@@ -47,6 +47,12 @@ const CREST_COLOR: Record<CrestId, number> = {
   guard: LUMI_FORMS[0].color,
   starRush: COLOR.star,
   windmill: COLOR.perfect,
+  wave: COLOR.perfect,
+  leap: COLOR.charge1,
+  gather: COLOR.star,
+  starfall: COLOR.star,
+  swallow: COLOR.physical,
+  uppercut: COLOR.charge2,
 };
 
 /** 隊友動作音效的音量倍率 */
@@ -379,15 +385,32 @@ export function attachPresentation(d: PresentationDeps): () => void {
 
   unsubs.push(
     bus.on('crestStart', (e) => {
+      // 星核位置在出招時就決定了，先圈出爆開的範圍
+      if (e.crest === 'gather') {
+        const c = { x: e.x + Math.sin(e.facing) * T.crests.gather.dist, z: e.z + Math.cos(e.facing) * T.crests.gather.dist };
+        fx.shockwave(c, T.crests.gather.hits[0].radius, e.enchant ? ELEMENT[e.enchant] : CREST_COLOR.gather, T.crests.gather.hits[0].at, 'skill');
+      }
       // 疾踏沿路判定，不會發出 crestHit，起步時留下一小撮火花。
       if (e.crest === 'dash') fx.spark(at(e.x, 0.25, e.z), CREST_COLOR.dash, 4, 3);
       soundBy(e.actor, () => sfx.crest(e.crest === 'smash' || e.crest === 'guard'));
       if (local(e.actor)) hud.banner(T.crests[e.crest].name, 'info');
     }),
     bus.on('crestHit', (e) => {
-      const c = CREST_COLOR[e.crest];
+      // 有附魔時用元素色，一眼看得出搭配
+      const c = e.enchant && T.crests[e.crest].enchanted ? ELEMENT[e.enchant] : CREST_COLOR[e.crest];
       fx.shockwave(e, e.radius, c, e.final ? 0.26 : 0.14, 'skill');
-      if (e.crest === 'whirl' || e.crest === 'windmill') {
+      if (e.crest === 'starfall') {
+        // 落星散在範圍內，不蓋住整片地面
+        for (let i = 0; i < 4; i++) {
+          const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * e.radius;
+          fx.spark(at(e.x + Math.cos(a) * r, 0.3, e.z + Math.sin(a) * r), c, 5, 4);
+        }
+        soundBy(e.actor, () => sfx.swing(e.final, 1.4));
+        shakeBy(e.actor, 0.15);
+      } else if (e.crest === 'wave' || e.crest === 'swallow') {
+        fx.spark(at(e.x, 0.8, e.z), c, 6, 4);
+        soundBy(e.actor, () => sfx.swing(e.final, 1.2));
+      } else if (e.crest === 'whirl' || e.crest === 'windmill') {
         soundBy(e.actor, () => sfx.swing(e.final, 1.2));
       } else {
         fx.spark(at(e.x, 0.6, e.z), c, e.final ? 6 : 3, 4);

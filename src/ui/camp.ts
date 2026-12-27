@@ -524,14 +524,14 @@ export class Camp {
       const hint = id === own ? '這把武器的專屬武技，固定在 U。'
         : open ? '點選裝備至 I 欄。' : '擊敗卡隆取得齒輪核心。點選消耗 ' + need + ' 個解鎖，再點一次裝備。';
       const label = CREST_ICON[id] + ' ' + T.crests[id].name + '<small>' + status + '</small>';
-      return this.cell(i < 3 ? 3 : 4, label, id === own || id === free ? 'on' : open ? '' : 'locked',
+      return this.cell(3 + Math.floor(i / 3), label, id === own || id === free ? 'on' : open ? '' : 'locked',
         T.crests[id].name, crestText(id) + '<br>' + hint, this.act(() => {
           if (id === own) return '專屬武技固定在 U';
           if (open) profile.equipFree(weapon, id);
           else if (!profile.unlockCrest(id)) return '齒輪核心不足';
         }));
     }));
-    this.treeActions(5);
+    this.treeActions(3 + Math.ceil(CREST_IDS.length / 3));
   }
 
   private treeActions(row: number): void {

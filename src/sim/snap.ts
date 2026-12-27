@@ -189,6 +189,7 @@ export type Act =
   | { k: 'hold'; target: number; secs: number }
   | { k: 'chill'; target: number; secs: number }
   | { k: 'pull'; target: number; x: number; z: number; amount: number }
+  | { k: 'launch'; target: number; secs: number }
   /** 自己擋下（或被打中）了某個移動中的攻擊：衝撞、孢子、旋風 */
   | { k: 'met'; what: 'enemy' | 'shot' | 'wind'; id: number; atk: number };
 

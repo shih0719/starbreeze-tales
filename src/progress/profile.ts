@@ -40,7 +40,7 @@ export function newSave(): SaveData {
     dust: 0,
     gears: 0,
     workshop: newWorkshop(),
-    crests: ['smash', 'whirl', 'dash', 'guard'],
+    crests: ['smash', 'whirl', 'dash', 'guard', 'wave', 'leap', 'gather', 'starfall', 'swallow', 'uppercut'],
     presets: [
       { hands: defaultHands(0), free: defaultFree(['smash', 'dash']), enchant: 'fire', points: { edge: 5, grit: 0, star: 0 } },
       { hands: defaultHands(0), free: defaultFree(['whirl', 'smash']), enchant: 'ice', points: { edge: 0, grit: 5, star: 0 } },

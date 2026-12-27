@@ -104,6 +104,22 @@ export class MobSim extends EnemySim {
     this.pos.z += (to.z - this.pos.z) * k;
   }
 
+  /** 打不退的苔岩像挑不起來 */
+  override launch(seconds: number): void {
+    if (this.state === 'dead' || this.state === 'spawn' || this.state === 'broken' || this.def.knockbackTaken < 0.5) return;
+    if (this.world.role === 'guest') {
+      this.world.outbox.push({ k: 'launch', target: this.id, secs: seconds });
+      return;
+    }
+    this.cancelAttack();
+    this.stun(seconds);
+  }
+
+  /** 正在空中（畫面抬高用） */
+  get airborne(): boolean {
+    return this.state === 'stun' && Math.abs(this.stunFor - T.crest.launchTime) < 0.01;
+  }
+
   protected cancelAttack(): void {
     if (this.attacking) this.cd = this.def.cooldown;
   }
