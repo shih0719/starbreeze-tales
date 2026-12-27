@@ -53,6 +53,13 @@ export const FLOWERS: readonly Circle[] = [
   { x: 4.2, z: -65.8, r: 0.8 },
 ];
 
+/** 路上冒怪點。同一批的多個點是替代路線，走到任一個就冒 */
+export const ROAMS: readonly { stage: number; spots: Vec2[] }[] = [
+  { stage: 0, spots: [{ x: 0, z: -8 }] },
+  { stage: 1, spots: [{ x: HUB.x, z: HUB.z }] },
+  { stage: 1, spots: [{ x: ISLE_E.x, z: ISLE_E.z }, { x: ISLE_W.x, z: ISLE_W.z }] },
+];
+
 /** 重試時的出生點，依進度排列 */
 export const CHECKPOINTS: readonly Vec2[] = [
   { x: 0, z: 2.5 },

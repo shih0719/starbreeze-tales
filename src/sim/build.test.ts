@@ -341,7 +341,7 @@ describe('trial rewards', () => {
     expect(b.world.trial.stage).toBe(STAGE.wind);
     b.world.trial.start();
     b.world.startTraining();
-    expect(b.of('trialBank')).toEqual([{ dust: 15, gears: 0 }]);
+    expect(b.of('trialBank')).toEqual([{ dust: T.trial.hallDust.wind, gears: 0 }]);
   });
 
   it('clearing banks the full amount exactly once', () => {

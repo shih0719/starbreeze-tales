@@ -567,8 +567,10 @@ describe('試煉（流程在房主端）', () => {
     r.step(2);
     expect(guest.phase).toBe('fight');
     expect(guest.lock).toMatchObject({ x: STATIONS[2].x, z: 0 });
-    r.a.world.clearEnemies();
-    r.step(0.7);
+    for (let i = 0; i < 4 && trial.phase === 'fight'; i++) {
+      r.a.world.clearEnemies();
+      r.step(2);
+    }
     expect(guest.orbitMask).toBe(4);
     expect(guest.flowerReady(0)).toBe(false);
     expect(guest.flowerReady(1)).toBe(true);

@@ -1,7 +1,7 @@
 import { T, makeAttack } from '../tuning';
 import { angleDiff, dist, type Vec2 } from '../combat/shapes';
-import { confineHarbor, PIER, PORT_ROOMS, portCheckpoint, WELLS, WINCH } from './harbor';
-import { approach, arcOpen, confineOrbit, CORE, LANDING, SPRINGS, stationAt, STATIONS, lit } from './orbit';
+import { confineHarbor, PIER, ROAMS as PORT_ROAMS, PORT_ROOMS, portCheckpoint, WELLS, WINCH } from './harbor';
+import { approach, arcOpen, confineOrbit, CORE, LANDING, SPRINGS, stationAt, STATIONS, STATION_SPOTS, ENTRY_SPOT, lit } from './orbit';
 import { LampSim } from './lamp';
 import { PickupSim, type PickupKind } from './pickup';
 import { spawnGroups } from './waves';
@@ -9,7 +9,7 @@ import type { MobKind } from './enemy';
 import { confineDungeon, generateDungeon, GUARD_HALLS, type Dungeon } from './dungeon';
 import {
   CHECKPOINTS, FLOWERS, HUB_START, LAMPS, PLATES, ROOM_A, ROOM_B, ROOM_BOSS,
-  carryByHub, clampCircle, confineToMap, inCircle, onHub, type Circle,
+  ROAMS as WIND_ROAMS, carryByHub, clampCircle, confineToMap, inCircle, onHub, type Circle,
 } from './trialMap';
 import { blendNum, type Blend, type TrialSnap } from './snap';
 import type { SimWorld } from './world';
@@ -52,8 +52,9 @@ export class TrialSim {
   orbitMask: number | null = null;
   /** 赤帆斷港的絞盤啟動後保持到本局結束，其他地圖為 null。 */
   winch: boolean | null = null;
-  /** 地宮目前這一段已經冒出來的批次（位元） */
+  /** 已經冒出來的批次（位元），以及上次過關時的紀錄 */
   private roamed = 0;
+  private roamedSaved = 0;
   private checkpoint: Vec2 | null = null;
 
   hubAngle = HUB_START;
@@ -84,10 +85,7 @@ export class TrialSim {
     world.bus.on('kill', (e) => {
       // 訪客收到的擊破只用來播特效，掉落與流程由房主決定
       if (world.role === 'guest') return;
-      // 地宮雜兵太多，改成清完一處才掉
-      if (this.phase === 'fight' && e.kind !== 'dummy') {
-        if (!this.dungeon) this.drop('dust', T.trial.dust[e.kind], 1, e);
-      } else if (this.phase === 'boss' && e.kind === 'boss') {
+      if (this.phase === 'boss' && e.kind === 'boss') {
         this.drop('dust', T.trial.dust.boss, 2, e);
         this.drop('gear', 1, 1, e);
         this.enter('loot');
@@ -118,8 +116,17 @@ export class TrialSim {
     return this.dungeon ? GUARD_HALLS : STAGE.boss;
   }
 
-  get parTime(): number {
-    return this.dungeon ? T.trial.dungeon.parTime : T.trial.parTime;
+  /** 這張圖全部的冒怪批次；open = 目前走近會觸發 */
+  get roams(): { stage: number; open: boolean; spots: Vec2[] }[] {
+    const mask = this.orbitMask;
+    if (mask !== null) {
+      return [{ stage: 0, open: true, spots: [ENTRY_SPOT] },
+        ...STATION_SPOTS.map((spots, i) => ({ stage: 0, open: !lit(mask, i), spots }))];
+    }
+    const list = this.dungeon
+      ? this.dungeon.roams.flatMap((batches, stage) => batches.map(spots => ({ stage, spots })))
+      : this.winch !== null ? PORT_ROAMS : WIND_ROAMS;
+    return list.map(r => ({ ...r, open: r.stage === this.stage }));
   }
 
   get gateOpen(): boolean {
@@ -164,7 +171,7 @@ export class TrialSim {
     this.stage = STAGE.entrance;
     this.time = this.retries = this.dust = this.gears = this.savedDust = 0;
     this.result = null;
-    this.roamed = 0;
+    this.roamed = this.roamedSaved = 0;
     this.hubAngle = this.prevHubAngle = this.hubFrom = this.hubTo = HUB_START;
     this.hubT = 0;
     this.flowerUsed.length = this.springs.length;
@@ -178,8 +185,8 @@ export class TrialSim {
   retry(): void {
     if (!this.active || this.phase === 'result' || this.phase === 'loot') return;
     this.retries++;
-    // 在路上倒下：這段的怪重新冒出來。在守衛廳倒下則不重冒
-    if (!this.lock) this.roamed = 0;
+    // 在路上倒下：過關後冒過的怪重新出現。在戰場內倒下則不重冒
+    if (!this.lock) this.roamed = this.roamedSaved;
     this.dust = this.savedDust;
     if (this.kind === 'wind' && this.stage === STAGE.lamps) for (const l of this.lamps) l.reset();
     this.respawn();
@@ -296,7 +303,7 @@ export class TrialSim {
   }
 
   private finish(): void {
-    const stars: TrialResult['stars'] = [true, this.retries === 0, this.time <= this.parTime];
+    const stars: TrialResult['stars'] = [true, this.retries === 0, this.time <= T.trial.parTime];
     const bonus = stars.filter(Boolean).length * T.trial.starBonus;
     this.dust += bonus;
     this.result = { time: this.time, retries: this.retries, stars, dust: this.dust, bonus, gears: this.gears };
@@ -336,10 +343,9 @@ export class TrialSim {
 
   /** 走近冒怪點就在路上生怪；不封路，也不必清完 */
   private updateRoams(): void {
-    if (!this.dungeon || this.stage >= GUARD_HALLS) return;
-    const { roamRange, roamRing, roam } = T.trial.dungeon;
-    this.dungeon.roams[this.stage].forEach((spots, batch) => {
-      if (this.roamed & (1 << batch)) return;
+    const { roamRange, roamRing, roam } = T.trial;
+    this.roams.forEach(({ open, spots }, batch) => {
+      if (!open || this.roamed & (1 << batch)) return;
       const at = spots.find(c => this.world.players.some(p => p.alive && dist(p.pos, c) <= roamRange));
       if (!at) return;
       this.roamed |= 1 << batch;
@@ -348,7 +354,7 @@ export class TrialSim {
       kinds.forEach((kind, i) => {
         const a = base + (i / kinds.length) * Math.PI * 2;
         const p = { x: at.x + Math.cos(a) * roamRing, z: at.z + Math.sin(a) * roamRing };
-        confineDungeon(p, this.dungeon!, this.stage);
+        this.confine(p);
         this.world.addMob(kind, p.x, p.z);
       });
     });
@@ -359,7 +365,7 @@ export class TrialSim {
     if (this.orbitMask !== null) this.orbitMask |= 1 << this.stationIndex;
     this.lock = null;
     this.stage = stage;
-    this.roamed = 0;
+    this.roamedSaved = this.roamed;
     // 還在飛的星塵也算這一區拿到的
     this.savedDust = this.dust + this.pickups.reduce((n, p) => n + (p.kind === 'dust' ? p.amount : 0), 0);
     this.enter('explore');
@@ -413,15 +419,17 @@ export class TrialSim {
     }
     const alive = this.world.enemies.filter((e) => e.alive).length;
     if (this.wave < waves.length - 1) {
-      if (alive > (this.dungeon ? T.trial.dungeon.reinforceAt : 0)) return;
+      if (alive > T.trial.reinforceAt) return;
       this.wave++;
       this.resting = true;
       this.t = 0;
       return;
     }
     if (alive > 0) return;
-    if (this.dungeon) this.drop('dust', T.trial.dungeon.hallDust, 1, this.lock!);
-    if (!lampRoom || this.lamps.every((l) => l.fixed)) this.advance(this.stage + 1);
+    // 星燈之間要等三燈全亮才算清完
+    if (lampRoom && !this.lamps.every((l) => l.fixed)) return;
+    this.drop('dust', T.trial.hallDust[this.kind], 1, this.lock!);
+    this.advance(this.stage + 1);
   }
 
   private updateLamps(dt: number): void {

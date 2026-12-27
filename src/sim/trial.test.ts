@@ -46,6 +46,14 @@ const smash = makeAttack({ name: 't', damage: 99999, stagger: 0, hitstop: 0 });
 function killAll(world: SimWorld): void {
   for (const e of world.enemies) if (e.alive) e.receiveHit({ spec: smash, dirX: 0, dirZ: 1, heavy: false, breakBonus: 1, breakExtend: 0 });
 }
+/** 把這場戰鬥的每一波都打完 */
+function clearFight(world: SimWorld): void {
+  for (let i = 0; i < 10 && world.trial.phase === 'fight'; i++) {
+    run(world, T.trial.restTime + 0.2);
+    killAll(world);
+    run(world, 0.1);
+  }
+}
 const lightLamp = (l: { receiveHit(h: never): unknown }) => l.receiveHit(undefined as never);
 
 describe('星環天文台', () => {
@@ -72,9 +80,7 @@ describe('星環天文台', () => {
     expect(world.obstacles).toHaveLength(0);
     expect(trial.flowerReady(0)).toBe(false);
     move(STATIONS[0]);
-    run(world, T.trial.restTime);
-    killAll(world);
-    run(world, 0.1);
+    clearFight(world);
     expect(trial.orbitMask).toBe(1);
     move(SPRINGS[0]);
     expect(trial.flowerReady(0)).toBe(true);
@@ -453,6 +459,9 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadou
       return inp({ ...(dist(p.pos, b.pos) > 2.3 ? go(b.pos) : {}), attack: dist(p.pos, b.pos) < 3.4 && tick, link: i % 30 === 0, ...skills(i, dist(p.pos, b.pos) < 3.4, b) });
     }
     if (trial.phase !== 'explore') return NO_INPUT as PlayerInput;
+    // 路上冒出來的怪貼身了就先打
+    const ambusher = world.enemies.find((e) => e.alive && dist(e.pos, p.pos) < e.radius + 1.7);
+    if (ambusher && !trial.turning) return inp({ ...go(ambusher.pos), attack: tick, ...skills(i, true, ambusher) });
     if (harbor) {
       const route = harbor[trial.stage];
       if (route.length && dist(p.pos, route[0]) < 0.2) route.shift();
@@ -465,8 +474,6 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadou
       return inp(go(route[0] ?? STATIONS[order[trial.stage]]));
     }
     if (trial.dungeon) {
-      const near = world.enemies.find((e) => e.alive && dist(e.pos, p.pos) < e.radius + 1.7);
-      if (near) return inp({ ...go(near.pos), attack: tick, ...skills(i, true, near) });
       const route = routes?.[trial.stage];
       if (route?.length && dist(p.pos, route[0]) < 0.2) route.shift();
       return inp(go(route?.[0] ?? trial.dungeon.rooms[trial.stage]));

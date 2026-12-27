@@ -6,7 +6,6 @@ import { selectTarget } from './targeting';
 import { EnemySim, type MobKind } from './enemy';
 import type { PlayerSim } from './player';
 import { clampCircle } from './trialMap';
-import { confineDungeon } from './dungeon';
 import { blendT, type Blend, type MobSnap } from './snap';
 import type { SimWorld } from './world';
 
@@ -53,8 +52,8 @@ export class MobSim extends EnemySim {
   }
 
   get maxHp(): number {
-    // 地宮直接用自己的血量表；用倍率換算會出現 30.000000000000004，剛好的傷害打不死
-    return (this.world.trial.dungeon ? T.trial.dungeon.hp[this.mob] : this.def.maxHp) * this.hpMul;
+    // 副本直接用自己的血量表；用倍率換算會出現 30.000000000000004，剛好的傷害打不死
+    return (this.world.trial.active ? T.trial.hp[this.mob] : this.def.maxHp) * this.hpMul;
   }
 
   get alive(): boolean {
@@ -285,9 +284,9 @@ export class MobSim extends EnemySim {
   }
 
   clampToArena(): void {
-    const { dungeon, phase, stage } = this.world.trial;
-    // 地宮路上的怪沒有圓形場地，貼著走道牆移動
-    if (dungeon && phase === 'explore') confineDungeon(this.pos, dungeon, stage);
+    const { trial } = this.world;
+    // 副本路上的怪沒有圓形場地，貼著走道邊界移動
+    if (trial.active && !trial.lock) trial.confine(this.pos);
     else clampCircle(this.pos, this.world.area, this.radius);
   }
 }

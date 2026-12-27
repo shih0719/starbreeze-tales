@@ -401,7 +401,18 @@ export const T = {
   trial: {
     name: '風車殘響之間',
     /** 第三顆星的時間門檻（秒） */
-    parTime: 240,
+    parTime: 300,
+    /** 副本雜兵血量，讓一招能清一片；訓練場用 mobs 的原值 */
+    hp: { charger: 40, shooter: 30, brute: 150 },
+    /** 房間場上剩幾隻就放下一波 */
+    reinforceAt: 4,
+    /** 清完一處戰場掉的星塵，雜兵不逐隻掉落 */
+    hallDust: { wind: 38, dungeon: 23, orbit: 33, harbor: 34 },
+    /** 玩家走到冒怪點多近時觸發；怪出現在該點周圍多遠 */
+    roamRange: 5,
+    roamRing: 3,
+    /** 路上每一批 */
+    roam: [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }] as MobGroup[],
     /** 浮橋轉 90 度的時間 */
     turnTime: 1.1,
     /** 星燈點亮後幾秒熄滅 */
@@ -416,48 +427,38 @@ export const T = {
     flowerHeal: 60,
     /** 掉落物彈開後，停多久才飛向玩家 */
     pickupHold: 0.55,
-    dust: { charger: 3, shooter: 3, brute: 8, boss: 30 },
+    dust: { boss: 30 },
     /** 每顆星追加的星塵 */
     starBonus: 10,
     roomA: [
-      [{ kind: 'charger', count: 2 }],
-      [{ kind: 'charger', count: 2 }, { kind: 'shooter', count: 1 }],
+      [{ kind: 'charger', count: 9 }],
+      [{ kind: 'charger', count: 7 }, { kind: 'shooter', count: 2 }],
+      [{ kind: 'charger', count: 7 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 1 }],
     ] as MobGroup[][],
     roomB: [
-      [{ kind: 'shooter', count: 2 }, { kind: 'charger', count: 1 }],
-      [{ kind: 'brute', count: 1 }, { kind: 'charger', count: 2 }],
+      [{ kind: 'charger', count: 7 }, { kind: 'shooter', count: 2 }],
+      [{ kind: 'charger', count: 7 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 1 }],
+      [{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 2 }],
     ] as MobGroup[][],
     harbor: {
       name: '赤帆斷港',
       waves: [
-        [[{ kind: 'charger', count: 2 }, { kind: 'shooter', count: 1 }]],
-        [[{ kind: 'charger', count: 3 }], [{ kind: 'brute', count: 1 }, { kind: 'shooter', count: 2 }]],
-        [[{ kind: 'brute', count: 2 }, { kind: 'charger', count: 1 }]],
+        [[{ kind: 'charger', count: 5 }], [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }]],
+        [[{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 1 }], [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 1 }]],
+        [[{ kind: 'charger', count: 5 }, { kind: 'shooter', count: 1 }], [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }, { kind: 'brute', count: 2 }]],
       ] as MobGroup[][][],
     },
     orbit: {
       name: '星環天文台',
       // 西台近戰突襲、北台兩波交替、東台遠近夾擊。
       waves: [
-        [[{ kind: 'charger', count: 3 }, { kind: 'brute', count: 1 }]],
-        [[{ kind: 'shooter', count: 2 }], [{ kind: 'brute', count: 1 }, { kind: 'charger', count: 2 }]],
-        [[{ kind: 'shooter', count: 2 }, { kind: 'charger', count: 2 }]],
+        [[{ kind: 'charger', count: 8 }], [{ kind: 'charger', count: 6 }, { kind: 'brute', count: 2 }]],
+        [[{ kind: 'charger', count: 5 }, { kind: 'shooter', count: 4 }], [{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 1 }]],
+        [[{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 3 }], [{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 1 }]],
       ] as MobGroup[][][],
     },
     dungeon: {
       name: '沉星地宮',
-      /** 地宮雜兵血量，讓一招能清一片 */
-      hp: { charger: 40, shooter: 30, brute: 150 },
-      parTime: 300,
-      /** 守衛廳場上剩幾隻就放下一波 */
-      reinforceAt: 4,
-      /** 清完一間守衛廳掉的星塵，地宮雜兵不逐隻掉落 */
-      hallDust: 23,
-      /** 玩家走到冒怪點多近時觸發；怪出現在該點周圍多遠 */
-      roamRange: 5,
-      roamRing: 3,
-      /** 路上每一批 */
-      roam: [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }] as MobGroup[],
       /** 每間守衛廳兩波。 */
       guards: [
         [[{ kind: 'charger', count: 5 }], [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }]],

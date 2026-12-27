@@ -17,6 +17,11 @@ export const SPOKES: Rect[] = [
 ];
 const mid = RADIUS / Math.SQRT2;
 export const SPRINGS = [-mid, mid].map(x => ({ x, z: -mid, r: 1.7 }));
+/** 路上冒怪點：登陸台一批，每座星台一批（直橋或相鄰弧橋上） */
+const rim = (turn: number) => ({ x: Math.cos(turn * Math.PI / 6) * RADIUS, z: Math.sin(turn * Math.PI / 6) * RADIUS });
+export const ENTRY_SPOT = { x: 0, z: 20 };
+export const STATION_SPOTS = [[7], [8, 10], [11]].map((arcs, i) =>
+  [{ x: STATIONS[i].x * 0.6, z: STATIONS[i].z * 0.6 }, ...arcs.map(rim)]);
 export const lit = (mask: number, i: number) => !!(mask & (1 << i));
 export const arcOpen = (mask: number, i: number) => lit(mask, i) || lit(mask, i + 1);
 

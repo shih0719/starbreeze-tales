@@ -22,6 +22,17 @@ export const TRAILS = [
   { stage: 1, width: 2.2, points: [fork, point(-20, 29), point(-13, 40), WELLS[0], point(3, 43), point(12, 32), join] },
   { stage: 2, width: 2.4, points: [elbow, WELLS[1], WINCH] },
 ];
+/** 路上冒怪點。同一批的多個點是替代路線，走到任一個就冒 */
+export const ROAMS = [
+  { stage: 0, spots: [point(-40, 24.5)] },
+  { stage: 1, spots: [point(-4, 16.5), point(-13, 40)] },
+  { stage: 1, spots: [point(10.5, 12)] },
+  { stage: 2, spots: [point(49, -5.5)] },
+  { stage: 2, spots: [point(32, -26.5)] },
+  { stage: 3, spots: [point(-10, -19.5)] },
+  { stage: 3, spots: [point(-16.5, -30.5)] },
+];
+
 export const trailOpen = (i: number, stage: number, winch: boolean) =>
   TRAILS[i].stage <= stage && (i !== 3 || winch);
 

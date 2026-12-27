@@ -72,8 +72,8 @@ describe('沉星地宮', () => {
             const q = { ...p };
             confineDungeon(q, map, stage);
             expect(q).toEqual(p);
-            expect(dist(p, fork.split)).toBeGreaterThan(T.trial.dungeon.roamRange);
-            expect(dist(p, fork.join)).toBeGreaterThan(T.trial.dungeon.roamRange);
+            expect(dist(p, fork.split)).toBeGreaterThan(T.trial.roamRange);
+            expect(dist(p, fork.join)).toBeGreaterThan(T.trial.roamRange);
           }
         }
         const distances = fork.paths.map((path, side) => {
@@ -240,10 +240,8 @@ describe('沉星地宮', () => {
     expect(world.addMob('charger', 0, -4).maxHp).toBe(40);
     expect(world.addMob('shooter', 1, -4).hp).toBe(30);
     expect(world.addMob('brute', 2, -4).hp).toBe(150);
-    expect(trial.parTime).toBe(300);
     world.startTraining();
     expect(world.addMob('charger', 0, -4).maxHp).toBe(T.mobs.charger.maxHp);
-    expect(trial.parTime).toBe(T.trial.parTime);
   });
 
   it('守衛廳剩 4 隻就放第二波，清完固定掉星塵', () => {
@@ -264,7 +262,7 @@ describe('沉星地宮', () => {
     strike(world);
     wait(world, 3);
     expect(trial.stage).toBe(1);
-    expect(trial.dust).toBe(T.trial.dungeon.hallDust);
+    expect(trial.dust).toBe(T.trial.hallDust.dungeon);
   });
 
   it('和卡隆同一幀倒下，已進入掉落階段仍能收完獎勵，不會卡在王房', () => {
