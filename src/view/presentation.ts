@@ -334,6 +334,10 @@ export function attachPresentation(d: PresentationDeps): () => void {
       fx.shockwave(e, e.r, COLOR.perfect, 0.6);
       sfx.gale();
     }),
+    bus.on('ambushClear', () => {
+      hud.banner('伏兵已擊退', 'perfect');
+      sfx.perfect();
+    }),
     bus.on('roomClear', (e) => {
       if (e.kind === 'harbor') {
         hud.banner(['', '鹽灘解圍・登上赤帆號', '船艙安全・前往北岸', '貨場守衛已擊退'][e.stage], 'perfect');

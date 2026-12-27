@@ -75,6 +75,7 @@ export const EVENT_CHECKS: { [K in EventName]: Check<EventMap[K]> } = {
   trialStart: obj({ kind: oneOf(...TRIAL_KINDS) }),
   roomLock: obj({ ...at, r: len }),
   roomClear: obj({ stage: int(0, 5), kind: oneOf(...TRIAL_KINDS) }),
+  ambushClear: obj({ stage: int(0, 4) }),
   portWinch: obj(at),
   windPlate: obj({ index: int(0, 9), ...at }),
   lampLit: obj({ index: int(0, 2), ...at }),

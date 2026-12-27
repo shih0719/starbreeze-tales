@@ -43,6 +43,14 @@ function clear(world: SimWorld) {
   expect(world.trial.phase).toBe('explore');
 }
 
+/** 走到目的地；路上遇到伏兵就打完再走 */
+function travel(world: SimWorld, to: Vec2) {
+  walk(world, to);
+  if (!world.trial.inAmbush) return;
+  clear(world);
+  walk(world, to);
+}
+
 describe('沉星地宮', () => {
   it('從訓練場進入地宮，直走到第一個岔口，不能穿牆抄近路', () => {
     const { world, player, trial } = start();
@@ -115,10 +123,11 @@ describe('沉星地宮', () => {
     for (const [i, fork] of map.forks.entries()) {
       const side = (route >> i) & 1;
       player.hp = player.maxHp - 40;
-      for (const point of fork.paths[side]) walk(world, point);
+      for (const point of fork.paths[side]) travel(world, point);
+      expect(trial.ambushCleared).toBe(true);
       expect(trial.flowerUsed[i]).toBe(fork.longSide === side);
       expect(player.hp).toBe(player.maxHp - (fork.longSide === side ? 0 : 40));
-      walk(world, map.rooms[i]);
+      travel(world, map.rooms[i]);
       expect(trial.phase).toBe('fight');
       expect(trial.lock).toEqual(map.rooms[i]);
       expect(trial.activeLamps).toHaveLength(0);
@@ -148,8 +157,8 @@ describe('沉星地宮', () => {
     const map = trial.dungeon!;
     const fork = map.forks[0];
     player.hp = 30;
-    for (const point of fork.paths[fork.longSide]) walk(world, point);
-    walk(world, map.rooms[0]);
+    for (const point of fork.paths[fork.longSide]) travel(world, point);
+    travel(world, map.rooms[0]);
     world.lumiOf(player).setForm(1, true);
     player.receiveEnemyHit(99999, { x: 0, z: 0 });
     wait(world, T.trial.downTime + 0.2);
@@ -160,7 +169,7 @@ describe('沉星地宮', () => {
     expect(player.hp).toBe(player.maxHp);
     expect(trial.phase).toBe('explore');
     expect(inCircle(player.pos, map.rooms[0], 4)).toBe(true);
-    walk(world, map.rooms[0]);
+    travel(world, map.rooms[0]);
     expect(trial.phase).toBe('fight');
     trial.start(trial.kind);
     expect(trial.dungeon!.seed).not.toBe(map.seed);
@@ -170,6 +179,54 @@ describe('沉星地宮', () => {
     expect(trial.dungeon).toBeNull();
     expect(trial.flowerUsed).toHaveLength(2);
     expect(world.obstacles).toEqual(trial.lamps);
+  });
+
+  it('伏兵封住廣場，清完才能開守衛廳；倒下後從上一廳重來並重新出現', () => {
+    const { world, player, trial } = start();
+    const map = trial.dungeon!;
+    const plaza = map.ambushes[0][0];
+    const enterPlaza = () => { for (const p of map.forks[0].paths[0]) walk(world, p); };
+
+    enterPlaza();
+    expect(trial.phase).toBe('fight');
+    expect(trial.lock).toEqual(plaza);
+    expect(trial.inAmbush).toBe(true);
+    wait(world, T.trial.restTime + 0.2);
+    expect(world.enemies.filter(e => e.alive)).toHaveLength(6);
+    player.receiveEnemyHit(99999, plaza);
+    wait(world, T.trial.downTime + 0.2);
+    trial.retry();
+    expect(trial.ambushCleared).toBe(false);
+    expect(trial.lock).toBeNull();
+    expect(dist(player.pos, map.start)).toBeLessThan(3);
+
+    enterPlaza();
+    expect(trial.lock).toEqual(plaza);
+    clear(world);
+    expect(trial.stage).toBe(0);
+    expect(trial.ambushCleared).toBe(true);
+    for (const p of map.forks[0].paths[0].slice(-2)) walk(world, p);
+    walk(world, map.rooms[0]);
+    expect(trial.lock).toEqual(map.rooms[0]);
+    expect(trial.inAmbush).toBe(false);
+    player.receiveEnemyHit(99999, map.rooms[0]);
+    wait(world, T.trial.downTime + 0.2);
+    trial.retry();
+    expect(trial.ambushCleared).toBe(true);
+    expect(inCircle(player.pos, map.rooms[0], 4)).toBe(true);
+    walk(world, map.rooms[0]);
+    clear(world);
+    expect(trial.stage).toBe(1);
+    expect(trial.ambushCleared).toBe(false);
+  });
+
+  it('沒打伏兵走到守衛廳不會開戰', () => {
+    const { world, player, trial } = start();
+    const room = trial.dungeon!.rooms[0];
+    player.pos.set(room.x, 0, room.z);
+    wait(world, 0.2);
+    expect(trial.phase).toBe('explore');
+    expect(trial.lock).toBeNull();
   });
 
   it('和卡隆同一幀倒下，已進入掉落階段仍能收完獎勵，不會卡在王房', () => {

@@ -531,9 +531,13 @@ function trialGoal(): string {
       }
       if (tr.dungeon) {
         const { x, z } = player.pos;
-        if (z < tr.nextRoom.z + tr.nextRoom.r) return '走向大廳中央';
-        if (tr.stage === tr.bossStage) return '向北進入 Boss 房';
+        if (tr.stage === tr.bossStage) return z < tr.nextRoom.z + tr.nextRoom.r ? '走向大廳中央' : '向北進入 Boss 房';
         const { split, join, longSide } = tr.dungeon.forks[tr.stage];
+        if (!tr.ambushCleared) {
+          if (world.players.length > 1 && tr.dungeon.ambushes[tr.stage].some((c) => inCircle(player.pos, c, -2))) return '等隊友一起進來';
+          if (z < join.z + HALL_HALF) return '伏兵未清除・回頭到廣場會合';
+        }
+        if (z < tr.nextRoom.z + tr.nextRoom.r) return '走向大廳中央';
         if (z < join.z + HALL_HALF) {
           if (Math.abs(x - join.x) < HALL_HALF) return '向北進入守衛廳';
           return x < join.x ? '向右前往匯流口' : '向左前往匯流口';

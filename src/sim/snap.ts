@@ -142,6 +142,7 @@ export interface TrialSnap {
   winch: boolean | null;
   orbitMask: number | null;
   dungeonSeed: number | null;
+  ambushCleared: boolean;
   phase: TrialPhase;
   stage: number;
   time: number;

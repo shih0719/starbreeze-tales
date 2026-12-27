@@ -1,6 +1,6 @@
 import { defaultHands } from '../progress/build';
 import { describe, expect, it } from 'vitest';
-import { T } from '../tuning';
+import { makeAttack, T } from '../tuning';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from '../sim/world';
 import type { EventMap, EventName } from '../sim/events';
 import type { MobSim } from '../sim/mob';
@@ -582,12 +582,47 @@ describe('試煉（流程在房主端）', () => {
     expect(r.b.ended).toBeNull();
   });
 
+  it('地宮伏兵要兩人都進廣場才開戰，清完後訪客同步', () => {
+    const r = room(BAD);
+    const trial = r.a.world.trial;
+    trial.start('dungeon');
+    r.step(0.7);
+    const map = trial.dungeon!;
+    const plaza = map.ambushes[0][0];
+    for (const machine of [r.a, r.b]) {
+      const path = map.forks[0].paths[0];
+      let next = 0;
+      machine.hands = () => {
+        if (next === path.length) return {};
+        const to = path[next];
+        const dx = to.x - machine.me.pos.x, dz = to.z - machine.me.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.12) { next++; return {}; }
+        return { mx: dx / d, mz: dz / d };
+      };
+    }
+    expect(r.step(40, () => trial.phase === 'fight')).toBe(true);
+    r.a.hands = r.b.hands = idle;
+    r.step(0.6);
+    expect(trial.lock).toEqual(plaza);
+    expect(r.b.world.trial.lock).toEqual(plaza);
+    expect(r.b.world.trial.inAmbush).toBe(true);
+    r.step(1.2);
+    const spec = makeAttack({ name: 'test', damage: 99999, stagger: 0, hitstop: 0 });
+    for (const e of r.a.world.enemies) e.receiveHit({ spec, dirX: 0, dirZ: 1, heavy: false, breakBonus: 1, breakExtend: 0 });
+    r.step(0.7);
+    expect(trial.ambushCleared).toBe(true);
+    expect(r.b.world.trial.ambushCleared).toBe(true);
+    expect(r.b.events('ambushClear')).toEqual([{ stage: 0 }]);
+  });
+
   it('地宮同步地形，兩人可分走東西岔路，會合才開戰，重試共用門外的起點', () => {
     const r = room(BAD);
     const trial = r.a.world.trial;
     trial.start('dungeon');
     r.step(0.7);
     const map = trial.dungeon!;
+    trial.ambushCleared = true;
     expect(r.b.world.trial.dungeon).toEqual(map);
     expect(r.b.events('trialStart')).toEqual([{ kind: 'dungeon' }]);
     for (const [side, machine] of [r.a, r.b].entries()) {

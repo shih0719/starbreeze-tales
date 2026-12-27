@@ -46,6 +46,7 @@ const trial = obj<TrialSnap>({
   winch: nullable(bool),
   orbitMask: nullable(int(0, 7)),
   dungeonSeed: nullable(int(0, 0xffffff)),
+  ambushCleared: bool,
   phase: oneOf('off', 'explore', 'fight', 'boss', 'loot', 'down', 'failed', 'result'), stage: int(0, 5), time: secs, retries: id, dust: num(0, 1e6), saved: num(0, 1e6), gears: num(0, 1e4), hub: angle, turning: bool,
   plates: list(bool, 8), flowers: list(bool, 8), lamps: list(obj({ burn: secs, fixed: bool }), 3), lock: nullable(obj({ ...at, r: num(0, 100) })),
 });
