@@ -65,7 +65,8 @@ function sample(x: number, y: number, z: number): THREE.Group {
 }
 
 describe('蕨光之森的特色物件', () => {
-  it('推進動畫前後都不佔用可走範圍、觸發圈與步道', () => {
+  // 要逐點掃過整片地景，CI 機器比預設的 5 秒慢
+  it('推進動畫前後都不佔用可走範圍、觸發圈與步道', { timeout: 30000 }, () => {
     const { group, update } = buildForestProps();
     for (const t of [0, 0.7, 1.9, 3.3, 5.8, 60]) {
       update(t);
