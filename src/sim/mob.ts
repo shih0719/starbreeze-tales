@@ -40,6 +40,7 @@ export class MobSim extends EnemySim {
     z: number,
   ) {
     super(world, mob, T.mobs[mob].radius, T.mobs[mob].stagger, T.mobs[mob].maxHp, x, z);
+    this.hp = this.maxHp;
     this.strafe = world.rand() < 0.5 ? 1 : -1;
     // 首次出手時間錯開，避免同一波同時攻擊
     this.cd = this.def.cooldown * (0.2 + 0.6 * world.rand());
@@ -51,7 +52,8 @@ export class MobSim extends EnemySim {
   }
 
   get maxHp(): number {
-    return this.def.maxHp * this.hpMul;
+    // 地宮直接用自己的血量表；用倍率換算會出現 30.000000000000004，剛好的傷害打不死
+    return (this.world.trial.dungeon ? T.trial.dungeon.hp[this.mob] : this.def.maxHp) * this.hpMul;
   }
 
   get alive(): boolean {

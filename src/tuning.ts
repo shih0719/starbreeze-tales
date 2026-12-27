@@ -446,6 +446,14 @@ export const T = {
     },
     dungeon: {
       name: '沉星地宮',
+      /** 地宮雜兵血量，讓一招能清一片 */
+      hp: { charger: 40, shooter: 30, brute: 150 },
+      parTime: 480,
+      /** 守衛廳場上剩幾隻就放下一波 */
+      reinforceAt: 4,
+      /** 清完一處掉的星塵，地宮雜兵不逐隻掉落 */
+      ambushDust: 5,
+      hallDust: 9,
       /** 每段路上的伏兵，一波。 */
       ambushes: [
         [{ kind: 'charger', count: 5 }, { kind: 'shooter', count: 1 }],

@@ -449,7 +449,7 @@ function showResult(): void {
   const news = [record ? '刷新最佳成績！' : '', gainedPoints > 0 ? `獲得 ${gainedPoints} 點配點` : '', CREST_IDS.some((c) => !profile.unlocked(c)) ? '齒輪核心可以在營地解鎖新的紋章' : ''].filter(Boolean);
   if (gainedForge) news.push(`裝備強化點 +${gainedForge}，可到營地強化個別部位`);
   if (trialTreasure) news.push(bossInfo().name + ' 掉落　' + trialTreasure);
-  const labels = ['通關', '沒有重試', `${formatTime(T.trial.parTime)} 內`];
+  const labels = ['通關', '沒有重試', `${formatTime(world.trial.parTime)} 內`];
   menu.show({
     title: trialName(world.trial.kind) + '通關！',
     body: `<div class="stars">${labels.map((l, i) => `<div class="star${r.stars[i] ? ' on' : ''}"><b>★</b>${l}</div>`).join('')}</div>

@@ -83,8 +83,10 @@ export class TrialSim {
     world.bus.on('kill', (e) => {
       // 訪客收到的擊破只用來播特效，掉落與流程由房主決定
       if (world.role === 'guest') return;
-      if (this.phase === 'fight' && e.kind !== 'dummy') this.drop('dust', T.trial.dust[e.kind], 1, e);
-      else if (this.phase === 'boss' && e.kind === 'boss') {
+      // 地宮雜兵太多，改成清完一處才掉
+      if (this.phase === 'fight' && e.kind !== 'dummy') {
+        if (!this.dungeon) this.drop('dust', T.trial.dust[e.kind], 1, e);
+      } else if (this.phase === 'boss' && e.kind === 'boss') {
         this.drop('dust', T.trial.dust.boss, 2, e);
         this.drop('gear', 1, 1, e);
         this.enter('loot');
@@ -113,6 +115,10 @@ export class TrialSim {
   /** Boss 那一區的進度值；地宮的守衛廳比較多 */
   get bossStage(): number {
     return this.dungeon ? GUARD_HALLS : STAGE.boss;
+  }
+
+  get parTime(): number {
+    return this.dungeon ? T.trial.dungeon.parTime : T.trial.parTime;
   }
 
   get inAmbush(): boolean {
@@ -292,7 +298,7 @@ export class TrialSim {
   }
 
   private finish(): void {
-    const stars: TrialResult['stars'] = [true, this.retries === 0, this.time <= T.trial.parTime];
+    const stars: TrialResult['stars'] = [true, this.retries === 0, this.time <= this.parTime];
     const bonus = stars.filter(Boolean).length * T.trial.starBonus;
     this.dust += bonus;
     this.result = { time: this.time, retries: this.retries, stars, dust: this.dust, bonus, gears: this.gears };
@@ -409,12 +415,17 @@ export class TrialSim {
       spawnGroups(this.world, waves[this.wave]);
       return;
     }
-    if (this.world.enemies.some((e) => e.alive)) return;
+    const alive = this.world.enemies.filter((e) => e.alive).length;
     if (this.wave < waves.length - 1) {
+      if (alive > (this.dungeon ? T.trial.dungeon.reinforceAt : 0)) return;
       this.wave++;
       this.resting = true;
       this.t = 0;
-    } else if (this.inAmbush) this.clearAmbush();
+      return;
+    }
+    if (alive > 0) return;
+    if (this.dungeon) this.drop('dust', this.inAmbush ? T.trial.dungeon.ambushDust : T.trial.dungeon.hallDust, 1, this.lock!);
+    if (this.inAmbush) this.clearAmbush();
     else if (!lampRoom || this.lamps.every((l) => l.fixed)) this.advance(this.stage + 1);
   }
 
