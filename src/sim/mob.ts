@@ -6,6 +6,7 @@ import { selectTarget } from './targeting';
 import { EnemySim, type MobKind } from './enemy';
 import type { PlayerSim } from './player';
 import { clampCircle } from './trialMap';
+import { confineDungeon } from './dungeon';
 import { blendT, type Blend, type MobSnap } from './snap';
 import type { SimWorld } from './world';
 
@@ -284,6 +285,9 @@ export class MobSim extends EnemySim {
   }
 
   clampToArena(): void {
-    clampCircle(this.pos, this.world.area, this.radius);
+    const { dungeon, phase, stage } = this.world.trial;
+    // 地宮路上的怪沒有圓形場地，貼著走道牆移動
+    if (dungeon && phase === 'explore') confineDungeon(this.pos, dungeon, stage);
+    else clampCircle(this.pos, this.world.area, this.radius);
   }
 }

@@ -100,15 +100,6 @@ export class DungeonView {
       ctx.lineWidth = 4 / k;
       ctx.stroke();
     };
-    // 尚未清除的伏兵廣場標紅
-    if (!this.sim.ambushCleared) {
-      ctx.fillStyle = '#8c3f4c';
-      for (const { x, z, r } of map.ambushes[stage] ?? []) {
-        ctx.beginPath();
-        ctx.arc(x, z, r, 0, 2 * Math.PI);
-        ctx.fill();
-      }
-    }
     map.springs.forEach((p, i) => {
       if (!this.sim.flowerReady(i)) return;
       dot(p, '#184c49', 16);

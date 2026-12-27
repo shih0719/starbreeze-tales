@@ -465,6 +465,8 @@ function playThrough(seed: number, weapon: number, skill = 0.8, form = 2, loadou
       return inp(go(route[0] ?? STATIONS[order[trial.stage]]));
     }
     if (trial.dungeon) {
+      const near = world.enemies.find((e) => e.alive && dist(e.pos, p.pos) < e.radius + 1.7);
+      if (near) return inp({ ...go(near.pos), attack: tick, ...skills(i, true, near) });
       const route = routes?.[trial.stage];
       if (route?.length && dist(p.pos, route[0]) < 0.2) route.shift();
       return inp(go(route?.[0] ?? trial.dungeon.rooms[trial.stage]));

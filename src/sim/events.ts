@@ -116,8 +116,6 @@ export interface EventMap {
   roomLock: { x: number; z: number; r: number };
   /** 房間通過；stage = 新的進度 */
   roomClear: { stage: number; kind: TrialKind };
-  /** 地宮一段路上的伏兵清完 */
-  ambushClear: { stage: number };
   portWinch: { x: number; z: number };
   /** 踩下風向機關，浮橋開始轉 */
   windPlate: { index: number; x: number; z: number };

@@ -102,10 +102,9 @@ export function buildDungeon(map: Dungeon) {
 
   const boss = map.rooms.at(-1)!;
   const waterMesh = new THREE.Mesh(flat, pool);
-  const depth = 200 - boss.z;
-  waterMesh.scale.set(220, 1, depth);
+  waterMesh.scale.set(220, 1, 500);
   waterMesh.position.set(0, -3, boss.z / 2);
-  water.repeat.set(11, depth / 20);
+  water.repeat.set(11, 25);
   root.add(waterMesh);
 
   const height = (x: number, z: number) => {
@@ -146,7 +145,7 @@ export function buildDungeon(map: Dungeon) {
     }
   }
   const gates: THREE.Mesh[] = [];
-  const colors = [AQUA, 0xb399ff, 0xffb77b, 0xff8fc4, 0x9fe870];
+  const colors = [AQUA, 0xb399ff, 0xffb77b];
   crest(map.start.x, 0, map.start.z, 9, 1, 9, GOLD);
   for (const s of [-1, 1]) beacon(s * 5, -7, AQUA);
   const arena = batch(flat, hallSeal);
@@ -170,7 +169,6 @@ export function buildDungeon(map: Dungeon) {
     guideAlong(join, { x: room.x, z: room.z + room.r });
     crest(join.x, 0, join.z, 4, 1, 4, GOLD);
     arena(room.x, 0, room.z, room.r * 2, 1, room.r * 2, color);
-    for (const c of map.ambushes[i]) arena(c.x, 0, c.z, c.r * 2, 1, c.r * 2, color);
     const gateZ = room.z - room.r - 1;
     for (const s of [-1, 1]) {
       beacon(join.x + s * 5, join.z - 5, color);

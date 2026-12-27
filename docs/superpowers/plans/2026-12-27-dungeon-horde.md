@@ -1,5 +1,7 @@
 # 沉星地宮一打多 Implementation Plan
 
+> 執行後使用者要求改短地圖、以路上冒怪取代伏兵廣場。本計畫是初版紀錄，現況以設計文件為準。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 沉星地宮加到五段、路上有伏兵、雜兵 100 隻且血薄。

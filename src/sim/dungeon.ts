@@ -3,9 +3,7 @@ import type { Circle, Rect } from './trialMap';
 
 // 北為 -Z。石磚邊長 2，所有地板邊緣都對齊磚縫，場景與小地圖直接使用 floors。
 export const HALL_HALF = 4;
-export const GUARD_HALLS = 5;
-/** 伏兵廣場封鎖時的活動半徑 */
-export const AMBUSH_R = 9;
+export const GUARD_HALLS = 3;
 const EDGE = 0.6;
 
 export interface Fork {
@@ -22,20 +20,20 @@ export interface Dungeon {
   floors: Rect[];
   forks: Fork[];
   springs: Circle[];
-  /** 每段的伏兵廣場，依序為西、東。 */
-  ambushes: [Circle, Circle][];
-  /** 前五間為守衛廳，最後一間為 Boss 房。半徑是戰鬥時的活動範圍。 */
+  /** 路上冒怪點：[段][第幾批] = 西、東支路各一點。 */
+  roams: [Vec2, Vec2][][];
+  /** 前三間為守衛廳，最後一間為 Boss 房。半徑是戰鬥時的活動範圍。 */
   rooms: Circle[];
 }
 
-/** 一次開局只用一個亂數。24 位元切成五個重疊的 8 位元窗口，訪客可從同一個種子重建整座地宮。 */
+/** 一次開局只用一個亂數。每段取八個位元，訪客可從同一個種子重建整座地宮。 */
 export function generateDungeon(seed: number): Dungeon {
   const start = { x: 0, z: 0 };
   const floors: Rect[] = [{ ...start, hx: 6, hz: 6 }];
   const forks: Fork[] = [];
   const springs: Circle[] = [];
   const rooms: Circle[] = [];
-  const ambushes: [Circle, Circle][] = [];
+  const roams: [Vec2, Vec2][][] = [];
 
   function corridor(a: Vec2, b: Vec2): void {
     floors.push({
@@ -52,14 +50,19 @@ export function generateDungeon(seed: number): Dungeon {
     return room;
   }
 
-  function plaza(x: number, z: number): Circle {
-    floors.push({ x, z, hx: AMBUSH_R + 1, hz: AMBUSH_R + 1 });
-    return { x, z, r: AMBUSH_R };
+  /** 沿折線走到全長的 f 倍處 */
+  function along(points: Vec2[], f: number): Vec2 {
+    const lengths = points.slice(1).map((b, i) => Math.hypot(b.x - points[i].x, b.z - points[i].z));
+    let left = f * lengths.reduce((a, b) => a + b, 0);
+    let i = 0;
+    while (left > lengths[i]) left -= lengths[i++];
+    const a = points[i], b = points[i + 1], k = left / lengths[i];
+    return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k };
   }
 
   let previous = start;
   for (let i = 0; i < GUARD_HALLS; i++) {
-    const bits = (seed >>> (4 * i)) & 255;
+    const bits = (seed >>> (8 * i)) & 255;
     const split = { x: previous.x, z: previous.z - (i === 0 ? 16 : 24) };
     const join = {
       x: split.x + (bits & 1 ? -1 : 1) * (bits & 2 ? 8 : 4),
@@ -89,13 +92,18 @@ export function generateDungeon(seed: number): Dungeon {
     }
     const paths: [Vec2[], Vec2[]] = [path(0), path(1)];
     forks.push({ split, join, paths, longSide });
-    // 廣場放在匯流前最後一段直路上，走哪條都會經過
-    const [west, east] = paths.map((p) => plaza(p[p.length - 2].x, join.z + 12));
-    ambushes.push([west, east]);
+    // 前後半段各一批，位置隨種子變動
+    roams.push([0, 1].map((batch) => {
+      const [west, east] = paths.map((p, side) => {
+        const roll = (Math.imul(seed + 1, 0x9e3779b1) >>> (8 * batch + 4 * side)) & 15;
+        return along(p, 0.15 + 0.45 * batch + 0.25 * roll / 15);
+      });
+      return [west, east] as [Vec2, Vec2];
+    }));
     previous = chamber(join, 22, i === GUARD_HALLS - 1 ? 12 : 10);
   }
   chamber(previous, 48, 16);
-  return { seed, start, floors, forks, springs, ambushes, rooms };
+  return { seed, start, floors, forks, springs, roams, rooms };
 }
 
 /** 貼著石牆滑動，未清空的守衛廳北門不可穿越。 */

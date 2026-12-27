@@ -448,26 +448,20 @@ export const T = {
       name: '沉星地宮',
       /** 地宮雜兵血量，讓一招能清一片 */
       hp: { charger: 40, shooter: 30, brute: 150 },
-      parTime: 480,
+      parTime: 300,
       /** 守衛廳場上剩幾隻就放下一波 */
       reinforceAt: 4,
-      /** 清完一處掉的星塵，地宮雜兵不逐隻掉落 */
-      ambushDust: 5,
-      hallDust: 9,
-      /** 每段路上的伏兵，一波。 */
-      ambushes: [
-        [{ kind: 'charger', count: 5 }, { kind: 'shooter', count: 1 }],
-        [{ kind: 'charger', count: 5 }, { kind: 'shooter', count: 1 }],
-        [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 2 }],
-        [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 2 }],
-        [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }, { kind: 'brute', count: 1 }],
-      ] as MobGroup[][],
+      /** 清完一間守衛廳掉的星塵，地宮雜兵不逐隻掉落 */
+      hallDust: 23,
+      /** 玩家走到冒怪點多近時觸發；怪出現在該點周圍多遠 */
+      roamRange: 5,
+      roamRing: 3,
+      /** 路上每一批 */
+      roam: [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }] as MobGroup[],
       /** 每間守衛廳兩波。 */
       guards: [
         [[{ kind: 'charger', count: 5 }], [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }]],
-        [[{ kind: 'charger', count: 5 }, { kind: 'shooter', count: 1 }], [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 1 }, { kind: 'brute', count: 1 }]],
         [[{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 1 }], [{ kind: 'charger', count: 4 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 1 }]],
-        [[{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 2 }], [{ kind: 'charger', count: 5 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 1 }]],
         [[{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 2 }], [{ kind: 'charger', count: 6 }, { kind: 'shooter', count: 2 }, { kind: 'brute', count: 2 }]],
       ] as MobGroup[][][],
     },
