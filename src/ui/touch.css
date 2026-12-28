@@ -1,0 +1,200 @@
+/* 手機 HUD 與觸控區。固定控制項避開瀏海與系統手勢，只有遊戲區攔截滑動。 */
+body.mobile {
+  --left: max(10px, env(safe-area-inset-left));
+  --right: max(10px, env(safe-area-inset-right));
+  --top: max(8px, env(safe-area-inset-top));
+  --bottom: max(14px, env(safe-area-inset-bottom));
+  --u: clamp(44px, min(12vw, 12dvh), 62px);
+  --ink: #3b3150;
+  --paper: #fffdf8ed;
+  --edge: 2px solid var(--ink);
+  --lift: 0 3px 0 #30234666;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+.mobile #app canvas, #touch { touch-action: none; -webkit-touch-callout: none; }
+.mobile button { touch-action: manipulation; }
+.mobile #help, .mobile #state, .mobile .open-look kbd { display: none; }
+#touch { position: absolute; inset: var(--top) var(--right) var(--bottom) var(--left); }
+#touch button, #touch .slot, #stick {
+  pointer-events: auto;
+  touch-action: none;
+  border: var(--edge);
+  background: var(--paper);
+  box-shadow: var(--lift);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px; font-weight: 800; line-height: 1.1;
+  padding: 0;
+  text-align: center;
+}
+#touch button { border-radius: 15px; }
+#touch-menu { position: absolute; right: 0; top: 0; width: 62px; height: 44px; }
+#touch-menu::before { content: '☰'; margin-right: 4px; }
+#stick {
+  position: absolute; left: calc(.2 * var(--u)); bottom: 0;
+  width: calc(2.6 * var(--u)); aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle, #352c5259 43%, #382c596b 44%, #382c5940 47%);
+  border: 2px solid #fff9; box-shadow: 0 2px 5px #20143552, inset 0 0 0 2px #44396555;
+}
+#stick::before, #stick::after {
+  content: ''; position: absolute; inset: 5% 49%; border-block: 6px solid #fff9;
+}
+#stick::after { transform: rotate(90deg); }
+#stick i {
+  position: absolute; inset: 28%; border-radius: 50%; background: linear-gradient(#fff, #dfd7f4);
+  box-shadow: var(--lift); border: var(--edge); opacity: .9; transition: transform .1s;
+}
+#stick.held i { transition: none; opacity: 1; background: #ffde90; }
+#utility {
+  display: flex; align-items: center; gap: 6px; position: absolute; left: 0; bottom: calc(2.84 * var(--u));
+}
+#utility button { height: var(--u); min-width: var(--u); padding: 0 6px; }
+#utility #touch-lumi { width: calc(1.65 * var(--u)); padding: 0 3px; }
+#utility #touch-swap { width: calc(1.6 * var(--u)); padding: 0 2px; }
+#utility #weapon-alt {
+  display: block; margin-top: 3px; color: #665788; font-size: 10px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#utility #lumi-panel {
+  position: static; background: none; box-shadow: none; padding: 0; border: 0; width: auto;
+}
+#utility .lumi-title, #utility .chip:not(.on), #utility kbd { display: none; }
+#utility .chips { margin: 0; }
+#utility .chip.on {
+  font-size: 12px; padding: 4px 0; border: 0; box-shadow: none; transform: none; white-space: nowrap;
+}
+#utility .bar { margin: 3px 2px 0; height: 5px; border-width: 1px; }
+#utility #touch-rescue { background: #97efb9; }
+#actions {
+  position: absolute; right: 0; bottom: 0;
+  width: calc(var(--u) * 4); height: calc(var(--u) * 2.95);
+  font-size: var(--u);
+}
+#actions button {
+  position: absolute; display: flex; flex-direction: column; justify-content: center; align-items: center;
+  gap: 1px; width: var(--u); height: var(--u); border-radius: 50%;
+  font-size: inherit; line-height: 1;
+}
+#actions button svg {
+  width: 45%; fill: none; stroke: currentColor; stroke-linejoin: round; stroke-linecap: round; stroke-width: 3;
+}
+#actions #touch-attack { width: 1.52em; height: 1.52em; right: .1em; bottom: 0; background: linear-gradient(#fff1ab, #ffc454); }
+#actions #touch-heavy { width: 1.16em; height: 1.16em; right: 0; bottom: 1.68em; background: #ffcfb2f5; }
+#actions #touch-dodge { width: 1.17em; height: 1.17em; right: 1.79em; bottom: .04em; background: #b8f3fff5; }
+#actions #touch-link { width: 1.05em; height: 1.05em; right: 1.46em; bottom: 1.58em; background: #fcd8f7ed; }
+.mobile:has(#res-fill.full) #touch-link { box-shadow: 0 0 0 3px #fff, 0 0 16px 4px #ff8be0; }
+#actions button span { font-size: clamp(11px, .24em, 15px); }
+#actions #touch-attack span { font-size: clamp(13px, .3em, 19px); }
+#actions #skills {
+  inset: auto auto .37em 0; width: 1.13em; flex-direction: column; gap: .14em;
+}
+#touch #skills .slot {
+  flex: none; height: calc(var(--u) * 1.1); border-radius: 32%; display: grid; align-content: center;
+  font-size: clamp(10px, 2.3vw, 12px);
+}
+#actions .slot:nth-child(2) { translate: -18% 0; }
+#actions #skills .icon { font-size: 18px; line-height: 22px; }
+#actions #skills .label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; letter-spacing: -.5px; }
+#actions #skills .key { display: none; }
+#actions #skills .cd { display: grid; place-items: center; font-size: 20px; line-height: 1; }
+#touch #actions .held, #touch #utility .held, #touch-menu:active {
+  filter: brightness(1.12); transform: scale(.92); box-shadow: 0 0 0 3px #fff9;
+}
+
+/* 生命與共鳴、首領、路線圖分佔上緣。 */
+.mobile #player-panel {
+  top: var(--top); left: var(--left); width: clamp(142px, 27vw, 205px);
+  padding: 5px 8px; border-width: 2px; border-radius: 12px; background: var(--paper);
+}
+.mobile #player-panel .name { font-size: 0; height: 0; }
+.mobile #player-panel .name small, .mobile #player-panel .open-look,
+.mobile #weapon-tag, .mobile #res-hint { display: none; }
+.mobile #blade-status { font-size: 10px; line-height: 16px; }
+.mobile #player-panel .weapon { font-size: 12px; line-height: 16px; margin: 0; }
+.mobile #player-panel .bar, .mobile #boss .bar { margin-top: 3px; height: 9px; }
+.mobile #player-panel .bar-label { font-size: 10px; margin-top: 0; line-height: 13px; }
+.mobile #player-panel .bar-label:has(#res-hint) { display: none; }
+.mobile #player-panel .bar:has(#res-fill), .mobile #boss .bar.thin { height: 6px; border-width: 1px; }
+.mobile #enchant {
+  position: absolute; right: 6px; top: 33px; font-size: 10px; padding: 0 3px;
+  height: auto; border: 0; line-height: 13px; pointer-events: none;
+}
+.mobile #player-panel .bar-label:has(#hp-text) { justify-content: flex-start; gap: 4px; }
+.mobile #wave, .mobile #boss {
+  left: 50%; top: var(--top); transform: translateX(-50%); right: auto; width: min(39vw, 410px);
+  font-size: 12px; text-align: center; border-width: 2px; padding: 4px 7px;
+}
+.mobile #boss .title { font-size: 12px; flex-direction: column; align-items: center; }
+.mobile #boss-hint { font-size: 10px; }
+.mobile #forest, .mobile #trial {
+  top: var(--top); right: calc(var(--right) + 70px); bottom: auto; padding: 5px;
+  font-size: 11px; min-width: 0; width: clamp(108px, 17vw, 154px); border-radius: 12px; border-width: 2px;
+}
+.mobile #trial .name, .mobile #trial .nums { font-size: 11px; gap: 2px; justify-content: space-between; letter-spacing: 0; }
+.mobile #trial #trial-stage { font-size: 10px; }
+.mobile #trial #trial-goal, .mobile #forest-goal { font-size: 11px; margin: 1px 0; }
+.mobile #trial small, .mobile #forest small, .mobile #trial.show:not(.exploring) .name { display: none; }
+.mobile #trial.exploring #dungeon-map, .mobile #forest canvas { width: min(100%, 23dvh); margin: 3px auto; }
+.mobile #boss.show ~ #trial { display: none; }
+.mobile #combo { top: auto; bottom: calc(var(--bottom) + 3.1 * var(--u)); right: var(--right); }
+.mobile #combo-num { font-size: 28px; -webkit-text-stroke-width: 4px; }
+.mobile #combo span { font-size: 12px; }
+.mobile #banner, .mobile #banner.link, .mobile #banner.info {
+  font-size: clamp(17px, 3vw, 26px); letter-spacing: 1px; white-space: normal;
+  width: min(58vw, 480px); text-align: center; -webkit-text-stroke-width: 3px;
+}
+.mobile #banner.link { -webkit-text-stroke-width: 0; }
+.mobile #prompt { bottom: calc(var(--bottom) + 3.1 * var(--u)); min-width: 0; width: min(52vw, 280px); padding: 4px; font-size: 13px; }
+.mobile .dmg { font-size: 16px; -webkit-text-stroke-width: 3px; }
+.mobile .dmg-h, .mobile .dmg-b { font-size: 22px; }
+@media (max-width: 610px) {
+  .mobile #wave, .mobile #boss { top: calc(var(--top) + 73px); width: min(86vw, 380px); }
+  .mobile #forest, .mobile #trial { right: var(--right); top: calc(var(--top) + 52px); }
+  .mobile #combo { bottom: calc(var(--bottom) + 4.2 * var(--u)); }
+  .mobile #prompt { bottom: calc(var(--bottom) + 4.4 * var(--u)); width: 72vw; }
+}
+@media (max-height: 425px) and (orientation: landscape) {
+  .mobile #forest, .mobile #trial.exploring {
+    right: calc(var(--right) + 68px); width: min(32vw, 218px);
+    text-align: center; font-size: 11px;
+  }
+  .mobile #forest canvas, .mobile #trial.exploring #dungeon-map {
+    float: right; width: 21dvh; margin: 0 0 0 4px;
+  }
+  .mobile #forest-name { display: none; }
+  .mobile #trial.exploring #trial-stage, .mobile #trial.exploring .nums { display: none; }
+  .mobile #trial.exploring .name { display: block; }
+  .mobile #combo { bottom: calc(var(--bottom) + 3 * var(--u)); }
+  .mobile #prompt { bottom: var(--bottom); width: 29vw; }
+}
+
+/* 面板維持原生滑動，矮螢幕也能捲到最下方的按鈕。 */
+.mobile :is(#camp,#menu,#lobby) { padding: var(--top) var(--right) var(--bottom) var(--left); }
+.mobile :is(#camp,#menu,#lobby) .card, .mobile #travel, .mobile #look {
+  max-height: calc(100dvh - var(--top) - var(--bottom)); max-width: calc(100vw - var(--left) - var(--right));
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.mobile #camp button { min-height: 38px; }
+.mobile #menu .card, .mobile #lobby .card { padding: 14px; }
+.mobile #travel {
+  width: 454px; border: 3px solid var(--ink); border-radius: 20px; background: #fffdf8;
+  color: var(--ink); padding: 0 14px 14px; pointer-events: auto; box-shadow: 0 6px #30234666;
+}
+#travel::backdrop { background: #231c40a6; }
+#travel header { display: flex; justify-content: space-between; align-items: center; }
+#travel > header { position: sticky; z-index: 1; top: 0; background: #fffdf8; padding-block: 10px; font-size: 20px; }
+#travel h3, #travel footer { margin: 12px 0 6px; font-size: 13px; color: #6a5f88; }
+#travel nav { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+#travel nav:last-of-type { grid-template-columns: repeat(3, 1fr); }
+#travel button {
+  color: var(--ink); background: #f4f1fa; border: 2px solid #c9c2dc; border-radius: 12px;
+  font: inherit; font-size: 14px; font-weight: 800; min-height: 44px; padding: 4px;
+}
+#travel > header button { width: 68px; background: #ffe197; border: var(--edge); }
+#travel nav:first-of-type button { background: #d7f4f6; border-color: #92c8cc; }
+#travel #net, #travel #practice { position: static; width: auto; transform: none; white-space: normal; }
+#travel #practice { margin-top: 12px; padding: 8px; box-shadow: none; }
+#travel button:active { background: #ffe197; }
+#travel footer { line-height: 1.6; }

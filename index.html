@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>星風謠 · 戰鬥原型</title>
     <style>
       * { box-sizing: border-box; }
@@ -599,6 +599,41 @@
       </section>
       <div id="prompt" role="status"><span></span><div class="bar thin"><i></i></div></div>
       <button type="button" id="net" tabindex="-1"></button>
+      <div id="touch" hidden>
+        <button id="touch-menu" type="button">選單</button>
+        <div id="stick" aria-label="移動搖桿"><i></i></div>
+        <div id="utility">
+          <button id="touch-lumi" aria-label="切換露米型態"></button>
+          <button id="touch-swap">換武</button>
+          <button id="touch-rescue" hidden>扶起</button>
+        </div>
+        <div id="actions">
+          <button id="touch-attack">
+            <svg viewBox="0 0 32 32"><path d="M10 18 23 5l6-2-2 7-13 12M6 15l11 11M10 22l-6 6m-1-2 3 3"/></svg>
+            <span>普攻</span>
+          </button>
+          <button id="touch-heavy">
+            <svg viewBox="0 0 32 32"><path d="m16 3 4 9 9 4-9 4-4 9-4-9-9-4 9-4ZM5 5l3 3m16 16 3 3"/></svg>
+            <span>重擊</span>
+          </button>
+          <button id="touch-dodge">
+            <svg viewBox="0 0 32 32"><path d="m11 6 9 10-9 10M20 6l9 10-9 10M3 11h5M2 16h10M3 21h5"/></svg>
+            <span>閃避</span>
+          </button>
+          <button id="touch-link">
+            <svg viewBox="0 0 32 32"><path d="m13 12 6-6a5 5 0 0 1 7 7l-6 6m-1 1-6 6a5 5 0 0 1-7-7l6-6m-2 9 12-12"/></svg>
+            <span>聯攜</span>
+          </button>
+        </div>
+      </div>
+      <dialog id="travel" aria-labelledby="travel-title">
+        <header><strong id="travel-title">訓練場</strong><button aria-label="關閉選單">返回</button></header>
+        <nav aria-label="角色與連線"></nav>
+        <h3>單人探索</h3><nav aria-label="單人探索"></nav>
+        <h3>試煉</h3><nav aria-label="試煉"></nav>
+        <h3>訓練</h3><nav aria-label="訓練"></nav>
+        <footer>左手拖曳移動，右手點按出招。按住重擊蓄力，放開攻擊。雙指在場景上捏合或張開可調整鏡頭。</footer>
+      </dialog>
       <div id="camp" role="dialog" aria-modal="true" aria-labelledby="camp-title">
         <div class="card">
           <h2 id="camp-title">營地</h2>

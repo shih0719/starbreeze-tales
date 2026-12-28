@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { T, DEFAULTS, assignDeep } from './tuning';
 import { Input } from './core/input';
+import { TouchControls, useTouch } from './ui/touch';
 import { CameraZoom } from './view/cameraZoom';
 import { TimeCtl } from './core/time';
 import { FixedStep } from './core/loop';
@@ -57,8 +58,9 @@ import { BackgroundTicker } from './core/ticker';
 
 // ───────────── 渲染基礎 ─────────────
 const app = document.getElementById('app')!;
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const mobile = useTouch();
+const renderer = new THREE.WebGLRenderer({ antialias: !mobile });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -70,14 +72,16 @@ scene.background = new THREE.Color(SKY);
 scene.fog = new THREE.Fog(SKY, 45, 110);
 
 // 固定斜視角鏡頭
-const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 300);
+// 直向螢幕放寬視角，讓左右兩側的攻擊預警提早進入畫面。
+const cameraFov = () => mobile ? 34 * THREE.MathUtils.clamp(window.innerHeight / window.innerWidth, 1, 1.65) : 34;
+const camera = new THREE.PerspectiveCamera(cameraFov(), window.innerWidth / window.innerHeight, 0.1, 300);
 const CAM_OFFSET = new THREE.Vector3(0, 12, 15.5);
 const playerZoom = new CameraZoom();
 
 scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x9bc27a, 1.5));
 const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.setScalar(mobile ? 1024 : 2048);
 sun.shadow.camera.left = -18;
 sun.shadow.camera.right = 18;
 sun.shadow.camera.top = 18;
@@ -150,6 +154,7 @@ attachPresentation({
 
 const input = new Input(renderer.domElement, () => sfx.unlock());
 const practice = new PracticePanel(() => sfx.unlock());
+const touch = mobile ? new TouchControls(input, world, renderer.domElement, () => sfx.unlock(), delta => playerZoom.scroll(delta)) : null;
 
 /** 讓畫面物件與邏輯層的清單一致：新出現的建立、消失的釋放 */
 function syncViews<S, V extends { dispose(): void }>(sims: readonly S[], views: Map<S, V>, create: (s: S) => V): void {
@@ -263,6 +268,7 @@ function hostOnly(): boolean {
 
 /** 關閉選單與營地；營地關閉時可能會再打開選單，所以選單要關兩次 */
 function closePanels(): void {
+  touch?.close();
   appearance.close();
   menu.close();
   camp.close();
@@ -568,8 +574,10 @@ function updatePrompt(): void {
   else if (player.state === 'down') {
     if (mate.state === 'rescue') hud.setPrompt(`${name} 正在扶起你`, done(mate.t));
     else hud.setPrompt(mate.alive ? `倒下了・等 ${name} 來扶起` : '全員倒下了');
-  } else if (mate.state === 'down') hud.setPrompt(player.fallenMate ? `按住 H 扶起 ${name}` : `${name} 倒下了，靠近後按住 H 扶起`);
-  else hud.setPrompt('');
+  } else if (mate.state === 'down') {
+    const key = mobile ? '「扶起」' : ' H ';
+    hud.setPrompt(player.fallenMate ? `按住${key}救援 ${name}` : `${name} 倒下了，靠近後按住${key}救援`);
+  } else hud.setPrompt('');
 }
 
 function resetAll(): void {
@@ -589,7 +597,7 @@ if (loaded.status === 'broken') hud.banner('存檔讀不出來，已另外備份
 else if (loaded.status === 'unavailable') hud.banner('瀏覽器不允許存檔，進度不會保留', 'info');
 
 // ───────────── 調整面板 ─────────────
-const gui = import.meta.env.DEV ? createTuningPanel() : null;
+const gui = import.meta.env.DEV && !mobile ? createTuningPanel() : null;
 
 function createTuningPanel(): GUI {
   const gui = new GUI({ title: '手感調整' });
@@ -898,15 +906,19 @@ function loopFrame(): void {
   frame();
 }
 
+function panelOpen(): boolean {
+  return appearance.open || menu.open || camp.open || lobby.open || loadingMap;
+}
+
 function frame(): void {
   const now = performance.now();
   const realDt = Math.min((now - lastT) / 1000, 0.1);
   lastT = now;
 
   input.poll();
-  if (input.consumeAppearance() && !menu.open && !lobby.open && !loadingMap) appearance.show();
+  if (input.consumeAppearance() && !menu.open && !lobby.open && !loadingMap && !touch?.open) appearance.show();
   // 選單開著時，邏輯暫停，按鍵只操作選單。連線時不能暫停，只是角色不動
-  const paused = appearance.open || menu.open || camp.open || lobby.open || loadingMap;
+  const paused = panelOpen() || !!touch?.open;
   if (appearance.open) {
     if (input.sampleMenu().back) appearance.close();
   } else if (camp.open) camp.update(input.sampleMenu(), document.hidden ? 0 : realDt);
@@ -943,7 +955,7 @@ function frame(): void {
 
   // 邏輯：固定 60Hz；子彈時間透過縮短餵進去的時間達成
   const session = lobby.session;
-  const covered = paused || menu.open || camp.open || lobby.open || loadingMap;
+  const covered = paused || panelOpen();
   const frozen = covered && !coop();
   if (covered) input.sampleMenu(); // 丟掉選單開著時的按鍵
   // 房間裡只有自己而且暫停時，仍要推進連線（等待回應的倒數等）
@@ -957,7 +969,10 @@ function frame(): void {
   });
   // 只推進連線而世界停住時，畫面固定在最後的位置
   const alpha = frozen && session ? 1 : step;
-  practice.update(covered || session ? undefined : trainingDummy(world));
+  // 這一步可能剛觸發結算。訓練場的觸控選單開著時仍要能選木樁招式。
+  const blocked = panelOpen();
+  touch?.update(blocked, !!player.fallenMate || player.state === 'rescue');
+  practice.update(blocked || session ? undefined : trainingDummy(world));
   updatePrompt();
   lobby.update();
 
@@ -1020,7 +1035,7 @@ function frame(): void {
 
   hud.setBlade(player.blade);
   const spare = weaponFor(player.loadout.hands[player.hand ? 0 : 1]).name;
-  hud.setWeapon(player.weapon.name, player.weapon.tag, player.swapCd > 0 ? `${spare}・${player.swapCd.toFixed(1)}s` : `Q 換${spare}`);
+  hud.setWeapon(player.weapon.name, player.weapon.tag, player.swapCd > 0 ? `${spare}・${player.swapCd.toFixed(1)}s` : mobile ? spare : `Q 換${spare}`);
   hud.setPlayer(player.hp, player.maxHp, player.resonance, player.stats.maxResonance);
   const en = player.loadout.enchant;
   hud.setSkills(
@@ -1049,6 +1064,7 @@ loopFrame();
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
+  camera.fov = cameraFov();
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });

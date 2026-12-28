@@ -60,7 +60,7 @@ export class PracticePanel {
       : a ? names[a.kind] + (a.warning ? ' · 預警' : a.active < 1 ? ' · 出招' : ' · 歸位')
       : d.mode === 'off' || d.mode === 'normal' ? names[d.mode]
       : !d.targetId ? '請靠近木樁' : names[d.mode] + ' · 準備';
-    const hint = a ? hints[a.kind] : '點選單招可重複練習，R 重置場地';
+    const hint = a ? hints[a.kind] : '點選單招可重複練習，重置場地可恢復一般木樁';
     if (this.status.textContent !== status) this.status.textContent = status;
     if (this.hint.textContent !== hint) this.hint.textContent = hint;
   }

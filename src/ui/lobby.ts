@@ -260,7 +260,7 @@ export class Lobby {
   /** 每幀更新狀態列 */
   update(): void {
     const s = this.session;
-    let text = '👥 兩人連線（O）';
+    let text = document.body.classList.contains('mobile') ? '兩人連線' : '👥 兩人連線（O）';
     if (this.busy) text = '連線中…';
     else if (s && !s.playing) text = `房間 ${this.code}・等待朋友`;
     else if (s) text = s.quiet ? '⚠ 等待對方回應…' : `房間 ${this.code}${s.rtt === null ? '' : `・延遲 ${Math.round(s.rtt)} ms`}`;

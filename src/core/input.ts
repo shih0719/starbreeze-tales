@@ -2,13 +2,16 @@ import type { Exploration } from '../sim/forest';
 import type { PlayerInput } from '../sim/world';
 import type { TrialKind } from '../sim/trial';
 
-// 鍵鼠與手把輸入。所有按鍵轉成字串代碼，手把按鈕為 'Pad<index>'（標準配置）。
+// 鍵鼠、觸控與手把輸入。所有按鍵轉成字串代碼，手把按鈕為 'Pad<index>'（標準配置）。
 // 每個邏輯步呼叫一次 sample() 取得純資料的 PlayerInput；
 // 「按下」類輸入會累積到下一次 sample()，高更新率螢幕上一幀沒有邏輯步時也不會遺失。
 
-const ATTACK = ['KeyJ', 'Mouse0', 'Pad2'];
-const HEAVY = ['KeyK', 'Mouse2', 'Pad3'];
-const DODGE = ['Space', 'ShiftLeft', 'ShiftRight', 'KeyL', 'Pad0'];
+export type TouchAction = 'attack' | 'heavy' | 'dodge' | 'swap' | 'lumi' | 'skill1' | 'skill2' | 'rescue' | 'link';
+export type TouchCommand = Exploration | TrialKind | 'pause' | 'camp' | 'reset' | 'waves' | 'boss';
+
+const ATTACK = ['KeyJ', 'Mouse0', 'Pad2', 'touch:attack'];
+const HEAVY = ['KeyK', 'Mouse2', 'Pad3', 'touch:heavy'];
+const DODGE = ['Space', 'ShiftLeft', 'ShiftRight', 'KeyL', 'Pad0', 'touch:dodge'];
 const RESET = ['KeyR', 'Pad9'];
 const WAVES = ['KeyT', 'Pad8'];
 const BOSS = ['KeyB', 'Pad10'];
@@ -17,7 +20,7 @@ const TRIAL = ['KeyG', 'Pad11'];
 const ORBIT = ['Pad5'];
 const DUNGEON = ['KeyN'];
 /** 切換主副手武器 */
-const SWAP = ['KeyQ', 'Pad4'];
+const SWAP = ['KeyQ', 'Pad4', 'touch:swap'];
 const MENU_UP = ['ArrowUp', 'KeyW', 'Pad12'];
 const MENU_DOWN = ['ArrowDown', 'KeyS', 'Pad13'];
 const MENU_LEFT = ['ArrowLeft', 'KeyA', 'Pad14'];
@@ -28,18 +31,18 @@ const LUMI_FORMS = [
   ['KeyX', 'Pad12'],
   ['KeyC', 'Pad15'],
 ];
-const LUMI_CYCLE = ['KeyF'];
+const LUMI_CYCLE = ['KeyF', 'touch:lumi'];
 /** 武技紋章：技能格 1、2（滑鼠側鍵也可以） */
-const SKILL1 = ['KeyU', 'Mouse3', 'Pad6'];
-const SKILL2 = ['KeyI', 'Mouse4', 'Pad1'];
+const SKILL1 = ['KeyU', 'Mouse3', 'Pad6', 'touch:skill1'];
+const SKILL2 = ['KeyI', 'Mouse4', 'Pad1', 'touch:skill2'];
 /** 訓練場：開關營地 */
 const CAMP = ['Tab', 'Pad13'];
 /** 開關連線大廳 */
 const LOBBY = ['KeyO'];
 const MENU_BACK = ['Tab', 'Escape', 'Pad1'];
 /** 扶起倒下的隊友（按住）。手把與重擊同一顆，身邊有人倒下時才算救援 */
-const RESCUE = ['KeyH', 'Pad3'];
-const LINK = ['KeyV', 'Mouse1', 'Pad7'];
+const RESCUE = ['KeyH', 'Pad3', 'touch:rescue'];
+const LINK = ['KeyV', 'Mouse1', 'Pad7', 'touch:link'];
 const PREVENT = ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 function isTyping(t: EventTarget | null): boolean {
@@ -72,6 +75,8 @@ export class Input {
   private padPrev: boolean[] = [];
   private padX = 0;
   private padZ = 0;
+  private touchX = 0;
+  private touchZ = 0;
 
   constructor(canvas: HTMLElement, onInteract: () => void) {
     window.addEventListener('keydown', (e) => {
@@ -124,6 +129,35 @@ export class Input {
 
   private release(code: string): void {
     this.down.delete(code);
+  }
+
+  touchMove(x: number, z: number): void {
+    this.touchX = x;
+    this.touchZ = z;
+  }
+
+  touchButton(action: TouchAction, held: boolean): void {
+    const code = 'touch:' + action;
+    if (held) this.press(code);
+    else this.release(code);
+  }
+
+  clearTouch(): void {
+    this.touchMove(0, 0);
+    for (const keys of [this.down, this.pressed]) {
+      for (const key of keys) if (key.startsWith('touch:')) keys.delete(key);
+    }
+  }
+
+  touchCommand(cmd: TouchCommand): void {
+    switch (cmd) {
+      case 'forest': case 'frost': this.forestFlag = cmd; break;
+      case 'camp': this.campFlag = true; break;
+      case 'reset': this.resetFlag = true; break;
+      case 'waves': this.wavesFlag = true; break;
+      case 'boss': this.bossFlag = true; break;
+      default: this.trialKey = cmd;
+    }
   }
 
   /** 每幀呼叫一次，讀取手把狀態 */
@@ -236,8 +270,8 @@ export class Input {
     if (d.has('KeyD') || d.has('ArrowRight')) x += 1;
     if (d.has('KeyW') || d.has('ArrowUp')) z -= 1;
     if (d.has('KeyS') || d.has('ArrowDown')) z += 1;
-    x += this.padX;
-    z += this.padZ;
+    x += this.padX + this.touchX;
+    z += this.padZ + this.touchZ;
     const len = Math.hypot(x, z);
     if (len > 1) {
       x /= len;
