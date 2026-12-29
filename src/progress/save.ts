@@ -1,5 +1,8 @@
+import { forestIds } from './equipment';
+import { CHESTS } from '../sim/forest';
 import { unlocked, type Difficulty, type Major } from '../sim/wilderness/roster';
-import { gainExperience, validWin, newSave, planDiscovery, readSave, type SaveData } from './profile';
+import { makeFixed } from "./smith";
+import { Profile, gainExperience, validWin, newSave, planDiscovery, readSave, type SaveData } from './profile';
 import type { Exploration, SiteId } from '../sim/forest';
 
 const KEY = 'starbreeze-tales.save';
@@ -50,7 +53,7 @@ export function loadSave(store: Store = browserStore): { data: SaveData; status:
     raw = null;
   }
   const version = raw && typeof raw === 'object' && 'v' in raw ? raw.v : undefined;
-  if (typeof version === 'number' && ![1, 2, 3, 4].includes(version)) return locked('unknown');
+  if (typeof version === 'number' && ![1, 2, 3, 4, 5].includes(version)) return locked('unknown');
   const data = readSave(raw);
   if (!data) {
     try {
@@ -94,7 +97,7 @@ export function writeSave(data: SaveData, store: Store = browserStore): boolean 
   return !sessions.get(data)?.pending && persist(data, data, store);
 }
 
-export function commitMilestone(data: SaveData, level: Difficulty, result: Major | 'cave', store: Store = browserStore) {
+export function commitMilestone(data: SaveData, level: Difficulty, result: Major | 'cave', store: Store = browserStore, seed?:number) {
   const session = sessions.get(data);
   const pending = session?.pending;
   const key = level + '/' + result;
@@ -110,9 +113,10 @@ export function commitMilestone(data: SaveData, level: Difficulty, result: Major
     Object.assign(next, gainExperience(data, (guardian ? 100 : 60) + (first ? bonus : 0)));
     if (first) {
       next.forestWins = [...data.forestWins, key];
-      if (guardian) next.pendingDust = Math.min(Number.MAX_SAFE_INTEGER, data.pendingDust + 200);
+      if (guardian) next.dust = Math.min(Number.MAX_SAFE_INTEGER, data.dust + 200);
     }
   }
+  if(result!=='cave' && seed!==undefined) loot(next,level,1,1,seed);
   if (!persist(data,next,store)) {
     sessions.set(data,{ expected:session?.expected ?? null, pending:{kind:'milestone',key} });
     return false;
@@ -124,10 +128,12 @@ export function commitMilestone(data: SaveData, level: Difficulty, result: Major
 type DiscoveryResult = { ok: true; discovered: boolean; xp: number; dust: number } | { ok: false };
 
 /** 本趟名冊去重，同一邏輯步的多殺合併成一筆。 */
-export function commitKills(data: SaveData, count: number, store: Store = browserStore, wins: string[] = [], bonus = 0): boolean {
+export function commitKills(data: SaveData, count: number, store: Store = browserStore, wins: string[] = [], bonus = 0, drop?:{level:Difficulty;seed:number;id:number}): boolean {
   const session = sessions.get(data);
   const pending = session?.pending;
-  const receipt = JSON.stringify([wins, bonus]);
+  if(drop && (drop.id!==data.lootId || !unlocked(data.forestWins,drop.level) ||
+      wins.some(key=>!key.startsWith(drop.level+'/')))) return false;
+  const receipt = JSON.stringify([wins, bonus,drop]);
   if (wins.some(key => /\/(guardian|fenris)$/.test(key)) || !wins.every(validWin) || wins.length > count || new Set(wins).size !== wins.length ||
       !Number.isSafeInteger(bonus) || bonus < 0 || bonus > count * 3) return false;
   if (session?.locked || !Number.isSafeInteger(count) || count <= 0 ||
@@ -139,9 +145,10 @@ export function commitKills(data: SaveData, count: number, store: Store = browse
   const next = {
     ...data, forestWins: [...data.forestWins, ...first],
     ...gainExperience(data, baseXp + firstXp),
-    pendingDust: Math.min(Number.MAX_SAFE_INTEGER, data.pendingDust + first.length * 40 + bonus),
-    pendingMaterials: Math.min(Number.MAX_SAFE_INTEGER, data.pendingMaterials + first.length * 4),
+    dust: Math.min(Number.MAX_SAFE_INTEGER, data.dust + first.length * 40 + bonus),
+    materials: Math.min(Number.MAX_SAFE_INTEGER, data.materials + first.length * 4),
   };
+  if(drop){ next.lootId++; loot(next,drop.level,count,wins.length,drop.seed); }
   if (!persist(data, next, store)) {
     sessions.set(data, { expected: session?.expected ?? null, pending: { kind: 'kills', count, receipt } });
     return false;
@@ -172,4 +179,76 @@ export function commitDiscovery(data: SaveData, kind: Exploration, id: SiteId, s
 export function cancelDiscovery(data: SaveData): void {
   const session = sessions.get(data);
   if (session) delete session.pending;
+}
+
+const itemLevel = {normal:10,hard:20,nightmare:30};
+function award(data:SaveData,id:string,level:number) {
+  if(data.collection[id]>=level) { data.materials++; return; }
+  data.collection[id]=level;
+  for(const build of data.presets) build.equipment?.forEach((p,i)=>{
+    if(p?.level && p.set+i===id) p.level=level;
+  });
+}
+
+// 在待寫入的副本上發獎，失敗重試沿用同一亂數起點。
+function loot(next:SaveData,difficulty:Difficulty,count:number,named:number,seed:number) {
+  const roll=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+  next.presets=structuredClone(next.presets);
+  next.collection={...next.collection};
+  next.workshop={...next.workshop,stock:[...next.workshop.stock]};
+  for(let i=0;i<count;i++){
+    const rare=i<named;
+    if(roll()<(rare?0.8:0.12)) next.dust+=rare?5:1;
+    if(roll()<(rare?1:0.2)) next.workshop.stock[Math.floor(roll()*4)]++;
+    if(roll()<(rare?0.65:0.08)){
+      const pool=rare && roll()<0.7 ? ['ember2','ember3','grove0','grove1'] : forestIds;
+      award(next,pool[Math.floor(roll()*pool.length)],itemLevel[difficulty]);
+    }
+  }
+}
+
+export function commitChest(data:SaveData,difficulty:Difficulty,id:string,store:Store=browserStore){
+  const key=difficulty+'/'+id;
+  if(sessions.get(data)?.pending || !CHESTS.some(c=>c.id===id) || data.opened.includes(key) ||
+    !unlocked(data.forestWins,difficulty)) return false;
+  const level=itemLevel[difficulty];
+  const missing=forestIds.filter(k=>!(data.collection[k]>=level));
+  const remaining=CHESTS.filter(c=>!data.opened.includes(difficulty+'/'+c.id)).length;
+  const next=structuredClone(data);
+  Object.assign(next,gainExperience(next,40));
+  next.opened.push(key);
+  next.dust+=40;
+  next.materials++;
+  next.workshop.stock=next.workshop.stock.map(n=>n+1);
+  for(const k of missing.slice(0,Math.ceil(missing.length/remaining))) award(next,k,level);
+  if(!persist(data,next,store)) return false;
+  Object.assign(data,next);
+  return true;
+}
+
+export function commitMap(data:SaveData,change:number[]|'event',store:Store=browserStore){
+  if(sessions.get(data)?.pending) return false;
+  const next=change==='event'?{...data,...gainExperience(data,20),dust:data.dust+10}
+    :{...data,fog:[...new Set([...data.fog,...change])]};
+  if(!persist(data,next,store)) return false;
+  Object.assign(data,next);
+  return true;
+}
+
+type Order = {kind:'forge'; slot:number; rank:number} | {kind:'halo'} | {kind:'weapon'; recipe:number[];level:number};
+export function purchase(data:SaveData,id:number,order:Order,store:Store=browserStore){
+  if(id!==data.purchaseId || sessions.get(data)?.pending) return '交易已過期';
+  const next=structuredClone(data);
+  const profile=new Profile(next);
+  if(order.kind==='weapon'){
+    const item=makeFixed(next,order.recipe);
+    if(!item||item.level!==order.level) return '已持有、進度變更或資源不足';
+  }else{
+    const error=order.kind==='halo'?profile.unlockHalo():profile.forge(order.slot,1,order.rank);
+    if(error) return error;
+  }
+  next.purchaseId++;
+  if(!persist(data,next,store)) return '存檔失敗，未扣款';
+  Object.assign(data,next);
+  return '';
 }

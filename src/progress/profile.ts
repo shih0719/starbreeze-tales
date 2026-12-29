@@ -1,7 +1,7 @@
 import { recoverTree, treeError, levelFor, xpPerLevel, spent, type Talent } from './talents';
 import { T, type CrestId } from '../tuning';
-import { emptyEquipment, forgeBudget, validEquipment, sets, slots, type SetId } from './equipment';
-import { FOREST_DUST, MAPS, type Exploration, type SiteId } from '../sim/forest';
+import { emptyEquipment, forestIds, validEquipment, sets, slots, type SetId } from './equipment';
+import { CHESTS, FOREST_DUST, MAPS, type Exploration, type SiteId } from '../sim/forest';
 import type { TrialKind } from '../sim/trial';
 import { copyItem, newWorkshop, readWorkshop, type Treasure, type Workshop } from './smith';
 import { CREST_IDS, ENCHANT_IDS, cloneLoadout, defaultHands, type Hand, type Loadout } from './build';
@@ -15,7 +15,7 @@ export function validWin(key: unknown): key is string {
 }
 
 export interface SaveData {
-  v: 4;
+  v: 5;
   /** 舊角色來源標記，起始經驗僅在升版時折算。 */
   legacyCharacter: boolean;
   /** 尚未領取舊版森林祭壇獎勵；與 v3 的祭壇地標獨立。 */
@@ -24,9 +24,14 @@ export interface SaveData {
   experience: number;
   forestWins: string[];
   caveUnlocked: boolean;
-  pendingDust: number;
-  pendingMaterials: number;
-  /** 累積星塵，P8 前仍用於裝備強化額度 */
+  materials: number;
+  ranks: number[];
+  collection: Record<string,number>;
+  opened: string[];
+  lootId:number;
+  purchaseId:number;
+  halo: boolean;
+  fog:number[];
   dust: number;
   /** 還沒用掉的齒輪核心 */
   gears: number;
@@ -50,10 +55,10 @@ const defaultFree = (preferred: readonly (CrestId | null)[]) =>
 /** 三種方向的起始配置，只用到一開始就有的紋章 */
 export function newSave(): SaveData {
   return {
-    v: 4,
+    v: 5,
     legacyCharacter: false,
     legacyShrinePending: false,
-    experience: 0, forestWins: [], caveUnlocked:false, pendingDust: 0, pendingMaterials: 0,
+    experience: 0, forestWins: [], caveUnlocked:false, materials:0, ranks:slots.map(()=>0), collection:{}, opened:[], lootId:0, purchaseId:0, halo:false, fog:[],
     dust: 0,
     gears: 0,
     workshop: newWorkshop(),
@@ -93,7 +98,7 @@ const oldGrowth = {
   forge: (dust: number) => Math.min(12, 2 + Math.floor(dust / 40)),
 };
 
-function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, fallback: Loadout, shop: Workshop, legacy: boolean, level: number): Loadout {
+function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, fallback: Loadout, shop: Workshop, legacy: boolean, level: number, current:boolean): Loadout {
   if (!isObj(raw)) return {...cloneLoadout(fallback),level};
   const pick = (v: unknown): CrestId | null => unlocked.find((c) => c === v) ?? null;
   const itemOf = (ref: unknown) => isObj(ref) ? shop.items.find(t => t.id === ref.id) : undefined;
@@ -129,7 +134,7 @@ function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, f
   };
   const tree = recoverTree(raw.talents, level);
   if (tree) out.talents = tree;
-  if (validEquipment(raw.equipment, oldGrowth.forge(dust))) out.equipment = raw.equipment.map(p => p && { ...p });
+  if (validEquipment(raw.equipment, current ? undefined : oldGrowth.forge(dust))) out.equipment = raw.equipment.map(p => p && { ...p });
   // 配置只依編號從收藏還原，避免同件物品在三套配置中出現相異詞綴。
   const relic = itemOf(raw.relic);
   if (relic?.kind === 'relic') out.relic = copyItem(relic);
@@ -138,9 +143,10 @@ function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, f
 
 /** 把讀到的內容整理成合法存檔；完全不是存檔時回傳 null */
 export function readSave(raw: unknown): SaveData | null {
-  if (!isObj(raw) || (raw.v !== 1 && raw.v !== 2 && raw.v !== 3 && raw.v !== 4)) return null;
-  const modern = raw.v === 3 || raw.v === 4;
-  const earned = raw.v === 4 ? raw.experience : raw.xp;
+  if (!isObj(raw) || (raw.v !== 1 && raw.v !== 2 && raw.v !== 3 && raw.v !== 4 && raw.v !== 5)) return null;
+  const current = raw.v === 5;
+  const modern = current || raw.v === 3 || raw.v === 4;
+  const earned = current || raw.v === 4 ? raw.experience : raw.xp;
   if (modern && (typeof raw.legacyCharacter !== 'boolean' || typeof raw.legacyShrinePending !== 'boolean'
     || !Array.isArray(raw.forest) || !Array.isArray(raw.frost) || !Number.isSafeInteger(earned))) return null;
   const legacy = raw.v === 1;
@@ -158,7 +164,7 @@ export function readSave(raw: unknown): SaveData | null {
   };
   const forest = discoveries('forest');
   const legacyCharacter = !modern || raw.legacyCharacter === true;
-  const initial = raw.v !== 4 && legacyCharacter ? (oldGrowth.talents(dust) - 1) * xpPerLevel : 0;
+  const initial = !current && raw.v !== 4 && legacyCharacter ? (oldGrowth.talents(dust) - 1) * xpPerLevel : 0;
   const experience = count(initial + (modern ? count(earned) : 0));
   // 舊存檔的武器是全角色共用，第一次讀取時沿用到每一組配置。
   const legacyWeapon = count(raw.weapon, T.weapons.length - 1);
@@ -168,21 +174,43 @@ export function readSave(raw: unknown): SaveData | null {
     ? { time: b.time, stars: count(b.stars, 3) } : null;
   // 鐵壁架改為直接解鎖，v1 花過的核心退還一次
   const refund = legacy && owned.includes('guard') ? oldGrowth.guardRefund : 0;
+  const builds = base.presets.map((d,i)=>readLoadout(presets[i],crests,dust,
+    legacy ? {...d,hands:defaultHands(legacyWeapon)} : d,workshop,legacy,levelFor(experience),current));
+  const ranks = slots.map((_,i)=> current ? count(Array.isArray(raw.ranks) && raw.ranks[i],5)
+    : Math.max(...builds.map(b=>b.equipment?.[i]?.rank??0)));
+  const collection:Record<string,number> = {};
+  if(current && isObj(raw.collection)) for(const id of forestIds) {
+    const level=raw.collection[id];
+    if(level===10 || level===20 || level===30) collection[id]=level;
+  }
+  for(const b of builds) b.equipment?.forEach((p,i)=>{
+    if(!p) return;
+    p.rank=ranks[i];
+    if(p.level){
+      const ownedLevel=collection[p.set+i];
+      if(ownedLevel) p.level=ownedLevel;
+      else b.equipment![i]=null;
+    }
+  });
+  const opened = current && Array.isArray(raw.opened) ? [...new Set(raw.opened.filter(k=>typeof k==='string' &&
+    CHESTS.some(c=>['normal','hard','nightmare'].some(d=>k===d+'/'+c.id))))] : [];
   return {
-    v: 4,
+    v: 5,
     legacyCharacter,
     legacyShrinePending: modern ? legacyCharacter && raw.legacyShrinePending === true : !forest.includes('shrine'),
     caveUnlocked: modern && raw.caveUnlocked === true,
     forestWins: modern && Array.isArray(raw.forestWins) ? [...new Set(raw.forestWins.filter(validWin))] : [],
-    pendingDust: modern ? count(raw.pendingDust) : 0,
-    pendingMaterials: modern ? count(raw.pendingMaterials) : 0,
+    fog:current && Array.isArray(raw.fog)?[...new Set(raw.fog.filter(n=>Number.isInteger(n)&&n>=0&&n<729))]:[],
+    lootId:current?count(raw.lootId):0,
+    purchaseId:current?count(raw.purchaseId):0,
+    ranks, collection, opened, halo:current && raw.halo===true,
+    materials:current ? count(raw.materials) : modern ? count(raw.pendingMaterials):0,
     experience,
-    dust,
+    dust:count(dust+(!current && modern ? count(raw.pendingDust):0)),
     gears: count(raw.gears, Number.MAX_SAFE_INTEGER - refund) + refund,
     crests,
     workshop,
-    presets: base.presets.map((d, i) => readLoadout(presets[i], crests, dust,
-      legacy ? { ...d, hands: defaultHands(legacyWeapon) } : d, workshop, legacy, levelFor(experience))),
+    presets:builds,
     active: count(raw.active, PRESET_COUNT - 1),
     lumi: count(raw.lumi, 2),
     forest,
@@ -287,26 +315,35 @@ export class Profile {
     this.loadout.enchant = id;
   }
 
-  equip(slot: number, set: SetId | null): void {
+  equip(slot: number, set: SetId | null, forest=false): void {
     if (!Number.isInteger(slot) || !slots[slot] || (set !== null && !sets.includes(set))) return;
     const gear = this.loadout.equipment ??= emptyEquipment();
-    gear[slot] = set && { set, rank: gear[slot]?.rank ?? 0 };
+    const level=set && this.data.collection[set+slot];
+    if(forest && !level) return;
+    gear[slot] = set && { set, rank:this.data.ranks[slot], ...(forest && level && {level}) };
   }
 
-  forge(slot: number, delta: 1 | -1): string {
-    if (!Number.isInteger(slot) || !slots[slot]) return '無效的部位';
-    const gear = this.loadout.equipment;
-    const p = gear?.[slot];
-    if (!gear || !p) return '請先穿戴裝備';
-    const next = gear.slice();
-    next[slot] = { ...p, rank: p.rank + delta };
-    if (!validEquipment(next, forgeBudget(this.data.dust))) return delta < 0 ? '已是基礎等級' : '已達上限或強化點不足';
-    this.loadout.equipment = next;
+  forge(slot:number, delta:1|-1, expected=this.data.ranks[slot]):string {
+    const data=this.data;
+    if(!Number.isInteger(slot)||!slots[slot]||delta!==1||expected!==data.ranks[slot]||expected>=5) return '無法強化';
+    const cost=expected+1;
+    if(data.dust<20*cost||data.materials<cost) return '星塵或素材不足';
+    data.dust-=20*cost;
+    data.materials-=cost;
+    data.ranks[slot]=cost;
+    for(const b of data.presets) {
+      const piece=b.equipment?.[slot];
+      if(piece) piece.rank=cost;
+    }
     return '';
   }
 
-  resetForge(): void {
-    for (const p of this.loadout.equipment ?? []) if (p) p.rank = 0;
+  unlockHalo() {
+    if(this.data.halo) return '已解鎖';
+    if(this.data.dust<60) return '星塵不足';
+    this.data.dust-=60;
+    this.data.halo=true;
+    return '';
   }
 
   changeTalent(id: Talent, delta: 1 | -1): string {

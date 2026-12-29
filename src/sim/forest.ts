@@ -1,3 +1,4 @@
+import { ForestEvents } from './wilderness/events';
 import { MajorBoss } from './wilderness/major';
 import { bosses, type Major } from './wilderness/roster';
 import { BELLS, FROST_SITES, LANDING, confineFrost } from './frost';
@@ -34,7 +35,7 @@ export type Site = Circle & { name: string };
 export const GLADES = ['mushroom', 'arch', 'crystal'] as const;
 export const FOREST_DUST = 20;
 
-// 固定箱位先預留接近範圍，開箱與獎勵由後續階段處理。
+// 箱位 ID 同時用於探索度、地圖與領取紀錄。
 export const CHESTS = [
   { id: 'wolves', x: -31, z: 29, r: 1.5 },
   { id: 'mushroom', x: -21, z: -4, r: 1.5 },
@@ -152,6 +153,12 @@ export const MAPS: Record<Exploration, ExplorationMap> = {
 type Visit = (kind: Exploration, id: SiteId) => { ok: true; dust: number } | { ok: false };
 interface ExplorationOptions {
   caveUnlocked?: boolean;
+  opened?: string[];
+  eventReward?:()=>boolean;
+  eventRandom?:()=>number;
+  fog?:number[];
+  reveal?:(cells:number[])=>boolean;
+  openChest?: (id:string)=>boolean;
   commitMilestone?: (level: Difficulty, result: Major | 'cave') => boolean;
   legacyShrinePending?: boolean;
   commit?: Visit;
@@ -162,10 +169,11 @@ interface ExplorationOptions {
 
 const forestSites: readonly SiteId[] = [...GLADES, 'shrine'];
 
-export function forestExploration(found: readonly SiteId[], wins: readonly string[] = []): number {
+export const fogCell=(p:Vec2)=>Math.floor((p.x+54)/4)+27*Math.floor((p.z+54)/4);
+export function forestExploration(found: readonly SiteId[], wins: readonly string[] = [], opened:readonly string[]=[]): number {
   const unique = new Set(wins.map(key => key.split('/')[1]));
   const major = (unique.delete('guardian') ? 15 : 0) + (unique.delete('fenris') ? 10 : 0);
-  return major + (forestSites.filter(id => found.includes(id)).length + unique.size) * 5;
+  return major + (forestSites.filter(id => found.includes(id)).length + unique.size) * 5 + CHESTS.filter(c=>opened.some(k=>k.endsWith("/"+c.id))).length * 6;
 }
 
 export const blessings = {
@@ -363,9 +371,34 @@ export class ForestSim {
     this.world.bus.emit('forestRecovery',{kind:'revive',remaining:run.revives});
   }
 
+  events?:ForestEvents;
+  fog=new Set<number>();
+  private reveal?:ExplorationOptions['reveal'];
+  private lastCell=-1;
+  private explore(pos:Vec2){
+    const cell=fogCell(pos);
+    if(cell===this.lastCell) return;
+    const added:number[]=[];
+    for(let z=-2;z<=2;z++) for(let x=-2;x<=2;x++){
+      const col=cell%27+x,row=Math.floor(cell/27)+z;
+      const id=col+27*row;
+      if(col>=0&&col<27&&row>=0&&row<27&&x*x+z*z<=5&&!this.fog.has(id)) added.push(id);
+    }
+    if(!added.length || !this.reveal || this.reveal(added)){
+      for(const id of added)this.fog.add(id);
+      this.lastCell=cell;
+    }
+  }
+  opened = new Set<string>();
+  private openChest?: ExplorationOptions['openChest'];
+  get nearbyChest() {
+    return CHESTS.find(c=>!this.opened.has(c.id) && inCircle(this.world.players[0].pos,c));
+  }
+
   get interactionTarget() {
     const p = this.world.players[0];
     if (!this.run || this.saveBlocked || !p.alive || this.battle || p.state === 'link' || p.state === 'skill') return null;
+    if (this.openChest && this.nearbyChest) return '寶箱';
     if (!this.checkpoint && dist(p.pos,STONE) <= 2.4) return '石碑';
     if (inCircle(p.pos,SITES.shrine)) return '祭壇';
     const id = this.awakened && inCircle(p.pos,TREE_COURT) ? 'guardian'
@@ -375,6 +408,11 @@ export class ForestSim {
 
   interact(expected = this.interactionTarget) {
     if (!expected || expected !== this.interactionTarget || !this.run) return;
+    if(expected==='寶箱') {
+      const chest=this.nearbyChest;
+      if(chest && this.openChest?.(chest.id)) this.opened.add(chest.id);
+      return;
+    }
     if (expected === '石碑') {
       this.run.checkpoint = true;
       this.run.potions = 3;
@@ -382,7 +420,7 @@ export class ForestSim {
       this.world.bus.emit('forestRecovery',{kind:'supply',remaining:this.revives});
       return;
     }
-    if (expected !== '祭壇') return this.run.begin(expected);
+    if (expected !== '祭壇') { this.events?.clear(); return this.run.begin(expected); }
     const missing = blessingIds.filter(id => !this.run?.blessings.has(id)).map(id => blessings[id].source);
     if (!missing.length && !this.caveUnlocked) {
       this.run.pendingResult = 'cave';
@@ -428,6 +466,11 @@ export class ForestSim {
     w.clearEnemies();
     this.kind = kind;
     this.run = kind === 'forest' ? new WildernessRun(w, !!options.legacyShrinePending, options.seed ?? Math.floor(w.rand() * 2 ** 32), options.difficulty ?? 'normal', !!options.caveUnlocked, options.commitMilestone, options.commitKills) : undefined;
+    this.events=this.run?new ForestEvents(w,this.run.seed,options.eventReward??(()=>true),options.eventRandom):undefined;
+    this.fog=new Set(options.fog);
+    this.reveal=options.reveal;
+    this.openChest=options.openChest;
+    this.opened=new Set(CHESTS.filter(c=>options.opened?.includes(this.difficulty+'/'+c.id)).map(c=>c.id));
     if (this.run) w.area = FOREST;
     for (const id of saved) if (this.map.sites[id]) this.visited.add(id);
     this.visit = options.commit ?? (() => ({ ok: true, dust: 0 }));
@@ -439,6 +482,11 @@ export class ForestSim {
     this.frostTime = 0;
     this.fields.length = 0;
     this.visit = undefined;
+    this.events?.clear();
+    this.events=undefined;
+    this.lastCell=-1;
+    this.opened.clear();
+    this.fog.clear();
     this.run = undefined;
     this.pending = undefined;
     this.visited.clear();
@@ -475,6 +523,8 @@ export class ForestSim {
       this.run.update(p.pos);
       if (this.savingKills) this.commitVisit();
       if (this.saveBlocked || !p.alive) return;
+      this.explore(p.pos);
+      if(dist(p.pos,STONE)>2.4) this.events?.update(dt);
       const orbs = this.run.orbs;
       for (let i=orbs.length-1;i>=0 && p.hp<p.maxHp;i--) {
         if (dist(p.pos,orbs[i]) > 1.4) continue;

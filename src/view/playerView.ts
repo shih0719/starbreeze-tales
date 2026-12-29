@@ -63,6 +63,27 @@ export class PlayerView {
   /** 插值後的畫面位置（鏡頭跟隨用） */
   readonly drawPos = new THREE.Vector3();
 
+  private readonly armor:{slot:number;mesh:THREE.Mesh<THREE.CylinderGeometry,THREE.MeshStandardMaterial>}[]=[];
+  private mountArmor(root:THREE.Object3D){
+    const plate=(slot:number,parent:string,child:string,t:number,r:number,h:number)=>{
+      const anchor=root.getObjectByName(parent);
+      const axis=root.getObjectByName(child)?.position.clone();
+      if(!anchor||!axis) return;
+      const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.88,h,10),
+        new THREE.MeshStandardMaterial({metalness:.42,roughness:.38}));
+      mesh.position.copy(axis).multiplyScalar(t);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis.normalize());
+      mesh.visible=false;
+      anchor.add(mesh);
+      this.armor.push({slot,mesh});
+    };
+    plate(0,'Head','Head',2.7,.18,.048);
+    plate(1,'Spine','Chest',.65,.155,.105);
+    for(const side of ['Left','Right']){
+      plate(2,side+'LowerArm',side+'Hand',.69,.068,.105);
+      plate(3,side+'LowerLeg',side+'Foot',.66,.087,.155);
+    }
+  }
   private readonly body = new THREE.Group();
   private readonly mixer = new THREE.AnimationMixer(this.body);
   private readonly motions = new Map<string, THREE.AnimationAction>();
@@ -226,6 +247,7 @@ export class PlayerView {
       if (down && hand && root.getObjectByName('RightUpperArm') && root.getObjectByName('RightLowerArm')) {
         animations.push(daggerStab(root, down));
       }
+      this.mountArmor(root);
       this.body.add(root);
       for (const clip of animations) {
         if (!combatClips.has(clip.name)) continue;
@@ -547,6 +569,11 @@ export class PlayerView {
     // 位置與朝向在前後兩個邏輯步之間插值
     this.drawPos.lerpVectors(sim.prevPos, sim.pos, alpha);
     const facing = sim.prevFacing + angleDiff(sim.facing, sim.prevFacing) * alpha;
+    for(const {slot,mesh} of this.armor){
+      const piece=sim.loadout.equipment?.[slot];
+      mesh.visible=!!piece?.level;
+      if(mesh.visible) mesh.material.color.setHex(piece?.set==='ember'?0xe7a453:0x51ccac);
+    }
     this.group.position.copy(this.drawPos);
     this.body.position.y += sim.elev;
     this.group.rotation.y = facing;

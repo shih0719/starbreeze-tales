@@ -1,0 +1,58 @@
+import {expect,it} from 'vitest';
+import {SimWorld} from '../world';
+import {commitMap,loadSave} from '../../progress/save';
+import {fogCell} from '../forest';
+
+it.each([0,.4,.8])('事件 %s 預警、入口暫停、忽略、次數上限、撤退',r=>{
+  const w=new SimWorld(2),p=w.addPlayer('solo'),f=w.forest;
+  let calls=0;
+  f.start([],'forest',{eventRandom:()=>calls++%2?r:0});
+  const events=f.events!;
+  events.update(61);
+  expect(events.current).toBeUndefined();
+  p.pos.set(0,0,16);
+  events.update(60);
+  expect(events.current?.enemies).toHaveLength(0);
+  events.update(5);
+  const enemies=events.current!.enemies;
+  expect(enemies.length).toBe(r?1:3);
+  p.pos.z=48;
+  events.update(60);
+  expect(events.current?.remaining).toBe(45);
+  p.pos.z=16;
+  events.update(45);
+  expect(events.current).toBeUndefined();
+  expect(enemies.some(m=>w.enemies.includes(m))).toBe(false);
+  events.update(10);
+  events.update(5);
+  expect(events.current).toBeDefined();
+  events.update(45);
+  events.update(60);
+  expect(events.current).toBeUndefined();
+  w.startTraining();
+  expect(f.events).toBeUndefined();
+});
+it('勝利一次，進洞取消事件，迷霧跨難度',()=>{
+  const w=new SimWorld(2),p=w.addPlayer('solo'),f=w.forest;
+  let text:string|null=null;
+  const store=()=>({getItem:()=>text,setItem:(_:string,t:string)=>{text=t;}});
+  const data=loadSave(store).data;
+  f.start([],'forest',{eventRandom:()=>0,caveUnlocked:true,reveal:ids=>commitMap(data,ids,store),
+    eventReward:()=>commitMap(data,'event',store)});
+  p.pos.set(-26,0,-24);
+  f.update(.1);
+  const events=f.events!;
+  events.update(60);events.update(5);
+  for(const m of events.current!.enemies) m.state='dead';
+  events.update(1);events.update(1);
+  expect(data.experience).toBe(20);
+  events.update(53);events.update(5);
+  expect(events.current).toBeDefined();
+  f.interact('fenris');
+  expect(f.battle).toBeDefined();
+  expect(events.current).toBeUndefined();
+  const cell=fogCell(p.pos);
+  w.startTraining();
+  f.start([],'forest',{difficulty:'hard',fog:loadSave(store).data.fog});
+  expect(f.fog.has(cell)).toBe(true);
+});

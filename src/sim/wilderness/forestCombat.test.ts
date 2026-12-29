@@ -385,11 +385,11 @@ describe('蕨光之森狩獵', () => {
     forest.commitVisit();
     expect(earned).toEqual([['月傘','晶簇']]);
     expect(forest.score).toBe(20);
-    expect(loadSave(store).data).toMatchObject({experience:150,pendingDust:82,pendingMaterials:8});
+    expect(loadSave(store).data).toMatchObject({experience:150,dust:82,materials:8});
     world.startTraining();
     hunt();
     const saved = loadSave(store).data;
-    expect(saved).toMatchObject({experience:210,pendingDust:84,pendingMaterials:8});
+    expect(saved).toMatchObject({experience:210,dust:84,materials:8});
     expect(forestExploration([],saved.forestWins)).toBe(10);
   });
 
@@ -415,11 +415,11 @@ describe('蕨光之森狩獵', () => {
     blocked = false;
     run.commitVisit();
     run.commitVisit();
-    expect(loadSave(store).data).toMatchObject({experience:150,pendingDust:123,pendingMaterials:12,dust:0});
+    expect(loadSave(store).data).toMatchObject({experience:150,dust:123,materials:12});
     defeat('normal');
-    expect(data).toMatchObject({experience:195,pendingDust:126,pendingMaterials:12});
+    expect(data).toMatchObject({experience:195,dust:126,materials:12});
     defeat('hard');
-    expect(loadSave(store).data).toMatchObject({experience:345,pendingDust:252,pendingMaterials:24});
+    expect(loadSave(store).data).toMatchObject({experience:345,dust:252,materials:24});
     expect(data.forestWins).toHaveLength(6);
     expect(forestExploration([],data.forestWins)).toBe(15);
   });

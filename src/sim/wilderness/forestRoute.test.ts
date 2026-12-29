@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dist, type Vec2 } from '../../combat/shapes';
-import { commitDiscovery, loadSave } from '../../progress/save';
+import { commitChest, commitDiscovery, loadSave } from '../../progress/save';
 import {
   CAMP, CAPS, CAVE, CAVE_GATES, CAVE_WALL_RADIUS, CHESTS, FOREST, FOXES, GEMS, GROVES,
   JUNCTION, MINE, PILLARS, POOLS, ROADS, RUINS, SITES, STONE, TRAILHEAD, TREE_COURT,
@@ -21,6 +21,7 @@ function enter(legacy = false) {
   const player = world.addPlayer('p1');
   world.startTraining();
   world.forest.start(data.forest, 'forest', {
+    openChest:id=>commitChest(data,'normal',id,store),
     legacyShrinePending: data.legacyShrinePending,
     commit: (kind, id) => commitDiscovery(data, kind, id, store),
   });
@@ -39,6 +40,7 @@ function enter(legacy = false) {
       const attack = frame % 16 === 0 && world.enemies.some(e => e.alive && dist(e.pos, pos) < 2);
       world.step(SIM_DT, () => ({ ...NO_INPUT, mx: mx * scale, mz: mz * scale, attack }));
       if (!world.forest.active) throw Error('途中倒下，目的地 ' + JSON.stringify(to));
+      world.forest.interact('寶箱');
       for (const chest of CHESTS) if (inCircle(pos, chest)) reached.add(chest.id);
     }
     throw new Error(`從 (${pos.x}, ${pos.z}) 走不到 (${to.x}, ${to.z})`);
@@ -68,7 +70,8 @@ describe.each(['新檔', '舊檔'])('蕨光之森 %s', (version) => {
     expect(world.enemies[0].kind).toBe('dummy');
     const { data } = loadSave(store);
     expect(new Set(data.forest)).toEqual(new Set(Object.keys(SITES)));
-    expect(data.dust).toBe(version === '舊檔' ? 20 : 0);
+    expect(data.opened).toHaveLength(5);
+    expect(data.dust).toBe(version === '舊檔' ? 220 : 200);
   });
 });
 

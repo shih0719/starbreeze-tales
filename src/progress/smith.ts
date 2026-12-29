@@ -23,6 +23,7 @@ export interface Treasure {
   tier: number;
   mods: { key: Key; roll: number }[];
   recipe: number[];
+  level?:number;
 }
 export interface Workshop { stock: number[]; items: Treasure[] }
 export const newWorkshop = (): Workshop => ({ stock: [3, 1, 1, 1], items: [] });
@@ -35,6 +36,12 @@ const recipeOK = (raw: unknown): raw is number[] =>
 export function validTreasure(raw: unknown): raw is Treasure {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const t = raw as Treasure;
+  if(t.level!==undefined){
+    if(!recipeOK(t.recipe)||![10,20,30].includes(t.level)||!Number.isSafeInteger(t.id)||t.id<=0) return false;
+    const def=fixedWeapon(t.recipe,t.level,t.id)!;
+    return Object.keys(t).length===7 && t.kind==='weapon' && t.tier===def.tier && t.base===def.base &&
+      JSON.stringify(t.mods)===JSON.stringify(def.mods);
+  }
   if (Object.keys(t).length !== 6 || !Number.isSafeInteger(t.id) || t.id <= 0 || !index(t.tier, rarities.length)) return false;
   if (t.kind === 'weapon') {
     if (!index(t.base, types.length) || !recipeOK(t.recipe)) return false;
@@ -100,6 +107,7 @@ function createItem(shop: Workshop, kind: Treasure['kind'], base: number, tier: 
   return { id, kind, base, tier, mods, recipe: [...recipe] };
 }
 
+/** 舊版隨機成品相容性測試用。營地使用 makeFixed。 */
 export function craft(shop: Workshop, recipe: number[], rng: Random = Math.random): Treasure | null {
   const odds = recipeOdds(recipe);
   if (!odds || odds.counts.some((n, i) => shop.stock[i] < n)) return null;
@@ -134,11 +142,15 @@ export function treasureBonus(weapon?: Treasure, relic?: Treasure) {
 }
 
 export function itemName(t: Treasure): string {
-  return rarities[t.tier] + '・' + (t.kind === 'weapon' ? '星鍛' + types[t.base] : relicNames[t.base]);
+  return (t.level?'Lv.'+t.level+' ':'')+rarities[t.tier] + '・' + (t.kind === 'weapon' ? '星鍛' + types[t.base] : relicNames[t.base]);
+}
+
+function weaponPower(t:Treasure){
+  return smithRules.weaponPower[t.tier]+(t.level ? (t.level-10)/5 : 0);
 }
 
 export function itemText(t: Treasure): string {
-  const main = t.kind === 'weapon' ? '武器傷害 +' + smithRules.weaponPower[t.tier] + '%' :
+  const main = t.kind === 'weapon' ? '武器傷害 +' + weaponPower(t) + '%' :
     ['滿蓄增傷 +' + smithRules.heavy[t.tier] + '%', '完閃回血 +' + smithRules.heal[t.tier], '聯攜增傷 +' + smithRules.link[t.tier] + '%'][t.base];
   return [main, ...t.mods.map(({ key, roll }) => {
     const [name, unit] = attributes[key];
@@ -148,5 +160,37 @@ export function itemText(t: Treasure): string {
 
 export function weaponFor(l: { weapon: number; forged?: Treasure }) {
   const base = T.weapons[l.weapon];
-  return l.forged ? { ...base, name: itemName(l.forged), damage: base.damage * (1 + smithRules.weaponPower[l.forged.tier] / 100) } : base;
+  return l.forged ? { ...base, name: itemName(l.forged), damage: base.damage * (1 + weaponPower(l.forged) / 100) } : base;
+}
+
+export function recipeCounts(recipe:number[]){
+  return recipeOK(recipe)?materials.map((_,i)=>recipe.filter(n=>n===i).length):null;
+}
+export function fixedWeapon(recipe:number[],level:number,id=1):Treasure|null {
+  const counts=recipeCounts(recipe);
+  if(!counts || ![10,20,30].includes(level)) return null;
+  const base=counts.indexOf(Math.max(...counts));
+  const key=(['power','impact','charge','haste'] as const)[base];
+  return {kind:'weapon',base,id,tier:base,level,recipe:[...recipe].sort(),mods:[{key,roll:level/10}]};
+}
+type Inventory=Pick<import('./profile').SaveData,'forestWins'|'presets'|'dust'|'workshop'>;
+export function previewFixed(data:Inventory,recipe:number[]){
+  return fixedWeapon(recipe,data.forestWins.includes('hard/guardian')?30:data.forestWins.includes('normal/guardian')?20:10);
+}
+export function makeFixed(data:Inventory,recipe:number[]){
+  const item=previewFixed(data,recipe);
+  const {items,stock}=data.workshop;
+  const counts=recipeCounts(recipe);
+  if(!item||!counts||counts.some((n,i)=>n>stock[i])||data.dust<40) return null;
+  const old=items.find(t=>t.level && t.base===item.base);
+  if(old && old.level!>=item.level!) return null;
+  if(old) item.id=old.id;
+  else while(items.some(t=>t.id===item.id)) item.id++;
+  data.dust-=40;
+  data.workshop.stock=stock.map((n,i)=>n-counts[i]);
+  if(old) Object.assign(old,item);
+  else items.unshift(item);
+  for(const preset of data.presets) for(const h of preset.hands)
+    if(h.forged?.id===item.id) h.forged=copyItem(item);
+  return item;
 }

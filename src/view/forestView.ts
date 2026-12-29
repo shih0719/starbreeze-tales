@@ -1,3 +1,4 @@
+import { CHESTS, fogCell, CAVE } from '../sim/forest';
 import * as THREE from 'three';
 import type { Vec2 } from '../combat/shapes';
 import { glowTexture } from '../render/toon';
@@ -59,6 +60,7 @@ export class ForestView {
   private readonly supplies = document.getElementById('forest-supplies')!;
   private readonly pickups = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.29,1),
     new THREE.MeshBasicMaterial({color:0x72ffab}),64);
+  private readonly lids:THREE.Group[]=[];
   private readonly stoneRing = new THREE.Mesh(new THREE.RingGeometry(1.14,1.28,48).rotateX(-Math.PI/2),
     new THREE.MeshBasicMaterial({color:0x86ffe2}));
   private readonly fields: ReturnType<typeof fieldMarker>[] = [];
@@ -98,6 +100,28 @@ export class ForestView {
 
   private build(): void {
     buildForest(this.group);
+    const wood=new THREE.MeshStandardMaterial({color:0x843c20});
+    const gold=new THREE.MeshStandardMaterial({color:0xffc45b,emissive:0x694000});
+    for(const c of CHESTS){
+      const box=new THREE.Group(), lid=new THREE.Group();
+      const block=(parent:THREE.Group,w:number,h:number,d:number,x:number,y:number,z:number,mat=wood)=>{
+        const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+        mesh.position.set(x,y,z);
+        parent.add(mesh);
+      };
+      block(box,1.6,.85,1,0,.45,0);
+      block(lid,1.64,.32,1.04,0,.16,.5);
+      for(const x of [-.55,.55]){
+        block(box,.12,.86,1.03,x,.45,0,gold);
+        block(lid,.12,.34,1.06,x,.16,.5,gold);
+      }
+      block(lid,.3,.36,.08,0,0,1.04,gold);
+      lid.position.set(0,.88,-.5);
+      box.add(lid);
+      box.position.set(c.x,0,c.z);
+      this.group.add(box);
+      this.lids.push(lid);
+    }
     this.seals = this.group.children.filter(c => c.name === 'caveSeal');
     this.pickups.frustumCulled = false;
     this.stoneRing.position.set(STONE.x,.08,STONE.z);
@@ -149,6 +173,7 @@ export class ForestView {
     if (!frost) {
       const label = '藥水 ' + this.sim.potions + '（1／↓）　復活 ' + this.sim.revives + '　' + (this.sim.checkpoint ? '石碑' : '入口');
       if (label !== this.supplies.textContent) this.supplies.textContent = label;
+      this.lids.forEach((lid,i)=>lid.rotation.x=this.sim.opened.has(CHESTS[i].id)?-1.6:0);
       this.stoneRing.material.color.setHex(this.sim.checkpoint ? 0x64ffae : 0xffdc78);
       this.pickups.count = this.sim.orbs.length;
       const matrix = new THREE.Matrix4();
@@ -189,7 +214,7 @@ export class ForestView {
     const target = this.sim.interactionTarget;
     if (target) {
       const altar = this.sim.activeBlessings.length === 3 && !this.sim.caveUnlocked ? '星光共鳴・解封洞穴' : '祭壇・查看祝福';
-      goal = (target === '石碑' ? '啟動石碑・補滿生命與藥水' : target === '祭壇' ? altar : '挑戰' + bosses[target]) + '（E／RB／互動）';
+      goal = (target === '寶箱' ? '開啟寶箱' : target === '石碑' ? '啟動石碑・補滿生命與藥水' : target === '祭壇' ? altar : '挑戰' + bosses[target]) + '（E／RB／互動）';
     }
     const nearby = this.sim.roster.filter(m => !m.home.major && m.alive && Math.hypot(m.pos.x-player.x, m.pos.z-player.z) < 11);
     const post = nearby.find(m => m.home.post)?.home.post;
@@ -202,6 +227,11 @@ export class ForestView {
       const defense = boss.shield ? '盾 ' + Math.ceil(boss.shield) : boss.armor ? '甲 ' + Math.ceil(boss.armor) : '';
       goal = [boss.def.name, Math.ceil(100*boss.hp/boss.maxHp)+'%', '階段 '+boss.phase, defense, status, ...boss.affixes].filter(Boolean).join('　');
     }
+    const event=this.sim.events?.current;
+    if(event){
+      const countdown=event.enemies.length?event.remaining:event.remaining-45;
+      goal+='　⚠ '+event.name+(event.enemies.length?' 討伐剩 ':' 出現倒數 ')+Math.ceil(countdown)+' 秒';
+    }
     if (this.goal.textContent !== goal) this.goal.textContent = goal;
 
     const ctx = this.map;
@@ -210,7 +240,30 @@ export class ForestView {
     ctx.setTransform(half / radius, 0, 0, half / radius, half, half);
     ctx.clearRect(-radius, -radius, 2 * radius, 2 * radius);
     if (frost) paintFrost(ctx);
-    else paintForest(ctx, false,this.sim.caveUnlocked);
+    else {
+      ctx.fillStyle='#112632';
+      ctx.beginPath();
+      ctx.arc(0,0,FOREST.r,0,Math.PI*2);
+      ctx.fill();
+      ctx.save();
+      ctx.beginPath();
+      for(const id of this.sim.fog) ctx.rect(id%27*4-54,Math.floor(id/27)*4-54,4.05,4.05);
+      ctx.clip();
+      paintForest(ctx,false,this.sim.caveUnlocked);
+      ctx.restore();
+      const mark=(p:Vec2,symbol:string,color:string)=>{
+        ctx.fillStyle=color;
+        ctx.font='bold 6px sans-serif';
+        ctx.textAlign='center';
+        ctx.fillText(symbol,p.x,p.z+2);
+      };
+      for(const c of CHESTS) if(this.sim.fog.has(fogCell(c))||this.sim.opened.has(c.id))
+        mark(c,'▣',this.sim.opened.has(c.id)?'#8c969f':'#ffdc67');
+      if(this.sim.fog.has(fogCell(STONE))) mark(STONE,'✚',this.sim.checkpoint?'#62ffb3':'#fafafa');
+      if(this.sim.caveUnlocked) mark(CAVE,this.sim.roster.some(m=>m.home.major==='fenris'&&m.alive)?'狼':'✓','#f7aaff');
+      if(this.sim.awakened&&!this.sim.roster.some(m=>m.home.major==='guardian'&&m.alive)) mark(TREE_COURT,'✓','#ffdc67');
+      if(event) mark(event,'⚠','#ff9754');
+    }
     for (const { id, site, mat, jewel, glow } of this.markers) {
       const done = found.has(id) && !(returnForDust && id === 'shrine');
       const locked = frost && id === 'shrine' && !ready;
@@ -220,6 +273,7 @@ export class ForestView {
       jewel.visible = glow.visible = !locked && !done;
       jewel.position.y = glow.position.y = 1.65 + 0.21 * Math.sin(this.t * 2);
       jewel.rotation.y = this.t;
+      if(!frost && !found.has(id)) continue;
       const { x, z } = site;
       ctx.save();
       ctx.translate(x, z);
@@ -238,7 +292,7 @@ export class ForestView {
       ctx.lineWidth = 1.6;
       ctx.stroke();
     }
-    for (const enemy of this.sim.roster) {
+    for (const enemy of event?[...this.sim.roster,...event.enemies]:this.sim.roster) {
       if (boss ? enemy !== boss : !!enemy.home.major) continue;
       if (!enemy.alive || Math.hypot(enemy.pos.x - player.x, enemy.pos.z - player.z) > 12) continue;
       if (enemy.home.elite || enemy.home.mini) {

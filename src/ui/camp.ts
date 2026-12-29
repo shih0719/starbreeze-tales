@@ -1,12 +1,13 @@
+import { purchase } from '../progress/save';
 import { paths, pathCost, spent, progressText, talentInfo } from '../progress/talents';
 import { T } from '../tuning';
 import type { MenuCmd } from '../core/input';
 import { CREST_IDS, ENCHANT_IDS, attackPreview, crestsOf, loadoutStats, type Loadout } from '../progress/build';
-import { attributes, countSet, emptyEquipment, equipmentRules, forgeBudget, forgeUsed, maxForge, sets, slots, type SetId } from '../progress/equipment';
+import { attributes, countSet, emptyEquipment, equipmentRules, pieceStat, quality, qualities, forestSets, sets, slots } from '../progress/equipment';
 import { PRESET_COUNT, withTreasure, type Profile } from '../progress/profile';
 import { CREST_ICON, ENCHANT_ICON, ENCHANT_NAME, crestText, enchantText } from '../progress/text';
 import { formatTime } from './hud';
-import { craft, itemName, itemText, materials, rarities, recipeOdds, types, weaponFor, type Treasure } from '../progress/smith';
+import { previewFixed, itemName, itemText, materials, rarities, recipeCounts, types, weaponFor, type Treasure } from '../progress/smith';
 import { finishes } from '../view/weaponFinish';
 import { WeaponGallery, type PreviewMode } from '../view/weaponGallery';
 
@@ -37,9 +38,9 @@ function sheet(loadout: Loadout, hand: 0 | 1) {
   };
 }
 
-function statLabel([key, base]: [keyof typeof attributes, number], rank = 0) {
+function statLabel([key, base]: [keyof typeof attributes, number]) {
   const [name, unit] = attributes[key];
-  return name + (key === 'haste' ? ' −' : ' +') + base * (1 + rank) + unit;
+  return name + (key === 'haste' ? ' −' : ' +') + base + unit;
 }
 
 export class Camp {
@@ -64,8 +65,7 @@ export class Camp {
     private readonly profile: Profile,
     /** 配置有變動時呼叫（套用到角色並存檔） */
     private readonly onChange: () => void,
-    /** 鍛造只變更庫存，勿重置角色的冷卻和星紋。 */
-    private readonly saveInventory: () => boolean,
+    private readonly refreshEquipment: () => void,
   ) {
     $('camp-close').addEventListener('click', () => this.close());
   }
@@ -180,7 +180,7 @@ export class Camp {
         const weapon = l.hands.map((h) => weaponFor(h).name).join('／');
         const summary = this.page === 'gallery' ? weapon : `${weapon}・${parts}・${pts}`;
         return this.cell(0, `配置 ${i + 1}<small>${summary}</small>`, i === data.active ? 'on' : '', `配置 ${i + 1}`,
-          '三組配置各自記住武器、裝備、強化、技能樹、附魔。選取後立刻換上。', this.act(() => {
+          '三組配置各自記住武器、裝備、技能樹、附魔。選取後立刻換上。', this.act(() => {
             profile.selectPreset(i);
             this.previewEquipped();
           }));
@@ -262,7 +262,7 @@ export class Camp {
     );
 
     $('camp-actions').replaceChildren(
-      this.cell(4, '裝備與能力', '', '裝備與能力', '查看能力數值、混搭套裝，使用強化點提升個別部位。', () => this.switchPage('equipment')),
+      this.cell(4, '裝備與能力', '', '裝備與能力', '查看能力數值、混搭套裝，使用星塵與素材提升個別部位。', () => this.switchPage('equipment')),
       this.cell(4, '鍛造與收藏', 'smith-entry', '鍛造與收藏', '投入三份素材打造武器，管理鍛造武器與卡隆專屬遺物。', () => this.switchPage('smith')),
       this.cell(4, '技能樹', '', '技能樹', '分配被動天賦，解鎖並配置兩個武技紋章。', () => this.switchPage('passive')),
       this.cell(4, '完成', '', '完成', '變更已經自動儲存。', () => this.close()),
@@ -319,44 +319,45 @@ export class Camp {
   }
 
   private renderSmith(): void {
+    const id=this.profile.data.purchaseId;
     const shop = this.profile.data.workshop;
     const recipe = this.recipe;
-    const odds = recipeOdds(recipe);
-    const enough = odds && odds.counts.every((n, i) => n <= shop.stock[i]);
+    const counts = recipeCounts(recipe);
+    const enough = counts && counts.every((n, i) => n <= shop.stock[i]);
     $('ingredients').replaceChildren(...materials.map((mat, i) => {
       const used = recipe.filter(n => n === i).length;
       return this.cell(2, `${mat} ×${shop.stock[i]}<small>偏向${types[i]}${used ? ' · 投入 ' + used : ''}</small>`,
         used > shop.stock[i] ? 'locked' : used ? 'on' : '', mat + ' · 偏向' + types[i],
-        '每份增加此武器 20 個百分點。可重複選取，庫存不足仍可試算。<br>擊破訓練場卡隆取得 1 份，試煉通關取得 3 份。', () => {
+        '最多份的材料決定武器，同數取左側。可重複選取，庫存不足仍可試算。<br>擊破訓練場卡隆取得 1 份，試煉通關取得 3 份。', () => {
           this.message = recipe.length === 3 ? '已放滿，請先取回素材' : '';
           if (!this.message) recipe.push(i);
           this.render();
         });
     }));
     $('recipe').innerHTML = [0, 1, 2].map(i => `<b>${materials[recipe[i]] ?? '選材'}</b>`).join('<span>＋</span>');
-    const list = (labels: readonly string[], values: number[]) => labels.map((label, i) => `<div>${label} <b>${values[i]}%</b></div>`).join('');
-    $('smith-odds').innerHTML = odds ? list(types, odds.weapons) + list(rarities, odds.quality)
-      : '<p>武器機率 = 10% ＋ 對應素材份數 × 20%<br>混用 1／2／3 種素材，傳說率為 1／4／7%。</p>';
+    const result=previewFixed(this.profile.data,recipe);
+    $('smith-odds').innerHTML=result ? '<p>'+itemName(result)+' · 40 星塵<br>'+itemText(result)+'</p>'
+      : '<p>選三份原料，最多份決定武器，同數取左側。<br>鍛造消耗 40 星塵，解鎖難度提升裝等。</p>';
     const last = shop.items.find(t => t.kind === 'weapon');
     $('smith-controls').replaceChildren(
       this.cell(3, '取回一份', '', '取回一份', '移除最後選取的素材。', () => { recipe.pop(); this.message = ''; this.render(); }),
       last && !recipe.length
-        ? this.cell(3, '沿用配方', '', '沿用上次配方', '放入上次使用的三份素材，只預覽機率，結果會重新抽取。', () => {
+        ? this.cell(3, '沿用配方', '', '沿用上次配方', '放入上次使用的三份素材，預覽固定成品。', () => {
           this.recipe = [...last.recipe]; this.message = ''; this.render();
         })
         : this.cell(3, '清空', '', '清空', '清除預選的配方，庫存不變。', () => { this.recipe = []; this.message = ''; this.render(); }),
-      this.cell(3, !odds ? '選材 ' + recipe.length + '/3' : enough ? '鍛造武器' : '素材不足', enough ? 'smith-go' : 'locked',
-        '鍛造武器', '消耗上方三份素材，隨機生成一把武器。精製至傳說依序附帶 1～4 條不同副詞綴。', () => {
-          const t = craft(shop, recipe);
-          if (!t) this.message = odds ? '素材不足，未扣除' : '請放入三份素材';
-          else {
+      this.cell(3, !counts ? '選材 ' + recipe.length + '/3' : enough ? '鍛造武器' : '素材不足', enough ? 'smith-go' : 'locked',
+        '鍛造武器', '消耗上方三份素材，及 40 星塵，同級已持有不扣款。', () => {
+          this.message=result?purchase(this.profile.data,id,{kind:'weapon',recipe,level:result.level!}):'請放入三份素材';
+          if(!this.message && result){
+            const t=this.profile.data.workshop.items.find(t=>t.level && t.base===result.base)!;
             this.latest = t;
             this.previewWeapon = t.base;
             this.previewTier = t.tier;
             this.recipe = [];
             this.filter = 'all';
             this.bagPage = 0;
-            this.message = this.saveInventory() ? '' : '無法存檔，成品只保留到關閉遊戲';
+            this.refreshEquipment();
           }
           this.render();
         }),
@@ -420,12 +421,15 @@ export class Camp {
   private renderEquipment(): void {
     const { profile } = this;
     const { loadout, data } = profile;
+    const id=data.purchaseId;
+    const buy=(order:Parameters<typeof purchase>[2])=>()=>{
+      this.message=purchase(data,id,order);
+      if(!this.message && order.kind!=='halo') this.refreshEquipment();
+      this.render();
+    };
     const gear = loadout.equipment ?? emptyEquipment();
     const stats = sheet(loadout, this.hand);
-    const budget = forgeBudget(data.dust);
-    const step = equipmentRules.dustPerRank;
-    $('forge-budget').textContent = `強化點 ${budget - forgeUsed(gear)} / ${budget} · ` +
-      (budget === maxForge ? '已全數解鎖' : `再 ${step - data.dust % step} 星塵得 1 強化點`);
+    $('forge-budget').textContent = '星塵 '+data.dust+' · 強化素材 '+data.materials;
     $('ability-sheet').innerHTML = Object.entries(stats).map(([name, value]) =>
       `<div>${name}<b>${value}</b></div>`).join('');
     const fullText = { ember: '滿蓄傷害 +', grove: '完閃回血 +', sky: '聯攜傷害 +' };
@@ -436,39 +440,37 @@ export class Camp {
     }).join('');
     $('equipment-grid').replaceChildren(...slots.map((slot, i) => {
       const current = gear[i];
-      const rank = current?.rank ?? 0;
-      const row = document.createElement('div');
-      const label = document.createElement('b');
-      label.innerHTML = slot + '<small>' + (current ? '+' + rank : '空') + '</small>';
-      row.append(label);
-      const preview = (set: SetId | null, level: number) => {
-        const next = gear.slice();
-        next[i] = set && { set, rank: level };
-        const after = sheet({ ...loadout, equipment: next }, this.hand);
-        return (Object.keys(stats) as (keyof typeof stats)[]).filter(k => stats[k] !== after[k])
-          .map(k => `<span>${k} ${stats[k]} → ${after[k]}</span>`).join('') || '面板數值不變';
+      const rank=data.ranks[i];
+      const row=document.createElement('div');
+      row.innerHTML='<b>'+slot+'<small>+'+rank+'</small></b>';
+      const preview=(piece:typeof current)=>{
+        const next=gear.slice();
+        next[i]=piece;
+        const after=sheet({...loadout,equipment:next},this.hand);
+        return (Object.keys(stats) as (keyof typeof stats)[]).filter(k=>stats[k]!==after[k])
+          .map(k=>k+' '+stats[k]+' → '+after[k]).join('　') || '面板數值不變';
       };
-      for (const id of sets) {
-        const rule = equipmentRules.sets[id];
-        const selected = current?.set === id;
-        const target = selected ? null : id;
-        const name = rule.name + slot;
-        row.append(this.cell(i + 1, (selected ? '✓ ' : '') + rule.name + '<small>' + statLabel(rule.pieces[i], rank) + '</small>',
-          id + (selected ? ' on' : ''), (selected ? '卸下' : '穿戴') + name,
-          preview(target, rank) + '<br>' + (selected ? '卸下會退回此部位的強化點。' : '直接換裝保留部位強化。可混搭兩組兩件套。'),
-          this.act(() => profile.equip(i, target))));
+      for(const forest of [false,true]) for(const set of forest?forestSets:sets){
+        const level=forest?data.collection[set+i]:undefined;
+        const locked=forest&&!level;
+        const piece={set,rank,...(level&&{level})};
+        const selected=!locked && current?.set===set && current.level===level;
+        const name=forest?(set==='ember'?'狼牙':'月菇'):equipmentRules.sets[set].name;
+        const q=quality(piece,i);
+        const effect=forest&&q===3?(set==='ember'?'・聯攜 +5%':'・滿蓄 +5%'):'';
+        row.append(this.cell(i+1,(selected?'✓':'')+(level?'<span class="quality-'+q+'">'+name+' '+level+'</span>':name)+'<small>'+(locked?'未取得':statLabel(pieceStat(piece,i)))+'</small>',
+          locked?'locked':set+(selected?' on':''),(forest?qualities[q]+'・':'')+name+slot+effect,
+          locked?'從森林戰鬥或寶箱取得':equipmentRules.sets[set].name+'套裝 · '+preview(selected?null:piece),
+          this.act(()=>locked?'尚未取得':profile.equip(i,selected?null:set,forest&&!selected))));
       }
-      for (const d of [-1, 1] as const) {
-        const available = !!current && (d < 0 ? rank > 0 : rank < equipmentRules.maxRank && forgeUsed(gear) < budget);
-        const info = !current ? '請先穿戴裝備' : rank + d < 0 ? '已是基礎等級' : rank + d > equipmentRules.maxRank ? '此部位已滿級' :
-          preview(current.set, rank + d) + '<br>每級花費 1 點，降級全額退回。每個部位最多 +3。';
-        row.append(this.cell(i + 1, d < 0 ? '−' : '＋', available ? 'forge' : 'forge locked',
-          (d < 0 ? '降級' : '強化') + slot, info, this.act(() => profile.forge(i, d))));
-      }
+      const cost=rank+1;
+      row.append(this.cell(i+1,rank===5?'滿':'＋','forge','強化'+slot,
+        rank===5?'已滿級':cost*20+' 星塵、'+cost+' 素材，三組共用。'+(current?preview({...current,rank:cost}):''),
+        buy({kind:'forge',slot:i,rank})));
       return row;
     }));
     $('camp-actions').replaceChildren(
-      this.cell(5, '重置強化', '', '重置強化', '保留裝備，退回本配置全部強化點。', this.act(() => profile.resetForge())),
+      this.cell(5,data.halo?'已解鎖':'金色光環','','金色光環','60 星塵永久解鎖，僅改變外觀。',buy({kind:'halo'})),
       this.cell(5, '返回營地', '', '返回營地', '變更已經自動儲存。', () => this.switchPage('gear')),
       this.cell(5, '完成', '', '完成', '關閉營地，帶著新裝備出發。', () => this.close()),
     );

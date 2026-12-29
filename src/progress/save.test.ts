@@ -35,12 +35,12 @@ const v2 = {
   forest: ['mushroom', 'arch', 'crystal', 'shrine'], frost: ['dusk', 'snow', 'dawn', 'shrine'],
 };
 
-describe('v4 存檔轉換', () => {
+describe('v5 存檔轉換', () => {
   it('v1 備份含空白及未知欄位，保留主手，每次重載都只退一次核心', () => {
     const { files, store } = storage(v1);
     const { data } = loadSave(store);
     expect(files.get(key + '.v1')).toBe(v1);
-    expect(data).toMatchObject({ v: 4, legacyCharacter: true, legacyShrinePending: true, experience: 500, dust: 20, gears: 3 });
+    expect(data).toMatchObject({ v: 5, legacyCharacter: true, legacyShrinePending: true, experience: 500, dust: 20, gears: 3 });
     expect(data.presets.map(p => p.hands[0].weapon)).toEqual([2, 2, 2]);
     expect(JSON.parse(files.get(key)!)).toEqual(data);
     expect(loadSave(store).data).toEqual(data);
@@ -52,7 +52,7 @@ describe('v4 存檔轉換', () => {
     const { files, store } = storage(text);
     const { data } = loadSave(store);
     expect(files.get(key + '.v2')).toBe(text);
-    expect(data).toMatchObject({ ...v2, presets: v2.presets.map(({points,...p})=>({...p,level:9})), v: 4, legacyCharacter: true, legacyShrinePending: false, experience: 800 });
+    expect(data).toMatchObject({ ...v2, presets: v2.presets.map(({points,...p})=>({...p,level:9})), v: 5, legacyCharacter: true, legacyShrinePending: false, experience: 800 });
     expect(data.crests).toContain('windmill');
     expect(commitDiscovery(data, 'forest', 'shrine', store)).toEqual({ ok: true, discovered: false, xp: 0, dust: 0 });
     expect(commitDiscovery(data, 'frost', 'shrine', store)).toEqual({ ok: true, discovered: false, xp: 0, dust: 0 });
@@ -68,12 +68,12 @@ describe('v4 存檔轉換', () => {
     expect(writeSave(data, store)).toBe(false);
     expect(commitDiscovery(data, 'forest', 'arch', store)).toEqual({ ok: false });
     expect(files.get(key)).toBe(v1);
-    expect(loadSave(store).data).toMatchObject({ v: 4, gears: 3 });
+    expect(loadSave(store).data).toMatchObject({ v: 5, gears: 3 });
     expect(files.get(key + '.v1')).toBe(v1);
     expect(files.size).toBe(2);
   });
 
-  it.each([['{bad', 'broken'], ['{"v":5}', 'unknown']])('不覆寫 %s，備份失敗亦鎖寫', (text, expected) => {
+  it.each([['{bad', 'broken'], ['{"v":6}', 'unknown']])('不覆寫 %s，備份失敗亦鎖寫', (text, expected) => {
     const { files, store, blocked } = storage(text);
     blocked.add(key + '.broken');
     const { data, status } = loadSave(store);
@@ -171,7 +171,7 @@ describe('P7 等級與轉換',()=>{
     expect(files.get(key+'.v3')).toBe(text);
     const p=new Profile(result.data);
     expect(p.level).toBe(legacyCharacter ? 11 : 3);
-    expect(p.data).toMatchObject({v:4,experience:legacyCharacter?1035:235,pendingDust:200,pendingMaterials:8,forestWins:['normal/guardian']});
+    expect(p.data).toMatchObject({v:5,experience:legacyCharacter?1035:235,dust:280,materials:8,forestWins:['normal/guardian']});
     expect(p.data).not.toHaveProperty('xp');
     for (const preset of p.data.presets) {
       expect(preset).not.toHaveProperty('points');

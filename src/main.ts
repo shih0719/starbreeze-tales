@@ -16,9 +16,8 @@ import { PracticePanel, trainingDummy } from './ui/practice';
 import { progressText } from './progress/talents';
 import { Profile, newSave } from './progress/profile';
 import { difficulties, levels, unlocked, type Difficulty } from './sim/wilderness/roster';
-import { commitMilestone, cancelDiscovery, commitDiscovery, commitKills, loadSave, writeSave } from './progress/save';
+import { commitMap, commitChest, commitMilestone, cancelDiscovery, commitDiscovery, commitKills, loadSave, writeSave } from './progress/save';
 import { CREST_IDS } from './progress/build';
-import { forgeBudget } from './progress/equipment';
 import { bossLoot, itemName, itemText, materials, weaponFor } from './progress/smith';
 import { CREST_ICON, ENCHANT_ICON, ENCHANT_NAME } from './progress/text';
 import { SimWorld, SIM_DT, NO_INPUT, type PlayerInput } from './sim/world';
@@ -114,6 +113,9 @@ const world = new SimWorld((Math.random() * 2 ** 32) >>> 0);
 const player = world.addPlayer('p1');
 const lumi = world.lumiOf(player);
 
+const halo=new THREE.Mesh(new THREE.TorusGeometry(.39,.035,8,40),new THREE.MeshBasicMaterial({color:0xffdb76}));
+scene.add(halo);
+halo.rotation.x=Math.PI/2;
 const arena = buildArena(scene);
 let trialView: TrialView | undefined;
 let trialEffects: TrialEffects | undefined;
@@ -346,12 +348,15 @@ function applyLoadout(): void {
   save();
 }
 
-const camp = new Camp(profile, applyLoadout, save);
+function refreshEquipment(){
+  player.refreshEquipment(profile.loadout);
+  lobby.session?.setLoadout(profile.loadout);
+}
+const camp = new Camp(profile, applyLoadout, refreshEquipment);
 world.bus.on('lumiForm', (e) => {
   if (e.owner === player.id) save();
 });
 
-let gainedForge = 0;
 let trialTreasure = '';
 function collectKaronLoot(trial: boolean) {
   const { drops, relic } = bossLoot(profile.data.workshop, trial);
@@ -365,9 +370,7 @@ world.bus.on('trainingLoot', () => {
 });
 world.bus.on('trialBank', (e) => {
   trialTreasure = e.gears > 0 ? collectKaronLoot(true) : '';
-  const before = forgeBudget(profile.data.dust);
   profile.addReward(e.dust, e.gears);
-  gainedForge = forgeBudget(profile.data.dust) - before;
   save();
   if (e.gears === 0) hud.banner(`帶回星塵 ✦ ${e.dust}`, 'info');
 });
@@ -400,7 +403,7 @@ function toggleForest(kind: Exploration): void {
     (wins.includes(level+'/guardian') ? '已通關' : unlocked(wins,level) ? '未通關' : '未開放')).join('　');
   menu.show({
     title: MAPS.forest.name,
-    body: `探索度　${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>${status}<br><br>討伐達 19 點可到北方樹庭挑戰守護者。勝利開放下一難度。<br>每趟可復活 3 次，第四次倒下撤退。中央石碑能補滿生命與藥水一次。`,
+    body: `探索度　${forestExploration(profile.data.forest, profile.data.forestWins,profile.data.opened)}%<br>${status}<br><br>討伐達 19 點可到北方樹庭挑戰守護者。勝利開放下一難度。<br>每趟可復活 3 次，第四次倒下撤退。中央石碑能補滿生命與藥水一次。`,
     items: [
       ...levels.filter(level => unlocked(wins,level)).map(level => ({
         label:difficulties[level] + '・進入森林', run:() => { if (canExplore()) void enterMap(kind,level); },
@@ -412,14 +415,37 @@ function toggleForest(kind: Exploration): void {
 }
 
 function startForest(kind: Exploration, difficulty: Difficulty): void {
+  let seed=Math.floor(Math.random()*2**32);
+  function finishReward(ok:boolean){
+    if(ok){
+      refreshEquipment();
+      seed=(seed+0x9e3779b9)>>>0;
+    }
+    return ok;
+  }
   if (!canExplore() || !unlocked(profile.data.forestWins,difficulty)) return;
   world.removePlayer(MATE_ID);
   world.forest.start(profile.data[kind], kind, {
+    fog:profile.data.fog,
+    reveal:cells=>commitMap(profile.data,cells),
+    eventReward:()=>{
+      if(!commitMap(profile.data,'event')) return false;
+      hud.banner('事件完成　經驗 +20　星塵 +10','info');
+      return true;
+    },
+    opened:profile.data.opened,
+    openChest:id=>{
+      const ok=commitChest(profile.data,difficulty,id);
+      if(ok) refreshEquipment();
+      hud.banner(ok?'寶箱開啟・經驗 +40　星塵 +40　素材已入庫':'無法存檔，請重試','info');
+      return ok;
+    },
     difficulty, caveUnlocked:profile.data.caveUnlocked,
-    commitMilestone:(level,result) => commitMilestone(profile.data,level,result),
+    commitMilestone:(level,result)=>finishReward(commitMilestone(profile.data,level,result,undefined,seed)),
     legacyShrinePending: profile.data.legacyShrinePending,
     commit: (map, id) => commitDiscovery(profile.data, map, id),
-    commitKills: (count, wins, bonus) => commitKills(profile.data, count, undefined, wins, bonus),
+    commitKills:(count,wins,bonus)=>finishReward(commitKills(profile.data,count,undefined,wins,bonus,
+      {level:difficulty,seed,id:profile.data.lootId})),
   });
   if (!world.forest.active) return;
   gui?.hide();
@@ -447,7 +473,7 @@ function pauseForest(): void {
   menu.show({
     title: world.forest.map.name,
     body: world.forest.kind === 'frost' ? '沿橋敲響三座風鈴，再到北島祭壇。探索進度會自動保存。'
-      : `${difficulties[world.forest.difficulty]}　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>本趟擊殺 ${world.forest.kills}　${progressText(profile.data.experience)}　可用技能點 ${profile.available}<br>藥水 ${world.forest.potions}／3　復活 ${world.forest.revives}／3　復活點 ${world.forest.checkpoint ? "中央石碑" : "南側入口"}<br>本趟祝福 ${world.forest.activeBlessings.join("、") || "無"}<br>本難度具名首勝 ${profile.data.forestWins.filter(id => id.startsWith(world.forest.difficulty + "/")).length}／7　待啟用星塵 ${profile.data.pendingDust}、素材 ${profile.data.pendingMaterials}${legacy}`,
+      : `${difficulties[world.forest.difficulty]}　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins,profile.data.opened)}%<br>本趟擊殺 ${world.forest.kills}　${progressText(profile.data.experience)}　可用技能點 ${profile.available}<br>藥水 ${world.forest.potions}／3　復活 ${world.forest.revives}／3　復活點 ${world.forest.checkpoint ? "中央石碑" : "南側入口"}<br>本趟祝福 ${world.forest.activeBlessings.join("、") || "無"}<br>本難度具名首勝 ${profile.data.forestWins.filter(id => id.startsWith(world.forest.difficulty + "/")).length}／7　寶箱 ${world.forest.opened.size}/5　星塵 ${profile.data.dust}、素材 ${profile.data.materials}${legacy}`,
     items: [{ label: '繼續探索', run: () => {} }, { label: '回到訓練場', run: resetAll }],
     back: true,
   });
@@ -501,7 +527,6 @@ function showResult(): void {
   const record = !coop() && profile.record(r.time, r.stars.filter(Boolean).length, world.trial.kind);
   save();
   const news = [record ? '刷新最佳成績！' : '', CREST_IDS.some((c) => !profile.unlocked(c)) ? '齒輪核心可以在營地解鎖新的紋章' : ''].filter(Boolean);
-  if (gainedForge) news.push(`裝備強化點 +${gainedForge}，可到營地強化個別部位`);
   if (trialTreasure) news.push(bossInfo().name + ' 掉落　' + trialTreasure);
   const labels = ['通關', '沒有重試', `${formatTime(T.trial.parTime)} 內`];
   menu.show({
@@ -960,8 +985,26 @@ function panelOpen(): boolean {
 
 const forestLevel = document.getElementById('forest-level')!;
 let shownLevel = profile.level;
+const measureForest=new URLSearchParams(location.search).has('forestPerf');
+let frames:number[]=[], peakEnemies=0, peakCalls=0, peakTriangles=0;
+function sampleForest(ms:number){
+  if(world.forest.active && world.forest.kind==='forest'){
+    if(!panelOpen()&&!document.hidden && frames.length<60000) frames.push(ms);
+    peakEnemies=Math.max(peakEnemies,world.enemies.length);
+    peakCalls=Math.max(peakCalls,renderer.info.render.calls);
+    peakTriangles=Math.max(peakTriangles,renderer.info.render.triangles);
+  } else if(frames.length){
+    frames.sort((a,b)=>a-b);
+    console.info('蕨光之森效能',JSON.stringify({frames:frames.length,medianMs:frames[frames.length>>1],
+      p95Ms:frames[Math.floor(frames.length*.95)],peakEnemies,peakCalls,peakTriangles,
+      ...renderer.info.memory,heap:(performance as Performance & {memory?:{usedJSHeapSize:number}}).memory?.usedJSHeapSize,
+      fields:world.forest.fields.length,remaining:world.enemies.length}));
+    frames=[]; peakEnemies=peakCalls=peakTriangles=0;
+  }
+}
 function frame(): void {
   const now = performance.now();
+  const frameMs=now-lastT;
   const realDt = Math.min((now - lastT) / 1000, 0.1);
   lastT = now;
 
@@ -1053,6 +1096,8 @@ function frame(): void {
   party.update(alpha, simDt);
   if (!document.hidden) appearance.update(realDt);
   syncViews(world.enemies, enemyViews, createEnemyView);
+  halo.visible=profile.data.halo && player.alive;
+  halo.position.set(player.pos.x,2.55,player.pos.z);
   syncViews(world.projectiles, projectileViews, (p) => new ProjectileView(scene, p));
   syncViews(world.hazards, whirlwindViews, (h) => new WhirlwindView(scene, h));
   syncViews(world.zones, zoneViews, (z) => new ZoneView(scene, z));
@@ -1132,6 +1177,7 @@ function frame(): void {
   hud.update(realDt);
 
   if (!document.hidden) renderer.render(scene, camera);
+  if(measureForest) sampleForest(frameMs);
 }
 loopFrame();
 

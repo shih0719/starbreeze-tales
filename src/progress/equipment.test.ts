@@ -1,42 +1,27 @@
 import { expect, it } from 'vitest';
 import { loadoutCheck } from '../net/protocol';
 import { EMPTY_LOADOUT, attackPreview, cloneLoadout, loadoutStats, defaultHands } from './build';
-import { equipmentBonus, forgeBudget, forgeUsed, type Equipment, type SetId } from './equipment';
+import { equipmentBonus, type Equipment, type SetId } from './equipment';
 import { newSave, Profile, readSave } from './profile';
 import { NO_INPUT, SIM_DT, SimWorld } from '../sim/world';
 import { T } from '../tuning';
 
 const suit = (set: SetId): Equipment => [0, 0, 0, 0].map(rank => ({ set, rank }));
 
-it('強化保留在部位，降級、卸下與重置全額退點，三組配置獨立', () => {
-  expect([0, 39, 40, 399, 400, 999].map(forgeBudget)).toEqual([2, 2, 3, 11, 12, 12]);
-  const p = new Profile();
-  expect(p.forge(0, 1)).toBeTruthy();
-  p.equip(0, 'ember');
-  expect(p.forge(0, -1)).toBeTruthy();
-  expect(p.forge(0, 1)).toBe('');
-  expect(p.forge(0, 1)).toBe('');
-  expect(p.forge(0, 1)).toBeTruthy();
-  p.addReward(80, 1);
-  expect(p.forge(0, 1)).toBe('');
-  expect(p.forge(0, 1)).toBeTruthy();
-  p.equip(0, 'sky');
-  expect(p.loadout.equipment?.[0]).toEqual({ set: 'sky', rank: 3 });
-  expect(p.forge(0, -1)).toBe('');
-  const copy = cloneLoadout(p.loadout);
+it('強化全配置共用，卸下保留，重送不扣款',()=>{
+  const p=new Profile();
+  p.data.dust=300; p.data.materials=15;
+  p.equip(0,'ember');
+  for(let n=0;n<5;n++){
+    expect(p.forge(0,1,n)).toBe('');
+    expect(p.forge(0,1,n)).toBeTruthy();
+  }
+  p.equip(0,null);
   p.selectPreset(1);
-  expect(p.loadout.equipment).toBeUndefined();
-  p.equip(1, 'grove');
-  p.forge(1, 1);
-  p.resetForge();
-  expect(p.loadout.equipment?.[1]).toEqual({ set: 'grove', rank: 0 });
-  p.selectPreset(0);
-  expect(p.loadout).toEqual(copy);
-  expect(readSave(JSON.parse(JSON.stringify(p.data)))).toEqual(p.data);
-  p.equip(0, null);
-  expect(forgeUsed(p.loadout.equipment!)).toBe(0);
-  expect(copy.equipment?.[0]?.rank).toBe(2);
-  expect(p.data).toMatchObject({ dust: 80, gears: 1 });
+  p.equip(0,'sky');
+  expect(p.data).toMatchObject({dust:0,materials:0,ranks:[5,0,0,0]});
+  expect(equipmentBonus(p.loadout.equipment).charge).toBe(3.75);
+  expect(readSave(p.data)).toEqual(p.data);
 });
 
 it('舊檔保持空裝，拒絕畸形套裝或超出存檔預算的強化', () => {
@@ -44,13 +29,13 @@ it('舊檔保持空裝，拒絕畸形套裝或超出存檔預算的強化', () =
   expect(readSave(save)).toEqual(save);
   for (const bad of [[], {}, [null], [null, null, null, null, null],
     ...[{ set: 'fake', rank: 0 }, { set: 'sky', rank: -1 }, { set: 'sky', rank: 0.5 },
-      { set: 'sky', rank: 4 }, { set: 'sky', rank: 1, hp: 99 }].map(p => [p, null, null, null])]) {
+      { set: 'sky', rank: 6 }, { set: 'sky', rank: 1, hp: 99 }].map(p => [p, null, null, null])]) {
     expect(loadoutCheck({ ...EMPTY_LOADOUT, equipment: bad })).toBe(false);
     expect(readSave({ ...save, presets: [{ ...save.presets[0], equipment: bad }] })?.presets[0]).toEqual(save.presets[0]);
   }
   save.presets[0].equipment = [{ set: 'grove', rank: 3 }, null, null, null];
-  expect(readSave(save)?.presets[0].equipment).toBeUndefined();
-  expect(readSave({ ...save, dust: 40 })?.presets[0].equipment).toEqual(save.presets[0].equipment);
+  expect(readSave({...save,v:4})?.presets[0].equipment).toBeUndefined();
+  expect(readSave({ ...save,v:4, dust: 40 })?.presets[0].equipment).toEqual(save.presets[0].equipment);
 });
 
 it('兩件套可並存，四件套不重複計算兩件加成，裝備不解鎖三維門檻', () => {
@@ -60,7 +45,7 @@ it('兩件套可並存，四件套不重複計算兩件加成，裝備不解鎖�
   expect(equipmentBonus(gear)).toMatchObject({ heavy: 0, hp: 4, impact: 10 });
   gear[3] = { set: 'grove', rank: 2 };
   const s = loadoutStats({ ...EMPTY_LOADOUT, equipment: gear, talents: { vigor: 3 } });
-  expect(s).toMatchObject({ maxHp: 131, perfectBonus: 0.006, tech: false, heavyMul: 1, dodgeHeal: 0 });
+  expect(s).toMatchObject({ maxHp: 131, perfectBonus: 0.0022, tech: false, heavyMul: 1, dodgeHeal: 0 });
   expect(s.staggerMul).toBeCloseTo(1.10);
 });
 

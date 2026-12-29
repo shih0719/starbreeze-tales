@@ -130,7 +130,7 @@ describe('加入與離開', () => {
   it('加入和換裝後，雙方的套裝與強化數值一致', () => {
     const r = room(BAD, { ...LOADOUT, equipment: [0, 2, 0, 0].map(rank => ({ set: 'grove', rank })) });
     const remote = (m: Machine) => m.world.players.find(p => p.remote)!;
-    expect(remote(r.a).maxHp).toBe(133);
+    expect(remote(r.a).maxHp).toBe(122);
     expect(remote(r.a).stats.dodgeHeal).toBe(8);
     r.a.me.setLoadout({ ...LOADOUT, equipment: [0, 0, 1, 0].map(rank => ({ set: 'sky', rank })) });
     r.host.setLoadout(r.a.me.loadout);
@@ -211,7 +211,7 @@ describe('加入與離開', () => {
     r.a.world.trial.start();
     expect(tryJoin(r, 'y')).toBe('busy');
 
-    for (const [bad, reason] of [[{ protocol: 13 }, 'version'], [{ protocol: PROTOCOL + 1 }, 'version'], [{ tuning: 'zzz' }, 'tuning']] as const) {
+    for (const [bad, reason] of [[{ protocol: 14 }, 'version'], [{ protocol: 13 }, 'version'], [{ protocol: PROTOCOL + 1 }, 'version'], [{ tuning: 'zzz' }, 'tuning']] as const) {
       const got: string[] = [];
       const id = `raw-${reason}`;
       const end = r.net.join(id);

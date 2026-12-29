@@ -216,7 +216,11 @@
       #camp-equipment .ember { --tone: #9b422b; --wash: #ffe1ce; }
       #camp-equipment .grove { --tone: #216753; --wash: #d6f4df; }
       #camp-equipment .sky { --tone: #364e9c; --wash: #dce9ff; }
-      #equipment-grid > div { display: grid; align-items: center; grid-template-columns: 38px repeat(3,minmax(0,1fr)) 32px 32px; gap: 6px; margin-bottom: 6px; }
+      #equipment-grid > div { display: grid; align-items: center; grid-template-columns: 38px repeat(5,minmax(0,1fr)) 32px; gap: 6px; margin-bottom: 6px; }
+      #equipment-grid .quality-0 { color: white; text-shadow: 0 0 3px #222; }
+      #equipment-grid .quality-1 { color: #167145; }
+      #equipment-grid .quality-2 { color: #1763bd; }
+      #equipment-grid .quality-3 { color: #be5200; }
       #equipment-grid b { text-align: center; }
       #equipment-grid small { display: block; }
       #camp #equipment-grid button { padding: 3px 0; border-width: 2px; font-size: 13px; }
@@ -243,7 +247,7 @@
         #camp-equipment, #camp #equipment-grid button, #camp-actions.five button, #camp-workshop, #camp #camp-workshop button { font-size: 11px; }
         #camp-actions.five, #camp-workshop .grid { gap: 4px; }
         #camp #equipment-grid small, #set-list span { font-size: 10px; }
-        #equipment-grid > div { grid-template-columns: 24px repeat(3,minmax(0,1fr)) 26px 26px; gap: 4px; }
+        #equipment-grid > div { grid-template-columns: 24px repeat(5,minmax(0,1fr)) 26px; gap: 4px; }
         #set-list > div, #camp-actions.five button { padding: 5px 2px; }
       }
       #camp-actions button:first-child { background: #d1f3f6; border-color: #69b9c7; }

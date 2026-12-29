@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import { commitMilestone, loadSave, writeSave } from '../../progress/save';
+import { commitChest, commitKills, commitDiscovery, commitMilestone, loadSave, writeSave } from '../../progress/save';
 import { makeAttack } from '../../tuning';
 import { dist } from '../../combat/shapes';
-import { CAVE, CAVE_GATES, TREE_COURT, forestExploration } from '../forest';
+import { CHESTS, SITES, CAVE, CAVE_GATES, TREE_COURT, forestExploration } from '../forest';
 import { NO_INPUT, SIM_DT, SimWorld } from '../world';
 import type { ForestMob } from './forestMob';
 import { unlocked, type Difficulty } from './roster';
@@ -89,7 +89,7 @@ it('守護者首勝失敗鎖寫，重試一次結算，跨難度逐級開放',()
   expect(writeSave(data,store)).toBe(false);
   f.commitVisit();
   f.commitVisit();
-  expect(loadSave(store).data).toMatchObject({experience:400,pendingDust:200,forestWins:['normal/guardian']});
+  expect(loadSave(store).data).toMatchObject({experience:400,dust:200,forestWins:['normal/guardian']});
   expect(unlocked(data.forestWins,'hard')).toBe(true);
   expect(unlocked(data.forestWins,'nightmare')).toBe(false);
   for (const d of ['normal','hard','nightmare'] as const) {
@@ -100,7 +100,7 @@ it('守護者首勝失敗鎖寫，重試一次結算，跨難度逐級開放',()
     f.update(SIM_DT);
   }
   expect(unlocked(data.forestWins,'nightmare')).toBe(true);
-  expect(loadSave(store).data).toMatchObject({experience:1500,pendingDust:600,caveUnlocked:false});
+  expect(loadSave(store).data).toMatchObject({experience:1500,dust:600,caveUnlocked:false});
   expect(forestExploration([],data.forestWins)).toBe(15);
 });
 
@@ -217,4 +217,43 @@ it('交錯殘影能完閃，不觸發本體弱點，勝後延遲攻擊消失',()
   expect(f.fields).toHaveLength(0);
   expect(f.battle).toBeUndefined();
   expect(f.score).toBe(0);
+});
+
+it('三輪完整路線，先開箱、清場、解封、雙王，重讀不重發探索度',()=>{
+  let text:string|null=null;
+  const store=()=>({getItem:()=>text,setItem:(_:string,t:string)=>{text=t;}});
+  const w=new SimWorld(22),f=w.forest;
+  w.addPlayer('solo');
+  for(const difficulty of ['normal','hard','nightmare'] as const){
+    const data=loadSave(store).data;
+    expect(unlocked(data.forestWins,difficulty)).toBe(true);
+    f.start(data.forest,'forest',{difficulty,caveUnlocked:data.caveUnlocked,opened:data.opened,
+      openChest:id=>commitChest(data,difficulty,id,store),
+      commit:(map,id)=>commitDiscovery(data,map,id,store),
+      commitKills:(n,wins,bonus)=>commitKills(data,n,store,wins,bonus),
+      commitMilestone:(d,id)=>commitMilestone(data,d,id,store)});
+    for(const c of CHESTS){
+      w.placePlayers(c.x,c.z);
+      f.interact('寶箱');
+    }
+    expect(f.opened.size).toBe(5);
+    for(const m of f.roster) if(!m.home.major) hit(m);
+    for(const site of Object.values(SITES)){
+      w.placePlayers(site.x,site.z);
+      f.update(SIM_DT);
+    }
+    if(!f.caveUnlocked) f.interact('祭壇');
+    expect(f.caveUnlocked).toBe(true);
+    for(const point of [TREE_COURT,CAVE]){
+      w.placePlayers(point.x,point.z);
+      f.interact();
+      expect(f.battle).toBeDefined();
+      hit(f.battle!);
+      f.update(SIM_DT);
+    }
+    w.startTraining();
+    const saved=loadSave(store).data;
+    expect(forestExploration(saved.forest,saved.forestWins,saved.opened)).toBe(100);
+    expect(saved.forestWins.filter(k=>k.startsWith(difficulty+'/'))).toHaveLength(7);
+  }
 });

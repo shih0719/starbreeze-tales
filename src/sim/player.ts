@@ -148,6 +148,14 @@ export class PlayerSim implements Targetable {
     this.resonance = Math.min(this.stats.maxResonance, this.resonance + amount * this.stats.resonanceMul);
   }
 
+  /** 收藏升級只更新面板，保留當前手、招式和冷卻。 */
+  refreshEquipment(loadout:Loadout){
+    const oldMax=this.maxHp;
+    this.loadout=cloneLoadout(loadout);
+    this.setHand(this.hand);
+    if(this.alive && this.maxHp!==oldMax) this.hp=Math.max(1,Math.round(this.hp*this.maxHp/oldMax));
+  }
+
   /** 換上一套配置：HP 依比例換算，紋章冷卻歸零 */
   setLoadout(l: Loadout): void {
     const ratio = this.hp / this.maxHp;
