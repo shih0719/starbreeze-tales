@@ -165,7 +165,7 @@ export class SimWorld {
 
   /** 把玩家限制在可走的範圍內（就地修改） */
   confine(p: Vec2): void {
-    if (this.forest.active) this.forest.map.confine(p);
+    if (this.forest.active) this.forest.confine(p);
     else if (this.trial.active) this.trial.confine(p);
     else clampCircle(p, this.area);
   }

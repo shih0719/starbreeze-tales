@@ -10,7 +10,7 @@ const TAU = Math.PI * 2;
 const { arch, shrine } = SITES;
 
 // 步道與水岸也用於右下角的地圖。畫布上方是北方（-Z）。
-export function paintForest(ctx: CanvasRenderingContext2D, detail: boolean): void {
+export function paintForest(ctx: CanvasRenderingContext2D, detail: boolean, unlocked = false): void {
   const rand = rng(52);
   function disk(x: number, z: number, r: number, color: string) {
     ctx.fillStyle = color;
@@ -55,7 +55,7 @@ export function paintForest(ctx: CanvasRenderingContext2D, detail: boolean): voi
   }
   disk(CAVE.x, CAVE.z, CAVE_WALL_RADIUS, '#464463');
   disk(CAVE.x, CAVE.z, CAVE.r, '#353554');
-  for (const gate of CAVE_GATES) disk(gate.x, gate.z, CAVE_HALF_WIDTH, '#b397dd');
+  for (const gate of CAVE_GATES) disk(gate.x, gate.z, CAVE_HALF_WIDTH, unlocked ? '#71fcdc' : '#b397dd');
   if (detail) {
     const { x, z, r } = TREE_COURT;
     for (let i = 0; i < 13; i++) {
@@ -230,6 +230,7 @@ export function buildForest(group: THREE.Group): void {
   const plane = new THREE.PlaneGeometry(CAVE_HALF_WIDTH * 2, 3.9);
   for (const { x, z, yaw } of CAVE_GATES) {
     const veil = new THREE.Mesh(plane, barrier);
+    veil.name = 'caveSeal';
     veil.rotation.y = yaw;
     veil.position.set(x, 1.95, z);
     group.add(veil);

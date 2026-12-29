@@ -14,7 +14,8 @@ import { Camp } from './ui/camp';
 import { AppearanceEditor } from './ui/appearance';
 import { PracticePanel, trainingDummy } from './ui/practice';
 import { Profile, newSave, pointsFor } from './progress/profile';
-import { cancelDiscovery, commitDiscovery, commitKills, loadSave, writeSave } from './progress/save';
+import { difficulties, levels, unlocked, type Difficulty } from './sim/wilderness/roster';
+import { commitMilestone, cancelDiscovery, commitDiscovery, commitKills, loadSave, writeSave } from './progress/save';
 import { CREST_IDS } from './progress/build';
 import { forgeBudget } from './progress/equipment';
 import { bossLoot, itemName, itemText, materials, weaponFor } from './progress/smith';
@@ -201,7 +202,7 @@ async function loadTrial(kind?: TrialKind): Promise<void> {
   }
 }
 
-async function enterMap(map: TrialKind | Exploration): Promise<void> {
+async function enterMap(map: TrialKind | Exploration, level: Difficulty = 'normal'): Promise<void> {
   if (loadingMap || world.trial.active || world.forest.active) return;
   loadingMap = true;
   try {
@@ -218,7 +219,7 @@ async function enterMap(map: TrialKind | Exploration): Promise<void> {
   } finally {
     loadingMap = false;
   }
-  if (map === 'forest' || map === 'frost') return startForest(map);
+  if (map === 'forest' || map === 'frost') return startForest(map,level);
   if (map !== 'wind' && !lobby.session) {
     world.removePlayer(MATE_ID);
     gui?.hide();
@@ -395,21 +396,28 @@ function toggleForest(kind: Exploration): void {
   }
   if (!canExplore()) return;
   if (kind === 'frost') return void enterMap(kind);
+  const wins = profile.data.forestWins;
+  const status = levels.map(level => difficulties[level] + '・' +
+    (wins.includes(level+'/guardian') ? '已通關' : unlocked(wins,level) ? '未通關' : '未開放')).join('　');
   menu.show({
     title: MAPS.forest.name,
-    body: `探索度　${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>普通・未通關　困難・未開放　噩夢・未開放<br><br>南側步道可先練習跳擊閃避。森林深處有狼群與毒霧。<br>倒下會撤回訓練場，已保存的探索與經驗保留。`,
+    body: `探索度　${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>${status}<br><br>討伐達 19 點可到北方樹庭挑戰守護者。勝利開放下一難度。<br>倒下會撤回訓練場，已保存的探索與經驗保留。`,
     items: [
-      { label: '普通・進入森林', run: () => { if (canExplore()) void enterMap(kind); } },
+      ...levels.filter(level => unlocked(wins,level)).map(level => ({
+        label:difficulties[level] + '・進入森林', run:() => { if (canExplore()) void enterMap(kind,level); },
+      })),
       { label: '取消', run: () => {} },
     ],
     back: true,
   });
 }
 
-function startForest(kind: Exploration): void {
-  if (!canExplore()) return;
+function startForest(kind: Exploration, difficulty: Difficulty): void {
+  if (!canExplore() || !unlocked(profile.data.forestWins,difficulty)) return;
   world.removePlayer(MATE_ID);
   world.forest.start(profile.data[kind], kind, {
+    difficulty, caveUnlocked:profile.data.caveUnlocked,
+    commitMilestone:(level,result) => commitMilestone(profile.data,level,result),
     legacyShrinePending: profile.data.legacyShrinePending,
     commit: (map, id) => commitDiscovery(profile.data, map, id),
     commitKills: (count, wins, bonus) => commitKills(profile.data, count, undefined, wins, bonus),
@@ -422,7 +430,7 @@ function startForest(kind: Exploration): void {
 function retryDiscovery(): void {
   const locked = loaded.status !== 'ok' && loaded.status !== 'new';
   menu.show({
-    title: world.forest.savingKills ? '擊殺經驗尚未保存' : '地標尚未保存',
+    title: world.forest.savingResult ? '森林戰績或解封尚未保存' : world.forest.savingKills ? '擊殺經驗尚未保存' : '地標尚未保存',
     body: locked ? '存檔已受保護。請確認原檔或瀏覽器儲存權限後重新載入。'
       : '已保留上次存檔。請檢查瀏覽器儲存空間後重試。',
     items: [
@@ -440,7 +448,7 @@ function pauseForest(): void {
   menu.show({
     title: world.forest.map.name,
     body: world.forest.kind === 'frost' ? '沿橋敲響三座風鈴，再到北島祭壇。探索進度會自動保存。'
-      : `普通　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>本趟擊殺 ${world.forest.kills}　累計經驗 ${profile.data.xp}<br>本趟祝福 ${world.forest.activeBlessings.join("、") || "無"}<br>普通具名首勝 ${profile.data.forestWins.filter(id => id.startsWith("normal/")).length}／5　待啟用星塵 ${profile.data.pendingDust}、素材 ${profile.data.pendingMaterials}${legacy}`,
+      : `${difficulties[world.forest.difficulty]}　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>本趟擊殺 ${world.forest.kills}　累計經驗 ${profile.data.xp}<br>本趟祝福 ${world.forest.activeBlessings.join("、") || "無"}<br>本難度具名首勝 ${profile.data.forestWins.filter(id => id.startsWith(world.forest.difficulty + "/")).length}／7　待啟用星塵 ${profile.data.pendingDust}、素材 ${profile.data.pendingMaterials}${legacy}`,
     items: [{ label: '繼續探索', run: () => {} }, { label: '回到訓練場', run: resetAll }],
     back: true,
   });

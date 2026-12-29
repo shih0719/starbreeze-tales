@@ -110,7 +110,7 @@ export interface EventMap {
   waveClear: { index: number; total: number; last: boolean };
   /** 玩家被移到別處，鏡頭要直接跟上 */
   warp: { x: number; z: number };
-  forestProgress: { awakened: boolean; gained: string[] };
+  forestProgress: { victory?: string; awakened: boolean; gained: string[] };
   forestAltar: { missing: string[] };
   forestDiscovery: { id: SiteId; site: Site; dust: number };
   trialStart: { kind: TrialKind };

@@ -221,6 +221,16 @@ export class PlayerSim implements Targetable {
     this.bufSwap = this.swapCd = 0;
   }
 
+  /** 切換森林戰場時終止進行中的招式，保留生命、共鳴與冷卻。 */
+  endFieldAttack() {
+    this.bufAttack = this.bufHeavy = this.bufLink = 0;
+    if (!['attack','heavy','charge','skill','link'].includes(this.state)) return;
+    this.crest.end();
+    this.linkDef = this.linkTarget = this._spec = null;
+    this.elev = 0;
+    this.enter('idle');
+  }
+
   private enter(s: PlayerState): void {
     this.state = s;
     this.t = 0;

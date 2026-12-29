@@ -1,3 +1,4 @@
+import { MajorBoss } from '../sim/wilderness/major';
 import * as THREE from 'three';
 import { angleDiff } from '../combat/shapes';
 import type { MobSim } from '../sim/mob';
@@ -24,6 +25,8 @@ export class MobView extends EnemyView {
   private lean = 0;
   private height: number;
   private readonly plates: THREE.Mesh[] = [];
+  private ghosts: {body:THREE.Group; lane:ReturnType<typeof laneTelegraph>}[] = [];
+  private core?: THREE.Mesh;
   private ward?: THREE.Mesh;
   private legs: THREE.Mesh[] = [];
 
@@ -41,11 +44,41 @@ export class MobView extends EnemyView {
     else if (sim.mob === 'charger') this.buildCharger();
     else if (sim.mob === 'shooter') this.buildShooter();
     else this.buildBrute();
-    this.stars.position.y = this.height;
+    if (sim instanceof MajorBoss && sim.home.major === 'fenris') {
+      const material = this.track(new THREE.MeshBasicMaterial({color:0x9d8bff,transparent:true,opacity:.38,depthWrite:false}));
+      for (let i=0;i<2;i++) {
+        const body = this.body.clone();
+        body.traverse(obj => {
+          if (obj instanceof THREE.Mesh) {
+            if (obj.material === this.ward?.material) obj.visible = false;
+            obj.material = material;
+            obj.castShadow = false;
+          }
+        });
+        body.scale.setScalar(1.65);
+        this.ground.add(body);
+        this.ghosts.push({body,lane:this.addTelegraph(laneTelegraph())});
+      }
+    }
+    this.stars.position.y = this.height * (sim instanceof MajorBoss ? 2 : 1);
     this.root.add(this.stars);
   }
 
   private buildForestMob(sim: ForestMob) {
+    if (sim instanceof MajorBoss) {
+      const wolf = sim.home.major === 'fenris';
+      this.core = this.part(new THREE.OctahedronGeometry(.25),this.mat(0xffed75),0,wolf ? .74 : 1.3,wolf ? .61 : .65,this.body);
+      for (const side of [-1,1]) {
+        const crystal = this.mat(wolf ? 0xb989ff : 0x69efff);
+        for (let i=0;i<3;i++) {
+          const shard = this.part(new THREE.OctahedronGeometry(wolf ? .14 : .29),crystal,
+            side*(wolf ? .31 : .67),wolf ? 1 : 1.7,wolf ? .25-i*.31 : .32-i*.32,this.body);
+          shard.scale.y = 2.5-i*.34;
+          shard.rotation.z = -side*.47;
+          if (!wolf) this.plates.push(shard);
+        }
+      }
+    }
     switch (sim.species) {
       case 'slime': {
         this.height = 1.2;
@@ -209,7 +242,8 @@ export class MobView extends EnemyView {
     this.root.position.y = sim.airborne ? Math.sin(Math.PI * Math.min(1, sim.t / 0.8)) * 1.6 : 0;
     this.root.rotation.y = sim.prevFacing + angleDiff(sim.facing, sim.prevFacing) * alpha;
     const forest = sim instanceof ForestMob ? sim : null;
-    this.plates.forEach((plate,i) => plate.visible = i < (forest?.arms ?? 0));
+    if (this.core && sim instanceof MajorBoss) this.core.visible = sim.exposed;
+    this.plates.forEach((plate,i) => plate.visible = sim instanceof MajorBoss ? sim.armor > 0 : i < (forest?.arms ?? 0));
     if (this.ward) this.ward.visible = !!forest?.shield && sim.alive;
     if (forest?.jumping) this.root.position.y = 1.5 * Math.sin(Math.PI * sim.t / .4);
     this.bar.anchor.set(this.root.position.x, this.height * (forest?.size ?? 1) + .4 + this.root.position.y, this.root.position.z);
@@ -270,12 +304,23 @@ export class MobView extends EnemyView {
     this.body.scale.set(xz, scale * squash, xz);
 
     // 地面預警
-    const warn = sim.state === 'tele';
-    const aimed = forest && (forest.species === 'cap' || forest.species === 'slime' || forest.castingVines);
+    this.ghosts.forEach(({body,lane},i) => {
+      const ghost = sim instanceof MajorBoss && sim.shadows[i];
+      body.visible = !!ghost;
+      lane.group.visible = !!ghost && ghost.time < 0;
+      if (!ghost) return;
+      const dx = ghost.end.x-ghost.start.x, dz = ghost.end.z-ghost.start.z;
+      body.position.set(ghost.pos.x,.12,ghost.pos.z);
+      body.rotation.y = lane.group.rotation.y = Math.atan2(dx,dz);
+      lane.group.position.set(ghost.start.x,0,ghost.start.z);
+      lane.set(2,Math.hypot(dx,dz),tele);
+    });
+    const warn = sim.state === 'tele' && !(sim instanceof MajorBoss && sim.move === '星影分身');
+    const aimed = sim instanceof MajorBoss ? !sim.rushing : forest && (forest.species === 'cap' || forest.species === 'slime' || forest.castingVines);
     this.circle.group.visible = (warn && (sim.mob === 'brute' || !!aimed)) || !!forest?.jumping;
     this.lane.group.visible = warn && !this.circle.group.visible;
     if (this.circle.group.visible) {
-      const c = aimed ? forest.aim : sim.slamCenter;
+      const c = aimed && forest ? forest.aim : sim.slamCenter;
       this.circle.group.position.set(c.x, 0, c.z);
       this.circle.set(d.attackRadius, forest?.jumping ? 1 : tele);
     } else if (this.lane.group.visible) {

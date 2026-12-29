@@ -24,16 +24,16 @@ function hit(mob: ForestMob, damage: number) {
 }
 
 describe('蕨光之森狩獵', () => {
-  it('固定 62 個不同身分，出生在可走位置，入口不引怪', () => {
+  it('固定 64 個不同身分，出生在可走位置，入口不引怪', () => {
     const { world, player, steps } = start();
     const roster = world.forest.roster;
-    expect(new Set(roster.map(m => m.home.id)).size).toBe(62);
+    expect(new Set(roster.map(m => m.home.id)).size).toBe(64);
     for (const [key, count] of Object.entries({ slime:15, wolf:12, cap:12, sprite:10, tree:8 })) {
-      expect(roster.filter(m => !m.home.elite && !m.home.mini && m.species === key)).toHaveLength(count);
+      expect(roster.filter(m => !m.home.major && !m.home.elite && !m.home.mini && m.species === key)).toHaveLength(count);
     }
     for (const m of roster) {
       const p = { x: m.home.x, z: m.home.z };
-      confineForest(p);
+      confineForest(p, !!m.home.major);
       expect(dist(m.home, p), m.home.id).toBeLessThan(.001);
     }
     const homes = roster.map(m => m.home);
@@ -229,7 +229,7 @@ describe('蕨光之森狩獵', () => {
     steps(970);
     expect(children()).toHaveLength(0);
     expect(world.forest.kills).toBe(0);
-    expect(world.forest.roster).toHaveLength(62);
+    expect(world.forest.roster).toHaveLength(64);
     expect(world.forest.score).toBe(0);
   });
 
@@ -265,7 +265,7 @@ describe('蕨光之森狩獵', () => {
     world.bus.on('forestProgress', e => { if (e.awakened) notices.push(true); });
     expect(total).toBe(92);
     expect(threshold).toBe(19);
-    const normal = forest.roster.filter(m => !m.home.elite && !m.home.mini);
+    const normal = forest.roster.filter(m => !m.home.major && !m.home.elite && !m.home.mini);
     if (mixed) {
       hit(mob('parasol'), 2000);
       hit(mob('silverfang'), 2000);

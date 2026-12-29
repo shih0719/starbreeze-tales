@@ -11,7 +11,7 @@ import { CREST_IDS, ENCHANT_IDS, STAT_IDS, cloneLoadout, defaultHands, pointsUse
 export const PRESET_COUNT = 3;
 
 export function validWin(key: unknown): key is string {
-  return typeof key === 'string' && /^(normal|hard|nightmare)\/(silverfang|mother|sentinel|parasol|golem)$/.test(key);
+  return typeof key === 'string' && /^(normal|hard|nightmare)\/(silverfang|mother|sentinel|parasol|golem|guardian|fenris)$/.test(key);
 }
 
 export interface SaveData {
@@ -23,6 +23,7 @@ export interface SaveData {
   /** 過渡期累計經驗，P7 才啟用，不影響現行配點。 */
   xp: number;
   forestWins: string[];
+  caveUnlocked: boolean;
   pendingDust: number;
   pendingMaterials: number;
   /** 累積拿到的星塵（不會被花掉，用來換算配點） */
@@ -52,7 +53,7 @@ export function newSave(): SaveData {
     v: 3,
     legacyCharacter: false,
     legacyShrinePending: false,
-    xp: 0, forestWins: [], pendingDust: 0, pendingMaterials: 0,
+    xp: 0, forestWins: [], caveUnlocked:false, pendingDust: 0, pendingMaterials: 0,
     dust: 0,
     gears: 0,
     workshop: newWorkshop(),
@@ -168,6 +169,7 @@ export function readSave(raw: unknown): SaveData | null {
     v: 3,
     legacyCharacter,
     legacyShrinePending: raw.v === 3 ? legacyCharacter && raw.legacyShrinePending === true : !forest.includes('shrine'),
+    caveUnlocked: raw.v === 3 && raw.caveUnlocked === true,
     forestWins: raw.v === 3 && Array.isArray(raw.forestWins) ? [...new Set(raw.forestWins.filter(validWin))] : [],
     pendingDust: raw.v === 3 ? count(raw.pendingDust) : 0,
     pendingMaterials: raw.v === 3 ? count(raw.pendingMaterials) : 0,

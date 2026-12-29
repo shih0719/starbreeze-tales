@@ -13,7 +13,7 @@ export class ForestMob extends MobSim {
   aim: Vec2;
   private patrolTime = 0;
   private wardCd = 0;
-  private shieldTime = 0;
+  protected shieldTime = 0;
   private returnTime = 0;
   private leapStart: Vec2;
   private leap = false;
@@ -22,7 +22,7 @@ export class ForestMob extends MobSim {
 
   private armHp = [90, 90];
   get arms() { return this.home.mini === 'golem' ? this.armHp.filter(h => h > 0).length : 0; }
-  get size() { return this.home.mini ? 1.75 : this.home.elite ? 1.45 : this.home.source ? .7 : 1; }
+  get size() { return this.home.major ? 2 : this.home.mini ? 1.75 : this.home.elite ? 1.45 : this.home.source ? .7 : 1; }
 
   private summonCd = 4;
   private thunderCd = 2;
@@ -52,6 +52,7 @@ export class ForestMob extends MobSim {
   }
 
   override receiveHit(hit: HitInfo) {
+    if (this.world.forest.battle && this.world.forest.battle.id !== this.id) return {damage:0,broke:false,wasBroken:false};
     if (this.intent === 'patrol') this.intent = 'pursue';
     if (this.alive && this.arms) {
       // 逐一擊碎護臂，每破壞一側都削弱下次震擊。
@@ -93,7 +94,7 @@ export class ForestMob extends MobSim {
     return this.intent === 'pursue' ? p : null;
   }
 
-  private walk(to: Vec2, step: number) {
+  protected walk(to: Vec2, step: number) {
     const d = dist(this.pos, to);
     if (d < .06) return;
     this.facing = angleTo(this.pos, to);

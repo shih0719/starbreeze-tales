@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Vec2 } from '../combat/shapes';
 import { glowTexture } from '../render/toon';
-import { threshold } from '../sim/wilderness/roster';
+import { bosses, threshold } from '../sim/wilderness/roster';
 import { TREE_COURT, FOREST, MAPS, type Exploration, type ForestSim, type SiteId, type Site } from '../sim/forest';
 import { buildForest, paintForest } from '../world/forest';
 import { loadLandmarks } from '../world/forestLandmarks';
@@ -53,13 +53,20 @@ export class ForestView {
   private readonly goal = document.getElementById('forest-goal')!;
   private readonly map = this.hud.querySelector('canvas')!.getContext('2d')!;
   private readonly fireflies = new THREE.Group();
+  private seals: THREE.Object3D[] = [];
+  private readonly boundary = new THREE.Mesh(new THREE.RingGeometry(.975,1,96).rotateX(-Math.PI/2),
+    new THREE.MeshBasicMaterial({color:0xffd471,transparent:true,opacity:.86}));
   private readonly fields: ReturnType<typeof fieldMarker>[] = [];
   private readonly props?: ReturnType<typeof buildForestProps>;
   private t = 0;
 
   static async create(scene: THREE.Scene, sim: ForestSim, kind: Exploration): Promise<ForestView> {
     const view = new ForestView(sim, kind);
-    if (kind === 'forest') view.group.add(await loadLandmarks());
+    if (kind === 'forest') {
+      const landmarks = await loadLandmarks();
+      view.group.add(landmarks);
+      view.seals.push(...landmarks.children.filter(c => c.name === 'seal'));
+    }
     scene.add(view.group);
     return view;
   }
@@ -86,6 +93,8 @@ export class ForestView {
 
   private build(): void {
     buildForest(this.group);
+    this.seals = this.group.children.filter(c => c.name === 'caveSeal');
+    this.group.add(this.boundary);
     const rand = rng(84);
     const vertices = [];
     for (let i = 0; i < 2400; i++) vertices.push((rand() * 2 - 1) * FOREST.r, 0.4 + rand() * 2.6, (rand() * 2 - 1) * FOREST.r);
@@ -118,6 +127,13 @@ export class ForestView {
     }
     if (!active) return;
     this.t += dt;
+    for (const seal of this.seals) seal.visible = !this.sim.caveUnlocked;
+    const arena = this.sim.arena;
+    this.boundary.visible = !!arena;
+    if (arena) {
+      this.boundary.position.set(arena.x,.1,arena.z);
+      this.boundary.scale.setScalar(arena.r);
+    }
     this.props?.update(this.t);
     this.fireflies.position.set(Math.sin(this.t * 0.53), 0.32 * Math.sin(this.t), Math.cos(this.t * 0.47));
     const { ready, found } = this.sim;
@@ -149,13 +165,23 @@ export class ForestView {
     } else {
       goal = ready && found.has('shrine') ? '地標已集齊・自由探索' : `探索地標　${found.size} / ${this.markers.length}`;
     }
-    if (!frost) goal += '　討伐 ' + this.sim.score + (this.sim.awakened ? '・樹庭已甦醒' : '／' + threshold);
-    if (this.sim.interactionTarget) goal = '祭壇・查看祝福（E／RB／互動）';
-    const nearby = this.sim.roster.filter(m => m.alive && Math.hypot(m.pos.x-player.x, m.pos.z-player.z) < 11);
+    if (!frost) goal += '　討伐 ' + this.sim.score + (this.sim.awakened ? (this.sim.roster.some(m => m.home.major === 'guardian' && m.alive) ? '・樹庭已甦醒' : '・守護者已擊敗') : '／' + threshold);
+    const target = this.sim.interactionTarget;
+    if (target) {
+      const altar = this.sim.activeBlessings.length === 3 && !this.sim.caveUnlocked ? '星光共鳴・解封洞穴' : '祭壇・查看祝福';
+      goal = (target === '祭壇' ? altar : '挑戰' + bosses[target]) + '（E／RB／互動）';
+    }
+    const nearby = this.sim.roster.filter(m => !m.home.major && m.alive && Math.hypot(m.pos.x-player.x, m.pos.z-player.z) < 11);
     const post = nearby.find(m => m.home.post)?.home.post;
     if (post) goal += '　' + post;
     const threat = nearby.find(m => m.home.mini) ?? nearby.find(m => m.home.elite) ?? nearby.find(m => m.affixes.length);
     if (threat) goal += '　' + threat.def.name + '・' + threat.affixes.join('／');
+    const boss = this.sim.battle;
+    if (boss) {
+      const status = boss.exposed ? '弱點外露' : boss.state === 'tele' ? boss.move : '';
+      const defense = boss.shield ? '盾 ' + Math.ceil(boss.shield) : boss.armor ? '甲 ' + Math.ceil(boss.armor) : '';
+      goal = [boss.def.name, Math.ceil(100*boss.hp/boss.maxHp)+'%', '階段 '+boss.phase, defense, status, ...boss.affixes].filter(Boolean).join('　');
+    }
     if (this.goal.textContent !== goal) this.goal.textContent = goal;
 
     const ctx = this.map;
@@ -164,7 +190,7 @@ export class ForestView {
     ctx.setTransform(half / radius, 0, 0, half / radius, half, half);
     ctx.clearRect(-radius, -radius, 2 * radius, 2 * radius);
     if (frost) paintFrost(ctx);
-    else paintForest(ctx, false);
+    else paintForest(ctx, false,this.sim.caveUnlocked);
     for (const { id, site, mat, jewel, glow } of this.markers) {
       const done = found.has(id) && !(returnForDust && id === 'shrine');
       const locked = frost && id === 'shrine' && !ready;
@@ -185,7 +211,7 @@ export class ForestView {
       ctx.fillRect(-1.5, -1.5, 3, 3);
       ctx.restore();
     }
-    if (this.sim.awakened) {
+    if (this.sim.awakened && this.sim.roster.some(m => m.home.major === 'guardian' && m.alive)) {
       ctx.beginPath();
       ctx.arc(TREE_COURT.x, TREE_COURT.z, 5, 0, Math.PI * 2);
       ctx.strokeStyle = '#ffe867';
@@ -193,6 +219,7 @@ export class ForestView {
       ctx.stroke();
     }
     for (const enemy of this.sim.roster) {
+      if (boss ? enemy !== boss : !!enemy.home.major) continue;
       if (!enemy.alive || Math.hypot(enemy.pos.x - player.x, enemy.pos.z - player.z) > 12) continue;
       if (enemy.home.elite || enemy.home.mini) {
         ctx.fillStyle = enemy.home.mini ? '#eb99ff' : '#ffb32b';

@@ -29,7 +29,7 @@ describe('蕨光之森', () => {
     const { world, player, visits, walk } = setup();
     world.forest.start([]);
     expect(dist(player.pos, TRAILHEAD)).toBe(0);
-    expect(world.forest.roster).toHaveLength(62);
+    expect(world.forest.roster).toHaveLength(64);
     expect(world.enemies.every(e => dist(e.pos, TRAILHEAD) > 7)).toBe(true);
     walk(SITES.shrine);
     expect(visits).toEqual(['shrine']);

@@ -1,3 +1,4 @@
+import { unlocked, type Difficulty, type Major } from '../sim/wilderness/roster';
 import { validWin, newSave, planDiscovery, readSave, type SaveData } from './profile';
 import type { Exploration, SiteId } from '../sim/forest';
 
@@ -11,7 +12,7 @@ export type LoadStatus = 'ok' | 'new' | 'broken' | 'unknown' | 'unavailable' | '
 interface Session {
   expected: string | null;
   locked?: boolean;
-  pending?: { kind: Exploration; id: SiteId } | { kind: 'kills'; count: number; receipt: string };
+  pending?: { kind: Exploration; id: SiteId } | { kind:'milestone'; key:string } | { kind: 'kills'; count: number; receipt: string };
 }
 const sessions = new WeakMap<SaveData, Session>();
 
@@ -93,6 +94,33 @@ export function writeSave(data: SaveData, store: Store = browserStore): boolean 
   return !sessions.get(data)?.pending && persist(data, data, store);
 }
 
+export function commitMilestone(data: SaveData, level: Difficulty, result: Major | 'cave', store: Store = browserStore) {
+  const session = sessions.get(data);
+  const pending = session?.pending;
+  const key = level + '/' + result;
+  if (session?.locked || !unlocked(data.forestWins, level) ||
+      (pending && (pending.kind !== 'milestone' || pending.key !== key))) return false;
+  const next = { ...data };
+  if (result === 'cave') next.caveUnlocked = true;
+  else {
+    if (!validWin(key) || (result === 'fenris' && !data.caveUnlocked)) return false;
+    const first = !data.forestWins.includes(key);
+    const guardian = result === 'guardian';
+    const bonus = guardian ? (level === 'normal' ? 300 : 400) : 40;
+    next.xp = Math.min(Number.MAX_SAFE_INTEGER, data.xp + (guardian ? 100 : 60) + (first ? bonus : 0));
+    if (first) {
+      next.forestWins = [...data.forestWins, key];
+      if (guardian) next.pendingDust = Math.min(Number.MAX_SAFE_INTEGER, data.pendingDust + 200);
+    }
+  }
+  if (!persist(data,next,store)) {
+    sessions.set(data,{ expected:session?.expected ?? null, pending:{kind:'milestone',key} });
+    return false;
+  }
+  Object.assign(data,next);
+  return true;
+}
+
 type DiscoveryResult = { ok: true; discovered: boolean; xp: number; dust: number } | { ok: false };
 
 /** 本趟名冊去重，同一邏輯步的多殺合併成一筆。 */
@@ -100,7 +128,7 @@ export function commitKills(data: SaveData, count: number, store: Store = browse
   const session = sessions.get(data);
   const pending = session?.pending;
   const receipt = JSON.stringify([wins, bonus]);
-  if (!wins.every(validWin) || wins.length > count || new Set(wins).size !== wins.length ||
+  if (wins.some(key => /\/(guardian|fenris)$/.test(key)) || !wins.every(validWin) || wins.length > count || new Set(wins).size !== wins.length ||
       !Number.isSafeInteger(bonus) || bonus < 0 || bonus > count * 3) return false;
   if (session?.locked || !Number.isSafeInteger(count) || count <= 0 ||
       (pending && (pending.kind !== 'kills' || pending.count !== count || pending.receipt !== receipt))) return false;

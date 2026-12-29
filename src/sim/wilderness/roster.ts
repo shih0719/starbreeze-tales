@@ -15,6 +15,13 @@ export const elites = { silverfang: '銀牙狼王', mother: '劇毒菇母', sent
 export const minis = { parasol: '巨型月傘菇', golem: '水晶魔像' };
 export type Mini = keyof typeof minis;
 export type Elite = keyof typeof elites;
+export const bosses = { guardian:'腐化森林守護者', fenris:'星蝕狼王・芬里斯' };
+export type Major = keyof typeof bosses;
+export const difficulties = {normal:'普通',hard:'困難',nightmare:'噩夢'};
+export const levels = Object.keys(difficulties) as Difficulty[];
+export function unlocked(wins: readonly string[], level: Difficulty) {
+  return level === 'normal' || wins.includes(levels[levels.indexOf(level)-1] + '/guardian');
+}
 export type Difficulty = 'normal' | 'hard' | 'nightmare';
 export const strongholds: Record<string, string> = {
   fungi: '月傘菇林', ruins: '遺跡營地', mine: '礦窟',
@@ -25,6 +32,7 @@ export interface Spawn extends Vec2 {
   side: number;
   elite?: Elite;
   mini?: Mini;
+  major?: Major;
   post?: string;
   source?: 'summon' | 'split';
 }
@@ -66,11 +74,13 @@ export const ROSTER: readonly Spawn[] = [
   { id:'golem', mini:'golem', species:'tree', x:32, z:-29, side:-1, post:strongholds.mine },
   { id:'silverfang', elite:'silverfang', species:'wolf', x:-27, z:24, side:1 },
   { id:'mother', elite:'mother', species:'cap', x:-23, z:4, side:-1, post:strongholds.fungi },
+  { id:'guardian', major:'guardian', species:'tree', x:0,z:-41,side:1 },
+  { id:'fenris', major:'fenris', species:'wolf', x:-26,z:-24,side:1 },
   { id:'sentinel', elite:'sentinel', species:'sprite', x:8, z:-21, side:1 },
 ];
 
 export function weight(home: Spawn) {
-  return home.source ? 0 : home.mini ? 10 : home.elite ? 5 : 1;
+  return home.source || home.major ? 0 : home.mini ? 10 : home.elite ? 5 : 1;
 }
 export const total = ROSTER.reduce((sum, home) => sum + weight(home), 0);
 export const threshold = Math.ceil(total / 5);
@@ -78,6 +88,12 @@ export const threshold = Math.ceil(total / 5);
 export function definition(home: Spawn) {
   const d = stats(home.species);
   if (home.source) return { ...d, radius:d.radius * .7, maxHp:Math.ceil(d.maxHp / 3), damage:4 };
+  if (home.major) return {
+    ...d, name:bosses[home.major], maxHp:home.major === 'guardian' ? 2700 : 2200,
+    radius:d.radius * 2, damage:16, knockbackTaken:0, flinchAt:Infinity,
+    stagger:{max:220, breakDuration:4, decayDelay:5, decayRate:6},
+    aimLock:2, attackRadius:3.5, telegraph:1, recovery:1.2,
+  };
   if (home.mini) return {
     ...d, name:minis[home.mini], maxHp:home.mini === 'golem' ? 620 : 500,
     radius:d.radius * 1.75, attackRadius:3.2, attackRange:home.mini === 'golem' ? 4 : 8,
@@ -108,6 +124,12 @@ export function roll(seed: number, difficulty: Difficulty, home: Spawn): Affix[]
   if (home.source) return [];
   const random = stream(seed, 'affix/' + home.id);
   const tier = {normal:1, hard:2, nightmare:3}[difficulty];
+  // 主戰只抽不會中斷招式或遮蔽弱點的詞綴。
+  if (home.major) {
+    if (home.major === 'fenris') return [];
+    const safe: Affix[] = ['狂暴','冰霜','吸血'];
+    return Array.from({length:tier-1}, () => safe.splice(Math.floor(random()*safe.length),1)[0]);
+  }
   const count = home.elite || home.mini ? tier : tier === 1 || random() >= .12 ? 0 : 1 + Math.floor(random() * (tier - 1));
   const result: Affix[] = [];
   while (result.length < count) {

@@ -1,3 +1,5 @@
+import { MajorBoss } from './wilderness/major';
+import { bosses, type Major } from './wilderness/roster';
 import { BELLS, FROST_SITES, LANDING, confineFrost } from './frost';
 import { dist, type Vec2 } from '../combat/shapes';
 import { clampCircle, inCircle, type Circle } from './trialMap';
@@ -147,6 +149,8 @@ export const MAPS: Record<Exploration, ExplorationMap> = {
 
 type Visit = (kind: Exploration, id: SiteId) => { ok: true; dust: number } | { ok: false };
 interface ExplorationOptions {
+  caveUnlocked?: boolean;
+  commitMilestone?: (level: Difficulty, result: Major | 'cave') => boolean;
   legacyShrinePending?: boolean;
   commit?: Visit;
   seed?: number;
@@ -158,7 +162,8 @@ const forestSites: readonly SiteId[] = [...GLADES, 'shrine'];
 
 export function forestExploration(found: readonly SiteId[], wins: readonly string[] = []): number {
   const unique = new Set(wins.map(key => key.split('/')[1]));
-  return (forestSites.filter(id => found.includes(id)).length + unique.size) * 5;
+  const major = (unique.delete('guardian') ? 15 : 0) + (unique.delete('fenris') ? 10 : 0);
+  return major + (forestSites.filter(id => found.includes(id)).length + unique.size) * 5;
 }
 
 export const blessings = {
@@ -170,6 +175,11 @@ type Blessing = keyof typeof blessings;
 const blessingIds = Object.keys(blessings) as Blessing[];
 
 class WildernessRun {
+  battle?: MajorBoss;
+  arena?: Circle;
+  attempt = 0;
+  pendingResult?: Major | 'cave';
+  private outside: ForestMob[] = [];
   score = 0;
   readonly blessings = new Set<Blessing>();
   readonly pending: ForestMob[] = [];
@@ -201,13 +211,49 @@ class WildernessRun {
 
   constructor(private world: SimWorld, public legacyRewardPending: boolean,
     readonly seed: number, readonly difficulty: Difficulty,
+    public caveUnlocked: boolean,
+    readonly commitMilestone: NonNullable<ExplorationOptions['commitMilestone']> = () => true,
     readonly commitKills: NonNullable<ExplorationOptions['commitKills']> = () => true) {
     this.roster = ROSTER.map(home => new ForestMob(world, home, roll(seed, difficulty, home), seed));
+  }
+
+  begin(id: Major) {
+    const index = this.roster.findIndex(m => m.home.major === id);
+    const old = this.roster[index];
+    if (this.battle || !old.alive) return;
+    this.arena = id === 'guardian' ? TREE_COURT : CAVE;
+    this.attempt++;
+    // 外場固定怪暫停，戰鬥期間所有索敵和範圍攻擊只看本場實體。
+    this.outside = [...this.awake].filter(m => m.alive);
+    this.world.players[0].endFieldAttack();
+    this.world.clearEnemies();
+    this.world.forest.fields.length = 0;
+    this.world.forest.frostTime = 0;
+    this.battle = new MajorBoss(this.world,old.home,this.difficulty,this.seed);
+    this.roster[index] = this.battle;
+    this.world.enemies.push(this.battle);
+  }
+
+  finish(victory:boolean) {
+    if (!this.battle) return;
+    if (!victory) {
+      const home = this.battle.home;
+      this.roster[this.roster.indexOf(this.battle)] = new ForestMob(this.world,home,this.battle.affixes,this.seed);
+    }
+    this.world.players[0].endFieldAttack();
+    this.world.clearEnemies();
+    this.world.forest.fields.length = 0;
+    this.world.forest.frostTime = 0;
+    this.world.enemies.push(...this.outside);
+    this.outside = [];
+    this.arena = undefined;
+    this.battle = undefined;
   }
 
   update(pos: Vec2) {
     let killed = 0;
     for (const mob of this.roster) {
+      if (mob.home.major) continue;
       if (!mob.alive) {
         killed++;
         if (!this.defeated.has(mob)) {
@@ -256,21 +302,41 @@ export class ForestSim {
   get activeBlessings() { return blessingIds.filter(id => this.run?.blessings.has(id)).map(id => blessings[id].name); }
   get staggerMultiplier() { return this.run?.blessings.has('golem') ? 1.2 : 1; }
   guardianShield(base: number) { return this.run?.blessings.has('sentinel') ? 0 : base; }
-  get interactionTarget() {
-    const p = this.world.players[0];
-    return this.run && !this.saveBlocked && p.alive && inCircle(p.pos, SITES.shrine) ? '祭壇' : null;
+  get attempt() { return this.run?.attempt ?? 0; }
+  get battle() { return this.run?.battle; }
+  get arena() { return this.run?.arena; }
+  get difficulty() { return this.run?.difficulty ?? 'normal'; }
+  get caveUnlocked() { return !!this.run?.caveUnlocked; }
+  get savingResult() { return !!this.run?.pendingResult; }
+  confine(p: Vec2) {
+    if (this.arena) clampCircle(p,this.arena);
+    else if (this.run) confineForest(p,this.run.caveUnlocked);
+    else this.map.confine(p);
   }
 
-  interact() {
-    if (!this.interactionTarget) return;
+  get interactionTarget() {
+    const p = this.world.players[0];
+    if (!this.run || this.saveBlocked || !p.alive || this.battle || p.state === 'link' || p.state === 'skill') return null;
+    if (inCircle(p.pos,SITES.shrine)) return '祭壇';
+    const id = this.awakened && inCircle(p.pos,TREE_COURT) ? 'guardian'
+      : this.caveUnlocked && inCircle(p.pos,CAVE) ? 'fenris' : null;
+    return id && this.roster.some(m => m.home.major === id && m.alive) ? id : null;
+  }
+
+  interact(expected = this.interactionTarget) {
+    if (!expected || expected !== this.interactionTarget || !this.run) return;
+    if (expected !== '祭壇') return this.run.begin(expected);
     const missing = blessingIds.filter(id => !this.run?.blessings.has(id)).map(id => blessings[id].source);
-    this.world.bus.emit('forestAltar', { missing });
+    if (!missing.length && !this.caveUnlocked) {
+      this.run.pendingResult = 'cave';
+      this.commitVisit();
+    } else this.world.bus.emit('forestAltar', { missing });
   }
 
   frostTime = 0;
   spawn(parent: ForestMob, source: 'split' | 'summon') {
     const run = this.run;
-    if (!run || parent.home.source || !run.roster.includes(parent)) return;
+    if (!run || run.battle || parent.home.source || !run.roster.includes(parent)) return;
     const children = this.world.enemies.filter(e => e instanceof ForestMob && e.home.source && e.alive);
     if (children.length >= 8) return;
     for (const side of [-1,1]) {
@@ -291,7 +357,7 @@ export class ForestSim {
   get found(): ReadonlySet<SiteId> { return this.visited; }
   get active(): boolean { return !!this.visit; }
   get legacyRewardPending(): boolean { return !!this.run?.legacyRewardPending; }
-  get saveBlocked(): boolean { return !!this.pending || this.savingKills; }
+  get saveBlocked(): boolean { return !!this.pending || this.savingKills || this.savingResult; }
 
   constructor(private readonly world: SimWorld) {}
 
@@ -304,7 +370,7 @@ export class ForestSim {
     if (this.active || w.role !== 'solo' || w.players.length !== 1 || w.trial.active || w.waves.active || w.boss) return;
     w.clearEnemies();
     this.kind = kind;
-    this.run = kind === 'forest' ? new WildernessRun(w, !!options.legacyShrinePending, options.seed ?? Math.floor(w.rand() * 2 ** 32), options.difficulty ?? 'normal', options.commitKills) : undefined;
+    this.run = kind === 'forest' ? new WildernessRun(w, !!options.legacyShrinePending, options.seed ?? Math.floor(w.rand() * 2 ** 32), options.difficulty ?? 'normal', !!options.caveUnlocked, options.commitMilestone, options.commitKills) : undefined;
     if (this.run) w.area = FOREST;
     for (const id of saved) if (this.map.sites[id]) this.visited.add(id);
     this.visit = options.commit ?? (() => ({ ok: true, dust: 0 }));
@@ -325,6 +391,11 @@ export class ForestSim {
     if (!this.active || this.saveBlocked) return;
     const p = this.world.players[0];
     if (this.run) {
+      if (this.battle && !this.battle.alive) {
+        this.run.pendingResult = this.battle.home.major;
+        this.commitVisit();
+        return;
+      }
       this.frostTime -= dt;
       for (let i = this.fields.length - 1; i >= 0; i--) {
         const field = this.fields[i];
@@ -339,6 +410,10 @@ export class ForestSim {
           if (p.receiveEnemyHit(blast ? 14 : 4, field.center) === 'hit') field.owner?.onDamageDealt();
           field.tick = .85;
         }
+      }
+      if (this.battle) {
+        if (!p.alive) this.run.finish(false);
+        return;
       }
       this.run.update(p.pos);
       if (this.savingKills) this.commitVisit();
@@ -355,6 +430,19 @@ export class ForestSim {
   }
 
   commitVisit(): void {
+    if (this.run?.pendingResult) {
+      const result = this.run.pendingResult;
+      if (!this.run.commitMilestone(this.difficulty,result)) return;
+      this.run.pendingResult = undefined;
+      if (result === 'cave') {
+        this.run.caveUnlocked = true;
+        this.world.bus.emit('forestAltar', {missing:[]});
+      } else {
+        this.run.finish(true);
+        this.world.bus.emit('forestProgress',{awakened:false,gained:[],victory:bosses[result]});
+      }
+      return;
+    }
     if (this.run?.pendingKills) {
       if (!this.run.commitKills(this.run.pendingKills, [...this.run.wins], this.run.bonus)) return;
       this.run.settle();
