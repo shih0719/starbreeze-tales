@@ -110,7 +110,7 @@ export interface EventMap {
   waveClear: { index: number; total: number; last: boolean };
   /** 玩家被移到別處，鏡頭要直接跟上 */
   warp: { x: number; z: number };
-  forestDiscovery: { id: SiteId; site: Site };
+  forestDiscovery: { id: SiteId; site: Site; dust: number };
   trialStart: { kind: TrialKind };
   /** 房間封鎖，戰鬥開始 */
   roomLock: { x: number; z: number; r: number };

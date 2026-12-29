@@ -3,3 +3,4 @@ dist
 *.glb
 !public/models/vroid.glb
 !public/models/bosses/*.glb
+!public/models/forest/*.glb

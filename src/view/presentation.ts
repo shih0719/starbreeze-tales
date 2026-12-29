@@ -3,7 +3,6 @@ import type { BossInfo } from '../sim/bosses/info';
 import * as THREE from 'three';
 import { T } from '../tuning';
 import { trialName } from '../sim/trial';
-import { FOREST_DUST } from '../sim/forest';
 import type { EventBus } from '../sim/events';
 import { LUMI_FORMS } from '../sim/lumi';
 import { COLOR, ELEMENT, type Fx } from '../render/fx';
@@ -324,9 +323,9 @@ export function attachPresentation(d: PresentationDeps): () => void {
   );
 
   unsubs.push(
-    bus.on('forestDiscovery', ({ id, site }) => {
-      const complete = id === 'shrine';
-      hud.banner(complete ? `祭壇甦醒・星塵 ＋${FOREST_DUST}` : `發現・${site.name}`, complete ? 'link' : 'perfect');
+    bus.on('forestDiscovery', ({ dust, site }) => {
+      const complete = dust > 0;
+      hud.banner(complete ? `祭壇甦醒・星塵 ＋${dust}` : `發現・${site.name}`, complete ? 'link' : 'perfect');
       fx.shockwave(site, complete ? 6 : 3, COLOR.perfect, 0.7);
       fx.spark(at(site.x, 1, site.z), COLOR.charge1, 24, 5);
       if (complete) sfx.linkStart(1);

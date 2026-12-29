@@ -75,6 +75,7 @@ export class Input {
   private padPrev: boolean[] = [];
   private padX = 0;
   private padZ = 0;
+  private mapStickHeld = false;
   private touchX = 0;
   private touchZ = 0;
 
@@ -166,8 +167,15 @@ export class Input {
     const gp = Array.from(pads).find((p): p is Gamepad => p !== null);
     if (!gp) {
       this.padX = this.padZ = 0;
+      this.mapStickHeld = false;
       return;
     }
+    // 右搖桿上推一次開地圖，回到中心後才接受下一次。
+    const rightY = gp.axes[3] ?? 0;
+    if (rightY < -0.75 && !this.mapStickHeld) {
+      this.forestFlag = 'forest';
+      this.mapStickHeld = true;
+    } else if (rightY > -0.3) this.mapStickHeld = false;
     gp.buttons.forEach((b, i) => {
       const was = this.padPrev[i] ?? false;
       if (b.pressed && !was) this.press('Pad' + i);

@@ -7,6 +7,7 @@ import { toonMesh } from '../render/toon';
 import type { Hud } from '../ui/hud';
 import { laneTelegraph, radialTelegraph } from '../render/telegraph';
 import { EnemyView } from './enemyView';
+import { ForestMob } from '../sim/wilderness/forestMob';
 
 // 雜兵的畫面層。模型都面向 +Z；預警形狀依種類不同：直線（衝撞、射擊）或圓形（砸地）。
 
@@ -21,6 +22,9 @@ export class MobView extends EnemyView {
   private readonly lane = this.addTelegraph(laneTelegraph());
   private walkT = 0;
   private lean = 0;
+  private height: number;
+  private ward?: THREE.Mesh;
+  private legs: THREE.Mesh[] = [];
 
   constructor(
     scene: THREE.Scene,
@@ -31,11 +35,68 @@ export class MobView extends EnemyView {
     super(scene, sim, world, hud);
     this.root.add(this.body);
     this.body.add(this.moving);
-    if (sim.mob === 'charger') this.buildCharger();
+    this.height = HEIGHT[sim.mob];
+    if (sim instanceof ForestMob) this.buildForestMob(sim);
+    else if (sim.mob === 'charger') this.buildCharger();
     else if (sim.mob === 'shooter') this.buildShooter();
     else this.buildBrute();
-    this.stars.position.y = HEIGHT[sim.mob];
+    this.stars.position.y = this.height;
     this.root.add(this.stars);
+  }
+
+  private buildForestMob(sim: ForestMob) {
+    switch (sim.species) {
+      case 'slime': {
+        this.height = 1.2;
+        this.part(new THREE.SphereGeometry(.53, 16, 10), this.mat(0x70df91), 0, .4, 0, this.body).scale.y = .8;
+        this.eyes(.42, .48, .16, .052, this.body);
+        this.part(new THREE.SphereGeometry(.08, 8, 6), this.mat(0xeaffb0), -.25, .65, .29, this.body, false);
+        break;
+      }
+      case 'cap':
+        this.buildShooter();
+        break;
+      case 'wolf': {
+        const fur = this.mat(0x56648b), light = this.mat(0xdadfff), dark = this.mat(0x28233d);
+        this.part(new THREE.DodecahedronGeometry(.47), fur, 0, .64, 0, this.body).scale.set(.79,.92,1.55);
+        this.part(new THREE.DodecahedronGeometry(.39), fur, 0,.95,.49, this.body);
+        this.part(new THREE.DodecahedronGeometry(.22), light, 0,.84,.78, this.body).scale.z = 1.25;
+        this.part(new THREE.IcosahedronGeometry(.085), dark, 0,.91,1, this.body);
+        const tail = this.part(new THREE.ConeGeometry(.18,.88,6), fur, 0,.84,-.86,this.body);
+        tail.rotation.x = -1.05;
+        for (const s of [-1,1]) {
+          this.part(new THREE.ConeGeometry(.16,.42,5), fur, s*.21,1.28,.44,this.body).rotation.z = -s*.24;
+          this.part(new THREE.SphereGeometry(.054,8,6), this.mat(0xffd875), s*.155,1,.81,this.body,false);
+          for (const z of [-.4,.4]) this.legs.push(this.part(new THREE.CylinderGeometry(.1,.085,.55,6),dark,s*.2,.29,z,this.body));
+        }
+        break;
+      }
+      case 'sprite': {
+        const light = this.mat(0x75f5fa);
+        this.part(new THREE.OctahedronGeometry(.48),this.mat(0x6385e5),0,.85,0,this.moving).scale.y = 1.45;
+        this.eyes(.86,.42,.1,.046,this.moving);
+        for (const s of [-1,1]) {
+          this.part(new THREE.OctahedronGeometry(.22),light,s*.47,1,0,this.moving).scale.y = 1.7;
+          this.part(new THREE.OctahedronGeometry(.105),light,s*.33,.46,0,this.moving);
+        }
+        break;
+      }
+      case 'tree': {
+        const bark = this.mat(0x69465a), leaf = this.mat(0x814486);
+        this.part(new THREE.CylinderGeometry(.49,.72,1.9,7),bark,0,1,0,this.body);
+        this.moving.position.y = 1.54;
+        for (const s of [-1,1]) {
+          this.part(new THREE.CylinderGeometry(.19,.28,1.27,6),bark,s*.81,-.5,0,this.moving).rotation.z = s*.21;
+          this.part(new THREE.DodecahedronGeometry(.35),leaf,s*.94,-1,0,this.moving);
+          this.part(new THREE.ConeGeometry(.18,1,6),bark,s*.49,2,0,this.body).rotation.z = -s*.55;
+          this.part(new THREE.OctahedronGeometry(.12),this.mat(0xffbd56),s*.2,1.35,.48,this.body).scale.y = .6;
+        }
+        this.part(new THREE.DodecahedronGeometry(.62),leaf,0,1.94,0,this.body).scale.y = .52;
+      }
+    }
+    const ward = this.track(new THREE.MeshBasicMaterial({ color: 0x7beeff, transparent: true, opacity: .34, depthWrite: false }));
+    this.ward = this.part(new THREE.IcosahedronGeometry(1, 1), ward, 0, this.height*.45, 0, this.body, false);
+    this.ward.scale.set(sim.radius*1.65, this.height*.6, sim.radius*2.2);
   }
 
   private part(geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D, outline: number | false = 1.07): THREE.Mesh {
@@ -125,7 +186,10 @@ export class MobView extends EnemyView {
     // 被挑空的前半段在空中
     this.root.position.y = sim.airborne ? Math.sin(Math.PI * Math.min(1, sim.t / 0.8)) * 1.6 : 0;
     this.root.rotation.y = sim.prevFacing + angleDiff(sim.facing, sim.prevFacing) * alpha;
-    this.bar.anchor.set(this.root.position.x, HEIGHT[sim.mob] + 0.4, this.root.position.z);
+    const forest = sim instanceof ForestMob ? sim : null;
+    if (this.ward) this.ward.visible = !!forest?.shield && sim.alive;
+    if (forest?.jumping) this.root.position.y = 1.5 * Math.sin(Math.PI * sim.t / .4);
+    this.bar.anchor.set(this.root.position.x, this.height * (forest?.home.elite ? 1.45 : 1) + .4 + this.root.position.y, this.root.position.z);
 
     const speed = dt > 0 ? sim.pos.distanceTo(sim.prevPos) * 60 : 0;
     const walking = sim.state === 'chase' && speed > 0.3;
@@ -148,6 +212,12 @@ export class MobView extends EnemyView {
     const k = 1 - Math.exp(-18 * dt);
     switch (sim.mob) {
       case 'charger':
+        if (forest) {
+          this.legs.forEach((leg, i) => leg.rotation.x = walking ? (i === 0 || i === 3 ? 1 : -1) * .6 * Math.sin(this.walkT * 14) : 0);
+          this.body.position.y = sim.state === 'attack' ? .18 : 0;
+          squash -= tele * .2;
+          break;
+        }
         // 走路是蹦跳，衝撞時往前滾
         this.body.position.y = walking ? Math.abs(Math.sin(this.walkT * 9)) * 0.22 : 0;
         if (sim.state === 'attack') this.moving.rotation.x += 24 * dt;
@@ -155,28 +225,36 @@ export class MobView extends EnemyView {
         squash -= tele * 0.28;
         break;
       case 'shooter':
+        if (forest?.species === 'sprite') this.body.position.y = .1 * Math.sin(this.time * 4);
         this.body.rotation.z = walking ? Math.sin(this.walkT * 8) * 0.12 : 0;
         // 蓄力時傘帽鼓起，射出瞬間回彈
         this.moving.scale.setScalar(1 + tele * 0.3 + (sim.state === 'recover' && sim.t < 0.15 ? -0.2 : 0));
         break;
       case 'brute': {
+        if (forest?.species === 'slime') {
+          squash -= tele * .42;
+          this.body.position.y = walking ? Math.abs(Math.sin(this.walkT * 8)) * .16 : 0;
+          break;
+        }
         this.body.rotation.z = walking ? Math.sin(this.walkT * 5) * 0.07 : 0;
         const arm = tele > 0 ? -2.7 * Math.min(1, tele * 1.6) : sim.state === 'recover' ? -0.9 * Math.max(0, 1 - sim.t / d.recovery) : 0;
         this.moving.rotation.x += (arm - this.moving.rotation.x) * (sim.state === 'recover' && sim.t < 0.15 ? 1 : k);
         break;
       }
     }
+    scale *= forest?.home.elite ? 1.45 : forest?.home.source ? .7 : 1;
     const xz = scale / Math.sqrt(squash);
     this.body.scale.set(xz, scale * squash, xz);
 
     // 地面預警
     const warn = sim.state === 'tele';
-    this.circle.group.visible = warn && sim.mob === 'brute';
-    this.lane.group.visible = warn && sim.mob !== 'brute';
+    const aimed = forest && (forest.species === 'cap' || forest.species === 'slime' || forest.castingVines);
+    this.circle.group.visible = (warn && (sim.mob === 'brute' || !!aimed)) || !!forest?.jumping;
+    this.lane.group.visible = warn && !this.circle.group.visible;
     if (this.circle.group.visible) {
-      const c = sim.slamCenter;
+      const c = aimed ? forest.aim : sim.slamCenter;
       this.circle.group.position.set(c.x, 0, c.z);
-      this.circle.set(d.attackRadius, tele);
+      this.circle.set(d.attackRadius, forest?.jumping ? 1 : tele);
     } else if (this.lane.group.visible) {
       const len = sim.mob === 'charger' ? d.dashDist + d.attackRadius : d.attackRange;
       this.lane.group.position.set(this.root.position.x, 0, this.root.position.z);

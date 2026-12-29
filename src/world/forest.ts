@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import { CAPS, FOREST, GEMS, GROVES, PILLARS, POOLS, SITES, TRAILHEAD } from '../sim/forest';
+import {
+  CAMP, CAVE, CAVE_GATES, CAVE_HALF_WIDTH, CAVE_WALL_RADIUS, FOREST, GROVES, MINE,
+  PILLARS, POOLS, ROADS, SITES, TREE_COURT, WOLVES,
+} from '../sim/forest';
 import { toon } from '../render/toon';
 import { rng } from './scenery';
 
 const TAU = Math.PI * 2;
-const { arch, crystal, mushroom, shrine } = SITES;
+const { arch, shrine } = SITES;
 
 // 步道與水岸也用於右下角的地圖。畫布上方是北方（-Z）。
 export function paintForest(ctx: CanvasRenderingContext2D, detail: boolean): void {
@@ -23,17 +26,16 @@ export function paintForest(ctx: CanvasRenderingContext2D, detail: boolean): voi
       disk(Math.cos(a) * d, Math.sin(a) * d, 0.3 + rand() * 2.3, rand() < 0.48 ? '#246b6118' : '#f7ff881a');
     }
   }
+  for (const [area, color] of [[WOLVES, '#9fb974'], [CAMP, '#b2ae83'], [MINE, '#839bac'], [TREE_COURT, '#625578']] as const) {
+    disk(area.x, area.z, area.r, color);
+  }
   ctx.beginPath();
-  ctx.moveTo(TRAILHEAD.x, TRAILHEAD.z);
-  ctx.bezierCurveTo(-6, 17, -17, 13, mushroom.x, mushroom.z);
-  ctx.quadraticCurveTo(-18, -9, arch.x, arch.z);
-  ctx.quadraticCurveTo(12, -17, crystal.x, crystal.z);
-  ctx.quadraticCurveTo(16, 14, TRAILHEAD.x, TRAILHEAD.z);
-  ctx.bezierCurveTo(4, 14, -3, 9, shrine.x, shrine.z);
-  ctx.bezierCurveTo(2, -7, -3, -12, arch.x, arch.z);
-  ctx.moveTo(mushroom.x, mushroom.z);
-  ctx.bezierCurveTo(-14, -1, -10, 3, shrine.x, shrine.z);
-  ctx.bezierCurveTo(6, -2, 13, 4, crystal.x, crystal.z);
+  for (const [from, control, to] of ROADS) {
+    if (to === CAVE) continue;
+    ctx.moveTo(from.x, from.z);
+    ctx.quadraticCurveTo(control.x, control.z, to.x, to.z);
+  }
+  ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (detail) {
     ctx.strokeStyle = '#afcc76';
@@ -41,32 +43,28 @@ export function paintForest(ctx: CanvasRenderingContext2D, detail: boolean): voi
     ctx.stroke();
   }
   ctx.strokeStyle = detail ? '#cfb67d' : '#dbcf92';
-  ctx.lineWidth = detail ? 2.7 : 0.7;
+  ctx.lineWidth = detail ? 2.7 : 1.5;
   ctx.stroke();
   for (const c of GROVES) disk(c.x, c.z, c.r, detail ? '#33725e' : '#285851');
   if (detail) {
     for (let i = 0; i < 11000; i++) {
-      const x = rand() * 56 - 28,
-        z = rand() * 56 - 28;
+      const x = (rand() * 2 - 1) * FOREST.r,
+        z = (rand() * 2 - 1) * FOREST.r;
       disk(x, z, rand() ** 3 * 0.16 + 0.02, rand() < 0.5 ? '#fffbd446' : '#18584324');
     }
   }
+  disk(CAVE.x, CAVE.z, CAVE_WALL_RADIUS, '#464463');
+  disk(CAVE.x, CAVE.z, CAVE.r, '#353554');
+  for (const gate of CAVE_GATES) disk(gate.x, gate.z, CAVE_HALF_WIDTH, '#b397dd');
   if (detail) {
-    // 祭壇石盤上的八瓣蕨紋
-    disk(shrine.x, shrine.z, shrine.r, '#475e69');
-    disk(shrine.x, shrine.z, shrine.r - 0.46, '#77958a');
-    ctx.save();
-    ctx.translate(shrine.x, shrine.z);
-    for (let i = 0; i < 8; i++) {
-      ctx.rotate(TAU / 8);
-      ctx.fillStyle = '#ffe4a0';
+    const { x, z, r } = TREE_COURT;
+    for (let i = 0; i < 13; i++) {
       ctx.beginPath();
-      ctx.moveTo(0, 0.2);
-      ctx.quadraticCurveTo(0.67, 0.88, 0, 1.81);
-      ctx.quadraticCurveTo(-0.67, 0.88, 0, 0.2);
-      ctx.fill();
+      ctx.arc(x, z, r - .4 - i * .65, i * 1.3, i * 1.3 + TAU - .48);
+      ctx.strokeStyle = i % 3 ? '#927994' : '#b7a0c1';
+      ctx.lineWidth = i % 3 ? .09 : .19;
+      ctx.stroke();
     }
-    ctx.restore();
   }
   for (const c of POOLS) {
     disk(c.x, c.z, c.r, '#adf4d0');
@@ -91,12 +89,13 @@ function ground(): THREE.Mesh {
   ctx.fillStyle = '#23554e';
   ctx.fillRect(0, 0, 2048, 2048);
   ctx.translate(1024, 1024);
-  ctx.scale(2048 / 100, 2048 / 100);
+  const span = FOREST.r * 2 + 44;
+  ctx.scale(2048 / span, 2048 / span);
   paintForest(ctx, true);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), toon(0xffffff, { map }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(span, span), toon(0xffffff, { map }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   return floor;
@@ -128,7 +127,6 @@ export function buildForest(group: THREE.Group): void {
   const frond = frondGeometry();
   const post = new THREE.CylinderGeometry(0.76, 1, 1, 8);
   const block = new THREE.BoxGeometry();
-  const cap = new THREE.SphereGeometry(1, 10, 4, 0, TAU, 0, Math.PI / 2);
   const batches = new Map<THREE.BufferGeometry, THREE.Object3D[]>();
   function part(shape: THREE.BufferGeometry, color: number, x: number, y: number, z: number, w: number, h: number, d: number) {
     const obj = new THREE.Object3D();
@@ -166,8 +164,8 @@ export function buildForest(group: THREE.Group): void {
   }
 
   // 鏡頭從南側看過來，南緣以低矮灌叢收邊。林內的樹種在密林北半部。
-  for (let i = 0; i < 240; i++) {
-    const a = (i * TAU) / 240;
+  for (let i = 0; i < 410; i++) {
+    const a = (i * TAU) / 410;
     const x = Math.cos(a),
       z = Math.sin(a);
     const d = FOREST.r + 1 + rand();
@@ -201,12 +199,14 @@ export function buildForest(group: THREE.Group): void {
       }
     }
   }
-  for (let i = 0; i < 540; i++) {
+  for (let i = 0; i < 1450; i++) {
     const a = rand() * TAU,
       d = Math.sqrt(rand()) * FOREST.r;
     const x = Math.cos(a) * d,
       z = Math.sin(a) * d;
-    if (POOLS.some((c) => Math.hypot(x - c.x, z - c.z) < c.r) || d < shrine.r + 0.4) continue;
+    if (POOLS.some((c) => Math.hypot(x - c.x, z - c.z) < c.r) ||
+        Math.hypot(x - CAVE.x, z - CAVE.z) < CAVE_WALL_RADIUS ||
+        Math.hypot(x - TREE_COURT.x, z - TREE_COURT.z) < TREE_COURT.r || d < shrine.r + 0.4) continue;
     fern(x, z, 0.24 + rand() * 0.42);
     if (i % 4 === 0) {
       for (let j = 0; j < 3; j++) {
@@ -215,34 +215,41 @@ export function buildForest(group: THREE.Group): void {
     }
   }
 
-  // 地標周圍留出中心的發現範圍。
+  const wall = (CAVE_WALL_RADIUS + CAVE.r) / 2;
+  for (let i = 0; i < 60; i++) {
+    const a = i * TAU / 60;
+    const x = CAVE.x + Math.cos(a) * wall, z = CAVE.z + Math.sin(a) * wall;
+    if (CAVE_GATES.some(g => Math.hypot(x - g.x, z - g.z) < CAVE_HALF_WIDTH + 1.45)) continue;
+    const h = 1.8 + rand() * 1.6;
+    part(post, i % 2 ? 0x645878 : 0x534f6b, x, h / 2, z, 1.38, h, 1.38);
+    part(ball, 0x736884, x, h, z, 1, .75, 1);
+  }
+  const barrier = new THREE.MeshBasicMaterial({
+    color: 0xb698ff, side: THREE.DoubleSide, transparent: true, opacity: .55, depthWrite: false,
+  });
+  const plane = new THREE.PlaneGeometry(CAVE_HALF_WIDTH * 2, 3.9);
+  for (const { x, z, yaw } of CAVE_GATES) {
+    const veil = new THREE.Mesh(plane, barrier);
+    veil.rotation.y = yaw;
+    veil.position.set(x, 1.95, z);
+    group.add(veil);
+  }
+  // 樹庭後緣的古木生長於可行範圍之外。
+  for (let i = -3; i <= 3; i++) {
+    const a = i * .085, d = FOREST.r + 2;
+    const x = Math.sin(a) * d, z = -Math.cos(a) * d;
+    const h = 8 - Math.abs(i);
+    part(post, 0x503950, x, h / 2, z, 1.85, h, 1.85);
+    part(ball, i % 2 ? 0x614970 : 0x3e365b, x, h, z, 3.7, 2.9, 3.7);
+    part(gem, 0xcf92ff, x, h * .56, z + 1.52, .47, 1.7, .46);
+  }
+  const minePool = POOLS[3];
   for (let i = 0; i < 9; i++) {
-    const base = CAPS[Math.floor(i / 3)];
-    const big = i % 3 === 1;
-    const s = big ? 1.1 + rand() * 0.4 : 0.38 + rand() * 0.2;
-    const x = base.x + (big ? 0 : 0.85),
-      z = base.z + (i % 3) - 1;
-    part(post, 0xffdfa7, x, 0.76 * s, z, 0.32 * s, 1.54 * s, 0.32 * s);
-    part(cap, i % 2 ? 0xb076df : 0xed8cd4, x, 1.5 * s, z, 1.25 * s, 0.9 * s, 1.25 * s);
-    for (let j = 0; j < 6; j++) {
-      part(ball, 0xffefd4, x + Math.cos(j) * 0.83 * s, 2.15 * s, z + Math.sin(j) * 0.83 * s, 0.16 * s, 0.1 * s, 0.16 * s);
-    }
+    const a = i * TAU / 9, h = 1 + rand() * 2;
+    part(gem, i % 2 ? 0x839fff : 0x74e8fc, minePool.x + Math.cos(a) * 2.8,
+      h * .5, minePool.z + Math.sin(a) * 2.8, .68, h, .65);
   }
-  for (let i = 0; i < 12; i++) {
-    const base = GEMS[Math.floor(i / 4)];
-    const a = (i * TAU) / 4,
-      h = 0.8 + rand() * 2.7;
-    const x = base.x + Math.sin(a) * 0.7,
-      z = base.z - Math.cos(a) * 0.7;
-    part(gem, i % 2 ? 0x78fbff : 0x759cea, x, h * 0.36, z, 0.59, h * 0.7, 0.59).rotation.z = -Math.sin(a) * 0.35;
-  }
-  for (const { x, z } of PILLARS) {
-    for (let i = 0; i < 4; i++) part(block, 0xa2ada0, x, i + 0.5, z, 1.16, 0.97, 1.2);
-    part(block, 0xe7ca86, x, 3.7, z, 1.35, 0.22, 1.36);
-    fern(x, z + 0.6, 1.8);
-  }
-  part(block, 0xbac6a9, arch.x, 4.34, arch.z - 1.6, 7.4, 0.68, 1.6);
-  for (let i = 0; i < 12; i++) part(ball, 0x478961, arch.x - 3.3 + i * 0.6, 4.7, arch.z - 1.6, 0.76, 0.5 + rand() * 0.6, 0.88);
+  for (let i = 0; i < 12; i++) part(ball, 0x478961, arch.x - 3.3 + i * 0.6, 4.7, PILLARS[0].z, 0.76, 0.5 + rand() * 0.6, 0.88);
 
   for (const site of Object.values(SITES)) {
     const n = site === shrine ? 16 : 10;

@@ -1,14 +1,29 @@
 import { BELLS, FROST_SITES, LANDING, confineFrost } from './frost';
-import type { Vec2 } from '../combat/shapes';
+import { dist, type Vec2 } from '../combat/shapes';
 import { clampCircle, inCircle, type Circle } from './trialMap';
 import type { SimWorld } from './world';
+import { ForestMob, type Field } from './wilderness/forestMob';
+import { ROSTER, roll, type Difficulty, SAFE_TRAIL_Z } from './wilderness/roster';
 
-export const FOREST: Circle = { x: 0, z: 0, r: 27 };
-export const TRAILHEAD = { x: 0, z: 22 };
+// 北方為 -Z，單位為公尺。道路、地標與障礙同時供模擬與地圖繪製使用。
+export const FOREST: Circle = { x: 0, z: 0, r: 53 };
+export const TRAILHEAD = { x: 0, z: 48 };
+export const JUNCTION = { x: 0, z: 26, r: 7 };
+export const WOLVES = { x: -26, z: 26, r: 8 };
+export const CAMP = { x: 26, z: 26, r: 8 };
+export const MINE = { x: 26, z: -24, r: 8 };
+export const TREE_COURT = { x: 0, z: -41, r: 10 };
+export const CAVE = { x: -26, z: -24, r: 9 };
+export const CAVE_WALL_RADIUS = 12;
+export const CAVE_HALF_WIDTH = 2;
+export const CAVE_GATES = [
+  { x: CAVE.x, z: CAVE.z + CAVE_WALL_RADIUS, yaw: 0 },
+  { x: CAVE.x + CAVE_WALL_RADIUS, z: CAVE.z, yaw: Math.PI / 2 },
+] as const;
 export const SITES = {
-  mushroom: { x: -21, z: 2, r: 2, name: '月傘菇林' },
-  arch: { x: 0, z: -21, r: 2, name: '古樹石門' },
-  crystal: { x: 21, z: 2, r: 2, name: '晶簇泉' },
+  mushroom: { x: -26, z: 0, r: 2, name: '月傘菇林' },
+  arch: { x: 0, z: -24, r: 2, name: '古樹石門' },
+  crystal: { x: 26, z: 0, r: 2, name: '晶簇泉' },
   shrine: { x: 0, z: 0, r: 2.4, name: '蕨光祭壇' },
 };
 export type SiteId = keyof typeof SITES | keyof typeof FROST_SITES;
@@ -17,29 +32,95 @@ export type Site = Circle & { name: string };
 export const GLADES = ['mushroom', 'arch', 'crystal'] as const;
 export const FOREST_DUST = 20;
 
-// 水面與密林都不可穿越。各區互不相交，外緣留有環繞的步道。
-export const POOLS: Circle[] = [
-  { x: 8, z: -7, r: 4.5 },
-  { x: 22, z: -6, r: 3.4 },
-  { x: -8, z: 10, r: 3.8 },
+// 固定箱位先預留接近範圍，開箱與獎勵由後續階段處理。
+export const CHESTS = [
+  { id: 'wolves', x: -31, z: 29, r: 1.5 },
+  { id: 'mushroom', x: -21, z: -4, r: 1.5 },
+  { id: 'camp', x: 31, z: 29, r: 1.5 },
+  { id: 'crystal', x: 21, z: 5, r: 1.5 },
+  { id: 'arch', x: -6, z: -20, r: 1.5 },
+] as const;
+
+// 每段為二次貝茲曲線的起點、控制點、終點。洞口處分段，方便分開繪製封印內外。
+export const ROADS: readonly (readonly [Vec2, Vec2, Vec2])[] = [
+  [TRAILHEAD, { x: -2, z: 37 }, JUNCTION],
+  [JUNCTION, { x: -13, z: 21 }, WOLVES],
+  [JUNCTION, { x: 13, z: 30 }, CAMP],
+  [JUNCTION, { x: 3, z: 13 }, SITES.shrine],
+  [WOLVES, { x: -31, z: 13 }, SITES.mushroom],
+  [CAMP, { x: 23, z: 13 }, SITES.crystal],
+  [SITES.mushroom, { x: -13, z: 3 }, SITES.shrine],
+  [SITES.shrine, { x: 13, z: -3 }, SITES.crystal],
+  [SITES.shrine, { x: 2, z: -12 }, SITES.arch],
+  [SITES.crystal, { x: 22, z: -12 }, MINE],
+  [MINE, { x: 13, z: -19 }, SITES.arch],
+  [SITES.arch, { x: 0, z: -32 }, TREE_COURT],
+  [SITES.mushroom, { x: -26, z: -6 }, CAVE_GATES[0]],
+  [SITES.arch, { x: -7, z: -21 }, CAVE_GATES[1]],
+  [CAVE_GATES[0], { x: CAVE.x, z: -18 }, CAVE],
+  [CAVE_GATES[1], { x: -20, z: CAVE.z }, CAVE],
 ];
-export const GROVES: Circle[] = [
-  { x: -7, z: -7, r: 4.8 },
-  { x: 8.5, z: 9, r: 4.2 },
-  { x: -18, z: -14, r: 3 },
-  { x: 17, z: 16, r: 2.7 },
-  { x: -17, z: 16, r: 2.9 },
-  { x: 16, z: -17, r: 2.7 },
-  { x: -9, z: 22, r: 2.8 },
-  { x: 9, z: 22, r: 2.8 },
+
+export const POOLS: readonly Circle[] = [
+  { x: 9, z: -10, r: 5 },
+  { x: 33, z: -8, r: 4 },
+  { x: -9, z: 10, r: 5 },
+  { x: 27, z: -35, r: 4.8 },
+];
+export const GROVES: readonly Circle[] = [
+  { x: -10, z: -9, r: 5 },
+  { x: 10, z: 10, r: 5 },
+  { x: -19, z: -10, r: 3.4 },
+  { x: 17, z: 17, r: 3.2 },
+  { x: -17, z: 17, r: 3.5 },
+  { x: 17, z: -16, r: 3.2 },
+  { x: -9, z: 34, r: 4 },
+  { x: 9, z: 34, r: 4 },
+  { x: -15, z: -37, r: 4.2 },
+  { x: 15, z: -37, r: 5 },
+  { x: -39, z: 9, r: 6 },
+  { x: 39, z: 9, r: 6 },
+  { x: -20, z: 39, r: 5 },
+  { x: 20, z: 39, r: 5 },
+];
+export const STONE = { x: -1.8, z: -1.8, r: 1.1 };
+export const RUINS: readonly Circle[] = [
+  { x: 22, z: 22, r: 1.6 },
+  { x: 30, z: 23, r: 1.6 },
+  { x: 24, z: 31, r: 1.6 },
 ];
 export const PILLARS = [-1, 1].map((sign) => ({ x: SITES.arch.x + sign * 2.5, z: SITES.arch.z - 1.6, r: 1 }));
+export const FOXES = [-1, 1].map((sign) => ({ x: SITES.arch.x + sign * 5.6, z: SITES.arch.z - 3.8, r: 1.35 }));
 export const CAPS = [-3, 0, 3].map((dz) => ({ x: SITES.mushroom.x - 3.6, z: SITES.mushroom.z + dz, r: 1.38 }));
 export const GEMS = [-3, 0, 3].map((dz) => ({ x: SITES.crystal.x + 3.6, z: SITES.crystal.z + dz, r: 1.38 }));
-const obstacles = [...GROVES, ...POOLS, ...PILLARS, ...CAPS, ...GEMS];
+const obstacles = [...GROVES, ...POOLS, ...PILLARS, ...FOXES, ...CAPS, ...GEMS, ...RUINS, STONE];
 
-export function confineForest(p: Vec2): void {
+function confineCave(p: Vec2, unlocked: boolean): void {
+  const x = p.x - CAVE.x;
+  const z = p.z - CAVE.z;
+  const d = Math.hypot(x, z);
+  if (d >= CAVE_WALL_RADIUS) return;
+  if (unlocked) {
+    if (d <= CAVE.r) return;
+    // 石壁內的點推回最近的洞口通道、內圈或外圈，讓角色能沿門框滑動。
+    const edge = Math.min(d - CAVE.r, CAVE_WALL_RADIUS - d);
+    if (z > 0 && Math.abs(x) < CAVE_HALF_WIDTH + edge) {
+      p.x = CAVE.x + Math.sign(x) * Math.min(Math.abs(x), CAVE_HALF_WIDTH);
+      return;
+    }
+    if (x > 0 && Math.abs(z) < CAVE_HALF_WIDTH + edge) {
+      p.z = CAVE.z + Math.sign(z) * Math.min(Math.abs(z), CAVE_HALF_WIDTH);
+      return;
+    }
+    if (d - CAVE.r < CAVE_WALL_RADIUS - d) return clampCircle(p, CAVE);
+  }
+  p.x = CAVE.x + (d ? x / d : 1) * CAVE_WALL_RADIUS;
+  p.z = CAVE.z + (d ? z / d : 0) * CAVE_WALL_RADIUS;
+}
+
+export function confineForest(p: Vec2, caveUnlocked = false): void {
   clampCircle(p, FOREST);
+  confineCave(p, caveUnlocked);
   for (const c of obstacles) {
     const dx = p.x - c.x;
     const dz = p.z - c.z;
@@ -64,11 +145,107 @@ export const MAPS: Record<Exploration, ExplorationMap> = {
   frost: { name: '霜鈴群島', key: 'Y', start: LANDING, sites: FROST_SITES, targets: BELLS, confine: confineFrost },
 };
 
+type Visit = (kind: Exploration, id: SiteId) => { ok: true; dust: number } | { ok: false };
+interface ExplorationOptions {
+  legacyShrinePending?: boolean;
+  commit?: Visit;
+  seed?: number;
+  difficulty?: Difficulty;
+  commitKills?: (count: number, wins: string[], bonus: number) => boolean;
+}
+
+const forestSites: readonly SiteId[] = [...GLADES, 'shrine'];
+
+export function forestExploration(found: readonly SiteId[], wins: readonly string[] = []): number {
+  const unique = new Set(wins.map(key => key.split('/')[1]));
+  return (forestSites.filter(id => found.includes(id)).length + unique.size) * 5;
+}
+
+class WildernessRun {
+  readonly roster: ForestMob[];
+  private readonly awake = new Set<ForestMob>();
+  credited = 0;
+  pendingKills = 0;
+  wins: string[] = [];
+  bonus = 0;
+  sequence = 0;
+  private defeated = new Set<ForestMob>();
+
+  constructor(private world: SimWorld, public legacyRewardPending: boolean,
+    readonly seed: number, readonly difficulty: Difficulty,
+    readonly commitKills: NonNullable<ExplorationOptions['commitKills']> = () => true) {
+    this.roster = ROSTER.map(home => new ForestMob(world, home, roll(seed, difficulty, home), seed));
+  }
+
+  update(pos: Vec2) {
+    let killed = 0;
+    for (const mob of this.roster) {
+      if (!mob.alive) {
+        killed++;
+        if (!this.defeated.has(mob)) {
+          this.defeated.add(mob);
+          mob.defeated();
+          if (mob.home.elite) this.wins.push(this.difficulty + '/' + mob.home.elite);
+          this.bonus += mob.affixes.length;
+        }
+        this.awake.delete(mob);
+        continue;
+      }
+      const gap = dist(pos, mob.pos);
+      if (!this.awake.has(mob)) {
+        if (gap > 15) continue;
+        this.awake.add(mob);
+        this.world.enemies.push(mob);
+      } else if (gap > 19 && mob.resting) {
+        this.awake.delete(mob);
+        this.world.removeEnemy(mob);
+      }
+    }
+    this.pendingKills = killed - this.credited;
+  }
+
+  next(pos: Vec2, found: ReadonlySet<SiteId>, ready: boolean): SiteId | undefined {
+    return forestSites.find(id => (!found.has(id) || (id === 'shrine' && ready && this.legacyRewardPending))
+      && inCircle(pos, MAPS.forest.sites[id]!));
+  }
+}
+
 export class ForestSim {
   kind: Exploration = 'forest';
   get map() { return MAPS[this.kind]; }
-  active = false;
-  readonly found = new Set<SiteId>();
+  private run?: WildernessRun;
+  private visit?: Visit;
+  private pending?: SiteId;
+  private readonly visited = new Set<SiteId>();
+  readonly fields: Field[] = [];
+  get roster(): readonly ForestMob[] { return this.run?.roster ?? []; }
+  get kills() { return this.run?.credited ?? 0; }
+  get savingKills() { return !!this.run?.pendingKills; }
+  frostTime = 0;
+  spawn(parent: ForestMob, source: 'split' | 'summon') {
+    const run = this.run;
+    if (!run || parent.home.source || !run.roster.includes(parent)) return;
+    const children = this.world.enemies.filter(e => e instanceof ForestMob && e.home.source && e.alive);
+    if (children.length >= 8) return;
+    for (const side of [-1,1]) {
+      const point = {x:parent.pos.x + side, z:parent.pos.z};
+      this.world.confine(point);
+      point.z = Math.min(point.z, SAFE_TRAIL_Z);
+      const child = new ForestMob(this.world, { ...point, id:parent.home.id + '/' + ++run.sequence,
+        species:parent.species, side, source }, [], run.seed);
+      this.world.enemies.push(child);
+      if (children.length === 7) break;
+    }
+  }
+
+  get moveMultiplier() {
+    if (this.frostTime > 0) return .5;
+    return this.fields.some(f => f.kind === 'vines' && dist(f.center, this.world.players[0].pos) <= f.radius) ? .5 : 1;
+  }
+  get found(): ReadonlySet<SiteId> { return this.visited; }
+  get active(): boolean { return !!this.visit; }
+  get legacyRewardPending(): boolean { return !!this.run?.legacyRewardPending; }
+  get saveBlocked(): boolean { return !!this.pending || this.savingKills; }
 
   constructor(private readonly world: SimWorld) {}
 
@@ -76,25 +253,76 @@ export class ForestSim {
     return this.map.targets.every((id) => this.found.has(id));
   }
 
-  start(saved: readonly SiteId[], kind: Exploration = 'forest'): void {
+  start(saved: readonly SiteId[], kind: Exploration = 'forest', options: ExplorationOptions = {}): void {
     const w = this.world;
     if (this.active || w.role !== 'solo' || w.players.length !== 1 || w.trial.active || w.waves.active || w.boss) return;
     w.clearEnemies();
     this.kind = kind;
-    this.found.clear();
-    for (const id of saved) this.found.add(id);
-    this.active = true;
+    this.run = kind === 'forest' ? new WildernessRun(w, !!options.legacyShrinePending, options.seed ?? Math.floor(w.rand() * 2 ** 32), options.difficulty ?? 'normal', options.commitKills) : undefined;
+    if (this.run) w.area = FOREST;
+    for (const id of saved) if (this.map.sites[id]) this.visited.add(id);
+    this.visit = options.commit ?? (() => ({ ok: true, dust: 0 }));
     w.placePlayers(this.map.start.x, this.map.start.z);
+    this.run?.update(this.map.start);
   }
 
-  update(): void {
-    if (!this.active) return;
+  leave(): void {
+    this.frostTime = 0;
+    this.fields.length = 0;
+    this.visit = undefined;
+    this.run = undefined;
+    this.pending = undefined;
+    this.visited.clear();
+  }
+
+  update(dt: number): void {
+    if (!this.active || this.saveBlocked) return;
     const p = this.world.players[0];
+    if (this.run) {
+      this.frostTime -= dt;
+      for (let i = this.fields.length - 1; i >= 0; i--) {
+        const field = this.fields[i];
+        field.remaining -= dt;
+        field.tick -= dt;
+        if (field.remaining <= 0) this.fields.splice(i, 1);
+        const blast = field.kind === 'blast';
+        if (blast && field.remaining <= 0) this.world.bus.emit('enemyStrike', {
+          enemy:field.owner!.id, ...field.center, radius:field.radius });
+        if (field.kind !== 'vines' && field.tick <= 0 && p.pos.z <= SAFE_TRAIL_Z && dist(field.center, p.pos) <= field.radius) {
+          if (p.receiveEnemyHit(blast ? 14 : 4, field.center) === 'hit') field.owner?.onDamageDealt();
+          field.tick = .85;
+        }
+      }
+      this.run.update(p.pos);
+      if (this.savingKills) this.commitVisit();
+      if (this.saveBlocked || !p.alive) return;
+    }
     const { sites, targets } = this.map;
     const candidates: readonly SiteId[] = this.ready ? ['shrine'] : targets;
-    const id = candidates.find(k => !this.found.has(k) && inCircle(p.pos, sites[k]!));
-    if (!id) return;
-    this.found.add(id);
-    this.world.bus.emit('forestDiscovery', { id, site: sites[id]! });
+    const id = this.run ? this.run.next(p.pos, this.found, this.ready)
+      : candidates.find(k => !this.found.has(k) && inCircle(p.pos, sites[k]!));
+    if (id) {
+      this.pending = id;
+      this.commitVisit();
+    }
+  }
+
+  commitVisit(): void {
+    if (this.run?.pendingKills) {
+      if (!this.run.commitKills(this.run.pendingKills, [...this.run.wins], this.run.bonus)) return;
+      this.run.wins = [];
+      this.run.bonus = 0;
+      this.run.credited += this.run.pendingKills;
+      this.run.pendingKills = 0;
+      return;
+    }
+    const id = this.pending;
+    if (!id || !this.visit) return;
+    const result = this.visit(this.kind, id);
+    if (!result.ok) return;
+    this.pending = undefined;
+    this.visited.add(id);
+    if (this.run && id === 'shrine' && this.ready) this.run.legacyRewardPending = false;
+    this.world.bus.emit('forestDiscovery', { id, site: this.map.sites[id]!, dust: result.dust });
   }
 }

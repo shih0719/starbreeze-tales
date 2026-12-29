@@ -88,6 +88,9 @@ export class SimWorld {
   private enemySeq = 0;
   readonly trial = new TrialSim(this);
   readonly forest = new ForestSim(this);
+  get mode(): 'training' | 'trial' | 'forest' | 'frost' {
+    return this.forest.active ? this.forest.kind : this.trial.active ? 'trial' : 'training';
+  }
   private projectileSeq = 0;
   private objectSeq = 0;
   private seed: number;
@@ -128,17 +131,17 @@ export class SimWorld {
   }
 
   /** 敵人的範圍攻擊落下 */
-  attackArea(area: Omit<EventMap['enemyAttack'], 'width' | 'inner'> & { width?: number | null; inner?: number }): void {
+  attackArea(area: Omit<EventMap['enemyAttack'], 'width' | 'inner'> & { width?: number | null; inner?: number }, onHit?: () => void): void {
     const a = { ...area, width: area.width ?? null, inner: area.inner ?? 0 };
-    this.judgeArea(a);
+    this.judgeArea(a, onHit);
     this.bus.emit('enemyAttack', a);
   }
 
-  judgeArea(a: EventMap['enemyAttack']): void {
+  judgeArea(a: EventMap['enemyAttack'], onHit?: () => void): void {
     const from = { x: a.fromX, z: a.fromZ };
     for (const p of this.victims) {
       if (!p.alive) continue;
-      if (areaHit(a, p.pos, p.radius)) p.receiveEnemyHit(a.damage, from);
+      if (areaHit(a, p.pos, p.radius) && p.receiveEnemyHit(a.damage, from) === 'hit') onHit?.();
     }
   }
 
@@ -223,8 +226,8 @@ export class SimWorld {
     return this.addMob(kind, p.x, p.z);
   }
 
-  addProjectile(x: number, z: number, dir: Vec2, speed: number, radius: number, damage: number, arrow = false): void {
-    this.projectiles.push(new ProjectileSim(this, ++this.projectileSeq, x, z, dir, speed, radius, damage, arrow));
+  addProjectile(x: number, z: number, dir: Vec2, speed: number, radius: number, damage: number, arrow = false, onHit?: () => void): void {
+    this.projectiles.push(new ProjectileSim(this, ++this.projectileSeq, x, z, dir, speed, radius, damage, arrow, onHit));
   }
 
   clearEnemies(): void {
@@ -237,8 +240,9 @@ export class SimWorld {
 
   /** 回到木樁訓練（結束雜兵戰、Boss 戰與試煉） */
   startTraining(): void {
-    this.forest.active = false;
+    this.forest.leave();
     this.leaveTrial();
+    this.area = TRAINING;
     this.waves.phase = 'off';
     this.clearEnemies();
     this.addDummy(0, -2.5);
@@ -248,6 +252,7 @@ export class SimWorld {
   startBoss(): BossSim;
   startBoss(kind: TrialKind): BossSim | MapBossSim;
   startBoss(kind: TrialKind = 'wind'): BossSim | MapBossSim {
+    if (this.forest.active) throw new Error('探索期間不能啟動訓練 Boss');
     this.leaveTrial();
     this.waves.phase = 'off';
     return this.spawnBoss(kind);
@@ -280,6 +285,7 @@ export class SimWorld {
 
   /** 推進一個邏輯步；inputs 依玩家 id 提供輸入 */
   step(dt: number, inputs: (playerId: string) => PlayerInput): void {
+    if (this.forest.saveBlocked) return;
     this.time += dt;
     for (const p of this.players) if (!p.remote) p.update(dt, inputs(p.id));
     for (const l of this.lumis) if (!l.owner.remote) l.update(dt, inputs(l.owner.id));
@@ -294,12 +300,16 @@ export class SimWorld {
     sweep(this.hazards);
     sweep(this.zones);
     if (this.boss?.removed) {
-      if (this.trial.active) this.boss = null;
-      else this.startTraining();
+      if (this.mode === 'training') this.startTraining();
+      else this.boss = null;
     }
     this.waves.update(dt);
     this.trial.update(dt);
-    this.forest.update();
+    this.forest.update(dt);
+    if (this.mode === 'forest' && !this.forest.saveBlocked && !this.players[0].alive) {
+      this.startTraining();
+      this.placePlayers(0, 4);
+    }
   }
 
   /** 訪客端：敵人與場地照房主的快照，只判定自己有沒有被移動中的攻擊碰到 */

@@ -1,0 +1,61 @@
+# Metres, Z up, facing -Y. Each prefix becomes an independent ground-centred mesh.
+slate = "#405169"
+stone = "#91a9a2"
+jade = "#397975"
+gold = "#efc572"
+light = "#91ffe3"
+def face(points, y, depth) = extrude2d(points,depth) | rot(90,0,0) | move(0,y,0)
+def star(x,y,z,s) = face([(0,.52),(-.095,.12),(-.34,0),(-.095,-.12),(0,-.52),(.095,-.12),(.34,0),(.095,.12)],0,.06) | scale(s) | move(x,y,z)
+
+# Central stele, flanked by two unfurling fern leaves
+stele_foot = cyl(1,.2,z0=0,segs=8) | bevel(top_rim,.06) | mat(color=slate)
+stele_band = cyl(.86,.11,z0=.19,segs=8) | mat(color=gold)
+stele_body = face([(-.73,.27),(.73,.27),(.52,2.28),(0,2.91),(-.52,2.28)],.38,.76) | bevel(all,.065) | mat(color=stone)
+stele_tablet = face([(-.48,.3),(.48,.3),(.39,2.18),(0,2.68),(-.39,2.18)],-.36,.07) | mat(color=jade)
+stele_stem = box(.055,.06,1.12,at=(0,-.44,.88)) | mat(color=gold)
+stele_leaf = face([(.018,.58),(.31,.75),(.34,.98),(.19,.92)],-.42,.05) | array(3,(0,0,.27)) | mirror(x) | mat(color=light)
+stele_frame = star(0,-.43,1.94,1.23) | mat(color=gold)
+stele_core = star(0,-.49,1.94,.92) | mat(color=light)
+
+# Walkable brass-inlaid rosette, nominal radius 2.4
+altar_plinth = cyl(2.4,.048,z0=0,segs=32) | mat(color=slate)
+altar_floor = cyl(2.19,.02,z0=.045,segs=32) | mat(color=jade)
+altar_ring = pipe(1.95,1.9,.024,z0=.05,segs=48) | mat(color=gold)
+altar_petals = extrude2d([(.2,0),(.94,-.26),(1.82,0),(.94,.26)],.02) | radial(8) | move(0,0,.062) | mat(color=gold)
+altar_inlay = extrude2d([(.49,0),(.94,-.13),(1.49,0),(.94,.13)],.02) | radial(8) | move(0,0,.07) | mat(color=jade)
+
+# Twin pillars and suspended keystone
+arch_pillar = box(1.16,1.16,4,z0=0,at=[(-2.5,0,0),(2.5,0,0)]) | bevel(all,.1) | mat(color=stone)
+arch_trim = box(1.3,1.3,.22,at=[(x,0,z) for x in (-2.5,2.5) for z in (.2,3.7)]) | mat(color=gold)
+arch_lintel = box(7.4,1.6,.72,at=(0,0,4.34)) | bevel(all,.11) | mat(color=stone)
+arch_crown = face([(-.7,4.75),(0,3.45),(.7,4.75),(0,5.2)],.91,1.82) | mat(color=slate)
+arch_star = star(0,-.9,4.3,1.26) | mat(color=light)
+
+# Basalt tunnel surround and independent seal
+cave_wall = face([(-3.6,0),(-2,0),(-2,2.81),(-.93,3.76),(0,4.07),(.93,3.76),(2,2.81),(2,0),(3.6,0),(3.46,3.03),(1.74,4.94),(0,5.48),(-1.74,4.94),(-3.46,3.03)],1.15,2.3) | bevel(all,.14) | mat(color="#635f83")
+cave_spire = cone(.68,.14,4.14,segs=5,z0=0,at=[(-2.85,-.68,0),(2.85,-.68,0)]) | mat(color=slate)
+cave_rune = star(0,-1.15,4.74,1.06) | mat(color=gold)
+seal_lattice = box(.073,.093,4.4,at=(0,0,2.03)) | rot(0,61,0,origin=(0,0,2.03)) | mirror(x) | mat(color="#dbb9ff")
+seal_disc = cyl(.75,.17,axis=y,segs=8,at=(0,0,2.03)) | mat(color="#473d72")
+seal_ring = pipe(.71,.62,.22,segs=8) | rot(90,0,0) | move(0,0,2.03) | mat(color="#efbfff")
+seal_star = star(0,-.08,2.03,1) | mat(color=light)
+
+# Mooncap
+cap_stalk = revolve([(0,0),(.49,0),(.27,.6),(.19,1.37),(.44,1.81),(0,1.81)],segs=10) | mat(color="#ffe3aa")
+cap_gills = cone(.25,1.3,.38,z0=1.41,segs=16) | mat(color="#ffbfc4")
+cap_hat = revolve([(0,1.68),(1.32,1.72),(1.26,2.12),(.88,2.64),(.49,2.81),(0,2.92)],segs=16) | mat(color="#ad6bdd")
+cap_spots = sphere(.16,segs=8,at=[(1.07*cos(a),1.07*sin(a),2.36) for a in range(0,6)]) | mat(color="#fff6dc")
+cap_pearl = sphere(.21,segs=8,at=(0,0,2.88)) | mat(color="#ffe8ab")
+
+# Cluster of six-sided prisms
+def prism(h,w) = revolve([(0,0),(w*.75,0),(w,h*.71),(0,h)],segs=6)
+crystal_base = cyl(1.22,.29,z0=0,segs=7) | bevel(top_rim,.09) | mat(color=slate)
+crystal_spine = prism(3.56,.51) | mat(color="#6993f4")
+crystal_side = prism(2.38,.36) | rot(0,17,0) | move(.41,0,.15) | mirror(x) | mat(color="#78eaff")
+crystal_tip = prism(1.42,.4) | rot(14,0,0) | move(0,-.54,.14) | mirror(y) | mat(color="#afffe7")
+
+# Fragment of the old camp
+ruin_base = cyl(.96,.32,z0=0,segs=8) | bevel(top_rim,.07) | mat(color=slate)
+ruin_column = cyl(.72,.51,z0=.3,segs=8) | array(3,(0,0,.51)) | bevel(top_rim,.05) | mat(color=stone)
+ruin_band = cyl(.76,.09,z0=1.14,segs=8) | mat(color=gold)
+ruin_moss = cone(.79,.52,.22,z0=1.8,segs=8) | mat(color="#6aa154")

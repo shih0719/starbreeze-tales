@@ -9,6 +9,22 @@ function controls(canvas = new EventTarget()) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('右搖桿上推開啟森林選單，回中後才可再次開啟', () => {
+  const input = controls();
+  const axes = [0, 0, 0, -1];
+  vi.stubGlobal('navigator', { getGamepads: () => [{ axes, buttons: [] }] });
+  input.poll();
+  expect(input.consumeForest()).toBe('forest');
+  input.poll();
+  expect(input.consumeForest()).toBeNull();
+  axes[3] = 0;
+  input.poll();
+  axes[3] = -1;
+  input.poll();
+  expect(input.consumeForest()).toBe('forest');
+  expect(input.sample()).toMatchObject({ swap: false, skill1: false, skill2: false });
+});
+
 describe('手機多點操作', () => {
   it('搖桿有中心死區、漸進速度和圓形上限', () => {
     expect(stickVector(3, -4, 50)).toEqual({ x: 0, z: 0 });

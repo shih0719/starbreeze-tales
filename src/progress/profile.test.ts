@@ -17,7 +17,7 @@ describe('profile', () => {
 
   it('v1 配置轉成兩手：原武器當主手，專屬招不重複放進 I 格', () => {
     const s = v1({});
-    expect(s.v).toBe(2);
+    expect(s.v).toBe(3);
     expect(s.presets[0].hands).toEqual([{ weapon: 0 }, { weapon: 1 }]);
     expect(s.presets[0].free).toEqual(['smash', 'dash', 'smash', 'smash']);
     expect(crestsOf(s.presets[0], 0)).toEqual(['whirl', 'smash']);

@@ -3,6 +3,7 @@ import type { Vec2 } from '../combat/shapes';
 import { glowTexture } from '../render/toon';
 import { FOREST, MAPS, type Exploration, type ForestSim, type SiteId, type Site } from '../sim/forest';
 import { buildForest, paintForest } from '../world/forest';
+import { loadLandmarks } from '../world/forestLandmarks';
 import { buildForestProps } from '../world/forestProps';
 import { buildFrost, paintFrost } from '../world/frost';
 import { rng } from '../world/scenery';
@@ -22,6 +23,28 @@ function beacon(id: SiteId, site: Site) {
   return { id, site, root, mat, jewel, glow };
 }
 
+function fieldMarker() {
+  const group = new THREE.Group();
+  const fill = new THREE.MeshBasicMaterial({ transparent: true, opacity: .32, depthWrite: false });
+  const edge = new THREE.MeshBasicMaterial({ color: 0xff5049, transparent: true, depthWrite: false });
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(1, 36), fill);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.96, 1, 36), edge);
+  ground.rotation.x = ring.rotation.x = -Math.PI / 2;
+  const mist = new THREE.Mesh(new THREE.SphereGeometry(.9, 12, 6), fill);
+  mist.scale.y = .32;
+  const vines = new THREE.Group();
+  const thorn = new THREE.ConeGeometry(.085, .42, 5);
+  for (let i = 0; i < 10; i++) {
+    const a = i * Math.PI / 5;
+    const spike = new THREE.Mesh(thorn, fill);
+    spike.position.set(.74 * Math.cos(a), .16, .74 * Math.sin(a));
+    spike.rotation.z = .45 * Math.cos(a);
+    vines.add(spike);
+  }
+  group.add(ground, ring, mist, vines);
+  return { group, mist, vines, fill, edge };
+}
+
 export class ForestView {
   private readonly group = new THREE.Group();
   private readonly markers: ReturnType<typeof beacon>[] = [];
@@ -29,11 +52,18 @@ export class ForestView {
   private readonly goal = document.getElementById('forest-goal')!;
   private readonly map = this.hud.querySelector('canvas')!.getContext('2d')!;
   private readonly fireflies = new THREE.Group();
+  private readonly fields: ReturnType<typeof fieldMarker>[] = [];
   private readonly props?: ReturnType<typeof buildForestProps>;
   private t = 0;
 
-  constructor(
-    scene: THREE.Scene,
+  static async create(scene: THREE.Scene, sim: ForestSim, kind: Exploration): Promise<ForestView> {
+    const view = new ForestView(sim, kind);
+    if (kind === 'forest') view.group.add(await loadLandmarks());
+    scene.add(view.group);
+    return view;
+  }
+
+  private constructor(
     private readonly sim: ForestSim,
     private readonly kind: Exploration,
   ) {
@@ -41,6 +71,7 @@ export class ForestView {
     const { sites, targets } = MAPS[kind];
     for (const id of [...targets, 'shrine' as const]) {
       const marker = beacon(id, sites[id]!);
+      if (kind === 'forest' && id === 'shrine') marker.root.position.y = .09;
       this.markers.push(marker);
       this.group.add(marker.root);
     }
@@ -50,14 +81,13 @@ export class ForestView {
       this.group.add(this.props.group);
       this.build();
     }
-    scene.add(this.group);
   }
 
   private build(): void {
     buildForest(this.group);
     const rand = rng(84);
     const vertices = [];
-    for (let i = 0; i < 850; i++) vertices.push(rand() * 58 - 29, 0.4 + rand() * 2.6, rand() * 58 - 29);
+    for (let i = 0; i < 2400; i++) vertices.push((rand() * 2 - 1) * FOREST.r, 0.4 + rand() * 2.6, (rand() * 2 - 1) * FOREST.r);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
     const points = new THREE.Points(
@@ -91,21 +121,51 @@ export class ForestView {
     this.fireflies.position.set(Math.sin(this.t * 0.53), 0.32 * Math.sin(this.t), Math.cos(this.t * 0.47));
     const { ready, found } = this.sim;
     const frost = this.kind === 'frost';
-    const task = frost ? '敲響風鈴' : '尋找林間光芒';
-    const destination = frost ? '前往北島祭壇' : '前往中央祭壇';
-    const goal = found.has('shrine') ? '祭壇甦醒・探索完成' : ready ? destination : `${task}　${found.size} / ${this.sim.map.targets.length}`;
+    while (this.fields.length < this.sim.fields.length) {
+      const marker = fieldMarker();
+      this.group.add(marker.group);
+      this.fields.push(marker);
+    }
+    this.fields.forEach(({ group, mist, vines, fill, edge }, i) => {
+      const field = this.sim.fields[i];
+      group.visible = !!field;
+      if (!field) return;
+      group.position.set(field.center.x, .065, field.center.z);
+      group.scale.setScalar(field.radius);
+      mist.visible = field.kind === 'poison';
+      vines.visible = field.kind === 'vines';
+      mist.scale.y = .24 + .07 * Math.sin(this.t * 5);
+      fill.color.setHex(mist.visible ? 0xae54eb : vines.visible ? 0x52344b : 0xff422b);
+      edge.opacity = field.kind === 'blast' ? 1 : Math.min(1, field.remaining * 4);
+      fill.opacity = edge.opacity * (mist.visible ? .32 : .65);
+    });
+    const returnForDust = ready && this.sim.legacyRewardPending;
+    let goal: string;
+    if (frost) {
+      goal = found.has('shrine') ? '祭壇甦醒・探索完成' : ready ? '前往北島祭壇' : `敲響風鈴　${found.size} / ${this.sim.map.targets.length}`;
+    } else if (returnForDust) {
+      goal = '回中央祭壇領取星塵';
+    } else {
+      goal = ready && found.has('shrine') ? '地標已集齊・自由探索' : `探索地標　${found.size} / ${this.markers.length}`;
+    }
+    if (!frost) goal += `　擊殺 ${this.sim.kills}`;
+    const nearby = this.sim.roster.filter(m => m.alive && Math.hypot(m.pos.x-player.x, m.pos.z-player.z) < 11);
+    const post = nearby.find(m => m.home.post)?.home.post;
+    if (post) goal += '　' + post;
+    const threat = nearby.find(m => m.home.elite) ?? nearby.find(m => m.affixes.length);
+    if (threat) goal += '　' + threat.def.name + '・' + threat.affixes.join('／');
     if (this.goal.textContent !== goal) this.goal.textContent = goal;
 
     const ctx = this.map;
     const half = ctx.canvas.width / 2;
-    const radius = FOREST.r + 3;
+    const radius = frost ? 30 : FOREST.r + 3;
     ctx.setTransform(half / radius, 0, 0, half / radius, half, half);
     ctx.clearRect(-radius, -radius, 2 * radius, 2 * radius);
     if (frost) paintFrost(ctx);
     else paintForest(ctx, false);
     for (const { id, site, mat, jewel, glow } of this.markers) {
-      const done = found.has(id);
-      const locked = id === 'shrine' && !ready;
+      const done = found.has(id) && !(returnForDust && id === 'shrine');
+      const locked = frost && id === 'shrine' && !ready;
       const color = locked ? '#9dadbc' : done ? '#72ffeb' : '#ffda58';
       mat.color.set(color);
       glow.material.color.copy(mat.color);
@@ -115,6 +175,7 @@ export class ForestView {
       const { x, z } = site;
       ctx.save();
       ctx.translate(x, z);
+      if (!frost) ctx.scale(1.6, 1.6);
       ctx.rotate(Math.PI / 4);
       ctx.fillStyle = '#183445';
       ctx.fillRect(-2, -2, 4, 4);
@@ -122,8 +183,23 @@ export class ForestView {
       ctx.fillRect(-1.5, -1.5, 3, 3);
       ctx.restore();
     }
+    for (const enemy of this.sim.roster) {
+      if (!enemy.alive || Math.hypot(enemy.pos.x - player.x, enemy.pos.z - player.z) > 12) continue;
+      if (enemy.home.elite) {
+        ctx.fillStyle = '#ffb32b';
+        ctx.fillRect(enemy.pos.x - 2, enemy.pos.z - 2, 4, 4);
+        ctx.strokeStyle = '#612a36';
+        ctx.lineWidth = .65;
+        ctx.strokeRect(enemy.pos.x - 2, enemy.pos.z - 2, 4, 4);
+        continue;
+      }
+      ctx.beginPath();
+      ctx.arc(enemy.pos.x, enemy.pos.z, 1.35, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff5751';
+      ctx.fill();
+    }
     ctx.beginPath();
-    ctx.arc(player.x, player.z, 1.65, 0, 2 * Math.PI);
+    ctx.arc(player.x, player.z, frost ? 1.65 : 2.65, 0, 2 * Math.PI);
     ctx.lineWidth = 0.8;
     ctx.strokeStyle = '#222049';
     ctx.stroke();

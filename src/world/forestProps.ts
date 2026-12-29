@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GROVES, PILLARS, POOLS, SITES } from '../sim/forest';
+import { FOREST, FOXES, GROVES, PILLARS, POOLS, SITES } from '../sim/forest';
 import { PropBatch, SHAPES, type PartOptions } from './props';
 import { rng } from './scenery';
 
@@ -178,13 +178,14 @@ function trail(batch: PropBatch): void {
   ];
   for (const [i, dx, dz, yaw] of lamps) lamp(batch, stem, GROVES[i].x + dx, GROVES[i].z + dz, yaw);
   // 外圍北側與兩側
-  for (const [x, z] of [[-27.3, -4.6], [-21, -18.4], [-10.6, -25.8], [10.6, -25.8], [21, -18.4], [27.3, -4.6]]) {
+  for (const a of [-1.4, -.9, -.45, .45, .9, 1.4]) {
+    const x = Math.sin(a) * (FOREST.r + .8), z = -Math.cos(a) * (FOREST.r + .8);
     lamp(batch, stem, x, z, x < 0 ? 0 : Math.PI);
   }
 
   log(batch, GROVES[0].x - 1.2, 0.45, GROVES[0].z + 1.95, 3.7, 1.05, 0.1);
   log(batch, GROVES[1].x + 0.2, 0.45, GROVES[1].z + 1.55, 3.4, 0.95, -0.13);
-  log(batch, 4.8, 0, 31.2, 2.9, 0.6, 0.16);
+  log(batch, 4.8, 0, FOREST.r + 3, 2.9, 0.6, 0.16);
 
   const signs: [number, number, number, SignTarget[]][] = [
     [6, 0.7, 1.1, ['mushroom', 'shrine']],
@@ -209,13 +210,13 @@ function fairyRings(batch: PropBatch): void {
     }
   }
   // 地標西半圈，留出三條步道的出入口
-  arc(SITES.mushroom.x, SITES.mushroom.z, 2.42, 16, 1.92, 4.3);
-  arc(-22.8, -4.2, 0.95, 13);
-  arc(-22.4, 8.3, 1.05, 14);
-  arc(-15.9, 5.9, 0.95, 13);
-  arc(-15.2, -4, 0.8, 11);
+  const { x, z } = SITES.mushroom;
+  arc(x, z, 2.65, 16, 2.51, 4.03);
+  for (const dx of [-5, 5]) {
+    for (const dz of [-6, 6]) arc(x + dx, z + dz, .96, 13);
+  }
   // 入口南側的外圍
-  arc(-4.6, 31.2, 0.7, 10);
+  arc(-4.6, FOREST.r + 3, 0.7, 10);
 }
 
 // ---- 古樹石門 ----
@@ -289,8 +290,8 @@ function gate(batch: PropBatch, root: THREE.Group): THREE.Group[] {
     }
     vine(put, x - side * 0.3, 3.7, z + 0.76, 1.9, MUSHROOMS[0]);
     vine(put, x + side * 0.25, 3.7, z + 0.76, 2.5, MUSHROOMS[1]);
-    fox(batch, x + side * 3.1, -27.8, -side * 0.3);
   }
+  for (const { x, z } of FOXES) fox(batch, x, z, -Math.sign(x) * .3);
 
   // 門楣垂藤分前後兩簾，以門楣為軸輕輕擺動；末端都高於 2.6 公尺
   return [0, 1].map((layer) => {

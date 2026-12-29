@@ -27,6 +27,7 @@ export class WaveDirector {
   }
 
   start(): void {
+    if (this.world.forest.active) return;
     this.world.leaveTrial();
     this.world.clearEnemies();
     this.index = 0;

@@ -25,7 +25,7 @@ export class MobSim extends EnemySim {
   state: MobState = 'spawn';
   /** 目前狀態已經過的時間 */
   t = 0;
-  private cd: number;
+  protected cd: number;
   /** 這次硬直的總秒數（一般受擊短、衝撞被格擋時長） */
   private stunFor = 0;
   private readonly knockVel = new THREE.Vector3();
@@ -38,17 +38,15 @@ export class MobSim extends EnemySim {
     readonly mob: MobKind,
     x: number,
     z: number,
+    readonly def: MobDef = T.mobs[mob],
+    private readonly random = () => world.rand(),
   ) {
-    super(world, mob, T.mobs[mob].radius, T.mobs[mob].stagger, T.mobs[mob].maxHp, x, z);
+    super(world, mob, def.radius, def.stagger, def.maxHp, x, z);
     this.hp = this.maxHp;
-    this.strafe = world.rand() < 0.5 ? 1 : -1;
+    this.strafe = this.random() < 0.5 ? 1 : -1;
     // 首次出手時間錯開，避免同一波同時攻擊
-    this.cd = this.def.cooldown * (0.2 + 0.6 * world.rand());
+    this.cd = this.def.cooldown * (0.2 + 0.6 * this.random());
     this.facing = this.prevFacing = angleTo(this.pos, world.area);
-  }
-
-  get def(): MobDef {
-    return T.mobs[this.mob];
   }
 
   get maxHp(): number {
@@ -76,7 +74,7 @@ export class MobSim extends EnemySim {
     return { x: this.pos.x + f.x * this.def.offset, z: this.pos.z + f.z * this.def.offset };
   }
 
-  private enter(s: MobState): void {
+  protected enter(s: MobState): void {
     this.state = s;
     this.t = 0;
   }
@@ -159,7 +157,7 @@ export class MobSim extends EnemySim {
     this.pos.addScaledVector(this.knockVel, ldt);
     this.knockVel.multiplyScalar(Math.exp(-KNOCK_DECAY * ldt));
 
-    const tg = selectTarget(this.pos, this.world.players, T.mobs.aggroRange, T.lumi.shield.tauntRange);
+    const tg = this.target();
     this.targetId = tg ? tg.id : null;
 
     switch (this.state) {
@@ -190,29 +188,37 @@ export class MobSim extends EnemySim {
     this.clampToArena();
   }
 
-  private turnToward(tg: PlayerSim, dt: number): void {
+  protected target(): PlayerSim | null {
+    return selectTarget(this.pos, this.world.players, T.mobs.aggroRange, T.lumi.shield.tauntRange);
+  }
+
+  protected turnToward(tg: PlayerSim, dt: number): void {
     const d = angleDiff(angleTo(this.pos, tg.pos), this.facing);
     const max = this.def.turnSpeed * dt;
     this.facing += Math.max(-max, Math.min(max, d));
   }
 
+  protected windUp(_target: PlayerSim): void {
+    this.enter('tele');
+    const radius = this.mob === 'brute' ? this.def.attackRadius : 0;
+    this.world.bus.emit('telegraph', { enemy: this.id, x: this.pos.x, z: this.pos.z, radius });
+  }
+
   /** 走位：太遠就靠近、太近就後退，在理想距離附近左右繞行等待出手 */
-  private updateChase(dt: number, tg: PlayerSim): void {
+  protected updateChase(dt: number, tg: PlayerSim): void {
     const d = this.def;
     this.turnToward(tg, dt);
     const gap = dist(this.pos, tg.pos);
 
     if (this.cd <= 0 && gap <= d.attackRange && this.world.attackingMobs < T.mobs.maxAttackers) {
-      this.enter('tele');
-      const r = this.mob === 'brute' ? d.attackRadius : 0;
-      this.world.bus.emit('telegraph', { enemy: this.id, x: this.pos.x, z: this.pos.z, radius: r });
+      this.windUp(tg);
       return;
     }
 
     this.strafeT -= dt;
     if (this.strafeT <= 0) {
-      this.strafeT = 1.2 + this.world.rand() * 1.6;
-      if (this.world.rand() < 0.4) this.strafe = this.strafe === 1 ? -1 : 1;
+      this.strafeT = 1.2 + this.random() * 1.6;
+      if (this.random() < 0.4) this.strafe = this.strafe === 1 ? -1 : 1;
     }
 
     const nx = (tg.pos.x - this.pos.x) / (gap || 1);
@@ -225,10 +231,12 @@ export class MobSim extends EnemySim {
     this.pos.z += (nz * radial + nx * side) * d.moveSpeed * dt;
   }
 
-  private strike(): void {
+  protected onDamageDealt() {}
+
+  protected strike(): void {
     const d = this.def;
     this.atkSeq++;
-    this.cd = d.cooldown * (0.8 + 0.4 * this.world.rand());
+    this.cd = d.cooldown * (0.8 + 0.4 * this.random());
     const f = facingVec(this.facing);
     switch (this.mob) {
       case 'charger':
@@ -239,7 +247,7 @@ export class MobSim extends EnemySim {
       case 'shooter': {
         const x = this.pos.x + f.x * (this.radius + 0.3);
         const z = this.pos.z + f.z * (this.radius + 0.3);
-        this.world.addProjectile(x, z, f, d.projectileSpeed, d.attackRadius, d.damage);
+        this.world.addProjectile(x, z, f, d.projectileSpeed, d.attackRadius, d.damage, false, () => this.onDamageDealt());
         this.world.bus.emit('mobShoot', { enemy: this.id, x, z, facing: this.facing });
         this.enter('recover');
         break;
@@ -254,12 +262,13 @@ export class MobSim extends EnemySim {
     }
   }
 
-  private updateDash(dt: number): void {
+  protected updateDash(dt: number): void {
     const d = this.def;
     const f = facingVec(this.facing);
     const step = (d.dashDist / d.dashTime) * dt;
     this.pos.x += f.x * step;
     this.pos.z += f.z * step;
+    if (this.world.mode === 'forest') this.clampToArena();
     this.judgeContact();
     if (this.state === 'attack' && this.t >= d.dashTime) this.enter('recover');
   }
@@ -271,7 +280,9 @@ export class MobSim extends EnemySim {
       // 每次衝撞對同一玩家只判定一次；閃掉就是閃掉了
       if (!p.alive || this.hitSet.has(p.id) || !circleHit(this.pos, d.attackRadius, p.pos, p.radius)) continue;
       this.hitSet.add(p.id);
-      if (p.receiveEnemyHit(d.damage, this.pos) !== 'blocked') continue;
+      const result = p.receiveEnemyHit(d.damage, this.pos);
+      if (result === 'hit') this.onDamageDealt();
+      if (result !== 'blocked') continue;
       if (this.world.role === 'guest') this.world.outbox.push({ k: 'met', what: 'enemy', id: this.id, atk: this.atkSeq });
       else this.contactBlocked(this.atkSeq);
       return;

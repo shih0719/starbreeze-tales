@@ -9,6 +9,7 @@ export interface MenuItem {
 
 export interface MenuDef {
   title: string;
+  back?: boolean;
   /** 選單內文（HTML，只放程式自己產生的內容） */
   body?: string;
   items: MenuItem[];
@@ -22,6 +23,7 @@ export class Menu {
   private items: MenuItem[] = [];
   private buttons: HTMLButtonElement[] = [];
   private index = 0;
+  private allowBack = false;
   private t = 0;
   open = false;
 
@@ -29,6 +31,7 @@ export class Menu {
     document.getElementById('menu-title')!.textContent = def.title;
     document.getElementById('menu-body')!.innerHTML = def.body ?? '';
     this.items = def.items;
+    this.allowBack = !!def.back;
     this.buttons = def.items.map((it, i) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -65,6 +68,7 @@ export class Menu {
   update(dt: number, cmd: MenuCmd): void {
     if (!this.open) return;
     this.t += dt;
+    if (cmd.back && this.allowBack) return this.close();
     const move = cmd.dy || cmd.dx;
     if (move) this.select(this.index + move);
     if (cmd.ok) this.choose(this.index);

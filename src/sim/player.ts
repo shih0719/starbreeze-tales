@@ -338,8 +338,9 @@ export class PlayerSim implements Targetable {
     if (this.tryActions(mv)) return;
     if (mv.len > 0.1) {
       if (this.state !== 'move') this.enter('move');
-      this.pos.x += mv.x * this.blade.moveSpeed * dt;
-      this.pos.z += mv.z * this.blade.moveSpeed * dt;
+      const speed = this.blade.moveSpeed * this.world.forest.moveMultiplier;
+      this.pos.x += mv.x * speed * dt;
+      this.pos.z += mv.z * speed * dt;
       this.turnToward(Math.atan2(mv.x, mv.z), T.turnSpeed * dt);
     } else if (this.state !== 'idle') {
       this.enter('idle');
@@ -628,7 +629,7 @@ export class PlayerSim implements Targetable {
     }
 
     if (mv.len > 0.1) {
-      const sp = this.blade.moveSpeed * T.heavy.moveSpeedMul;
+      const sp = this.blade.moveSpeed * T.heavy.moveSpeedMul * this.world.forest.moveMultiplier;
       this.pos.x += mv.x * sp * dt;
       this.pos.z += mv.z * sp * dt;
       this.turnToward(Math.atan2(mv.x, mv.z), T.turnSpeed * 0.5 * dt);
@@ -897,7 +898,7 @@ export class PlayerSim implements Targetable {
     this.knockVel.set(this.pos.x - from.x, 0, this.pos.z - from.z).normalize().multiplyScalar(T.player.hurtKnock);
     const down = this.hp <= 0;
     // 試煉中倒下就爬不起來；訓練場直接復原
-    const revived = down && !this.world.trial.active;
+    const revived = down && this.world.mode === 'training';
     if (down) {
       this.resetBlade();
       if (this.hand) this.setHand(0);

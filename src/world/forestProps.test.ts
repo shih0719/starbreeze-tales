@@ -1,3 +1,6 @@
+import { NodeIO } from '@gltf-transform/core';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { placeLandmarks } from './forestLandmarks';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { FOREST, SITES, confineForest } from '../sim/forest';
@@ -46,7 +49,7 @@ function crowding(root: THREE.Object3D): string[] {
   return lowPoints(root, LOW + 1e-6)
     .filter((p) => walkable(p) && (
       Object.values(SITES).some((s) => Math.hypot(p.x - s.x, p.z - s.z) < s.r) ||
-      trail.some((q) => Math.hypot(p.x - q.x, p.z - q.y) < PATH_CLEARANCE)
+      trail.some((q) => (p.x - q.x) ** 2 + (p.z - q.y) ** 2 < PATH_CLEARANCE ** 2)
     ))
     .map(describePoint);
 }
@@ -65,6 +68,19 @@ function sample(x: number, y: number, z: number): THREE.Group {
 }
 
 describe('蕨光之森的特色物件', () => {
+  it('Bob 地標可載入、兩端各有封印，低處實體符合碰撞範圍', async () => {
+    const io = new NodeIO();
+    const bytes = await io.writeBinary(await io.read('public/models/forest/landmarks.glb'));
+    const source = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '');
+    const group = placeLandmarks(source.scene);
+    expect(group.getObjectByName('seal')).toMatchObject({ count: 2 });
+    expect(group.getObjectByName('cave')).toMatchObject({ count: 2 });
+    expect(blocking(group)).toEqual([]);
+    const stele = new THREE.Box3().setFromObject(group.getObjectByName('stele')!);
+    expect(stele.min.y).toBeCloseTo(0);
+    expect(stele.max.y).toBeCloseTo(2.86);
+  });
+
   // 要逐點掃過整片地景，CI 機器比預設的 5 秒慢
   it('推進動畫前後都不佔用可走範圍、觸發圈與步道', { timeout: 30000 }, () => {
     const { group, update } = buildForestProps();
@@ -86,8 +102,8 @@ describe('蕨光之森的特色物件', () => {
     expect(blocking(sample(12, 1, 0))).not.toEqual([]);
     expect(blocking(sample(12, 3, 0))).toEqual([]);
     expect(crowding(sample(SITES.arch.x, 0.1, SITES.arch.z + 1))).not.toEqual([]);
-    expect(crowding(sample(13.25, 0.1, 13))).not.toEqual([]);
-    expect(tallSouth(sample(0, 1.5, 30))).not.toEqual([]);
+    expect(crowding(sample(0, 0.1, 26))).not.toEqual([]);
+    expect(tallSouth(sample(0, 1.5, FOREST.r + 2))).not.toEqual([]);
     // 整組平移也會被抓到
     const { group } = buildForestProps();
     group.position.x = 1.5;

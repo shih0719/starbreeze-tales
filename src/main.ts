@@ -14,7 +14,7 @@ import { Camp } from './ui/camp';
 import { AppearanceEditor } from './ui/appearance';
 import { PracticePanel, trainingDummy } from './ui/practice';
 import { Profile, newSave, pointsFor } from './progress/profile';
-import { loadSave, writeSave } from './progress/save';
+import { cancelDiscovery, commitDiscovery, commitKills, loadSave, writeSave } from './progress/save';
 import { CREST_IDS } from './progress/build';
 import { forgeBudget } from './progress/equipment';
 import { bossLoot, itemName, itemText, materials, weaponFor } from './progress/smith';
@@ -49,7 +49,7 @@ import type { HarborView } from './view/harborView';
 import type { OrbitView } from './view/orbitView';
 import type { DungeonView } from './view/dungeonView';
 import type { ForestView } from './view/forestView';
-import { FOREST_DUST, MAPS, type Exploration } from './sim/forest';
+import { forestExploration, MAPS, type Exploration } from './sim/forest';
 import { attachPresentation } from './view/presentation';
 import { MATE_ID, mateInput } from './sim/mate';
 import { buildArena } from './world/arena';
@@ -209,7 +209,7 @@ async function enterMap(map: TrialKind | Exploration): Promise<void> {
       await loadTrial(map);
     } else if (!explorationViews.has(map)) {
       const { ForestView } = await import('./view/forestView');
-      explorationViews.set(map, new ForestView(scene, world.forest, map));
+      explorationViews.set(map, await ForestView.create(scene, world.forest, map));
     }
   } catch (err) {
     console.error(err);
@@ -373,35 +373,76 @@ world.bus.on('trialBank', (e) => {
 });
 
 // ───────────── 單人探索 ─────────────
-world.bus.on('forestDiscovery', ({ id }) => {
-  profile.data[world.forest.kind] = [...world.forest.found];
-  if (id === 'shrine') profile.addReward(FOREST_DUST, 0);
-  save();
-});
+function canExplore(): boolean {
+  if (lobby.session || world.role !== 'solo') {
+    hud.banner('探索限單機，請先離開房間', 'info');
+    return false;
+  }
+  if (world.mode !== 'training' || world.waves.active || world.boss) {
+    hud.banner('請先回到訓練場', 'info');
+    return false;
+  }
+  return true;
+}
 
 function toggleForest(kind: Exploration): void {
   if (world.forest.active) {
-    if (world.forest.kind === kind) resetAll();
+    if (world.forest.kind === kind) {
+      if (kind === 'frost') resetAll();
+      else pauseForest();
+    }
     return;
   }
-  if (lobby.session) return hud.banner('探索限單機，請先離開房間', 'info');
-  if (world.trial.active || world.waves.active || world.boss) return hud.banner('請先回到訓練場', 'info');
-  void enterMap(kind);
+  if (!canExplore()) return;
+  if (kind === 'frost') return void enterMap(kind);
+  menu.show({
+    title: MAPS.forest.name,
+    body: `探索度　${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>普通・未通關　困難・未開放　噩夢・未開放<br><br>南側步道可先練習跳擊閃避。森林深處有狼群與毒霧。<br>倒下會撤回訓練場，已保存的探索與經驗保留。`,
+    items: [
+      { label: '普通・進入森林', run: () => { if (canExplore()) void enterMap(kind); } },
+      { label: '取消', run: () => {} },
+    ],
+    back: true,
+  });
 }
 
 function startForest(kind: Exploration): void {
+  if (!canExplore()) return;
   world.removePlayer(MATE_ID);
-  world.forest.start(profile.data[kind], kind);
+  world.forest.start(profile.data[kind], kind, {
+    legacyShrinePending: profile.data.legacyShrinePending,
+    commit: (map, id) => commitDiscovery(profile.data, map, id),
+    commitKills: (count, wins, bonus) => commitKills(profile.data, count, undefined, wins, bonus),
+  });
   if (!world.forest.active) return;
   gui?.hide();
   hud.banner(MAPS[kind].name, 'link');
 }
 
+function retryDiscovery(): void {
+  const locked = loaded.status !== 'ok' && loaded.status !== 'new';
+  menu.show({
+    title: world.forest.savingKills ? '擊殺經驗尚未保存' : '地標尚未保存',
+    body: locked ? '存檔已受保護。請確認原檔或瀏覽器儲存權限後重新載入。'
+      : '已保留上次存檔。請檢查瀏覽器儲存空間後重試。',
+    items: [
+      ...(locked ? [] : [{ label: '重試保存', run: () => world.forest.commitVisit() }]),
+      { label: '放棄未保存進度並撤退', run: () => {
+        cancelDiscovery(profile.data);
+        resetAll();
+      } },
+    ],
+  });
+}
+
 function pauseForest(): void {
+  const legacy = world.forest.legacyRewardPending ? '<br>舊旅程獎勵尚未領取，走訪三處地標後再回祭壇。' : '';
   menu.show({
     title: world.forest.map.name,
-    body: world.forest.kind === 'frost' ? '沿橋敲響三座風鈴，再到北島祭壇。探索進度會自動保存。' : '靠近三處金色光芒，再回到中央的蕨光祭壇。探索進度會自動保存。',
+    body: world.forest.kind === 'frost' ? '沿橋敲響三座風鈴，再到北島祭壇。探索進度會自動保存。'
+      : `普通　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>本趟擊殺 ${world.forest.kills}　累計經驗 ${profile.data.xp}<br>精英首勝 ${profile.data.forestWins.length}／3　待啟用星塵 ${profile.data.pendingDust}、素材 ${profile.data.pendingMaterials}${legacy}`,
     items: [{ label: '繼續探索', run: () => {} }, { label: '回到訓練場', run: resetAll }],
+    back: true,
   });
 }
 
@@ -593,7 +634,9 @@ function resetAll(): void {
 player.setLoadout(profile.loadout);
 lumi.setForm(profile.data.lumi, true);
 resetAll();
-if (loaded.status === 'broken') hud.banner('存檔讀不出來，已另外備份並重新開始', 'info');
+if (loaded.status === 'broken') hud.banner('存檔損毀，已停止寫入。請復原原檔後重新載入', 'info');
+else if (loaded.status === 'unknown') hud.banner('存檔版本不相容，已保留原檔並停止寫入', 'info');
+else if (loaded.status === 'migrationFailed') hud.banner('存檔轉換失敗，請檢查儲存空間後重新載入', 'info');
 else if (loaded.status === 'unavailable') hud.banner('瀏覽器不允許存檔，進度不會保留', 'info');
 
 // ───────────── 調整面板 ─────────────
@@ -812,7 +855,7 @@ function createTuningPanel(): GUI {
           items: [
             { label: '取消', run: () => {} },
             { label: '清除', run: () => {
-              profile.data = newSave();
+              Object.assign(profile.data, newSave());
               applyLoadout();
             } },
           ],
@@ -946,7 +989,8 @@ function frame(): void {
   }
   // 試煉中按 R 只開暫停選單，避免誤觸丟掉進度
   if (input.consumeReset() && !paused && !menu.open && !loadingMap) {
-    if (!world.trial.active) {
+    if (world.forest.active) pauseForest();
+    else if (!world.trial.active) {
       if (!hostOnly()) resetAll();
     } else if (world.trial.phase !== 'loot' && world.trial.phase !== 'down') pauseTrial();
   }
@@ -960,6 +1004,7 @@ function frame(): void {
   if (covered) input.sampleMenu(); // 丟掉選單開著時的按鍵
   // 房間裡只有自己而且暫停時，仍要推進連線（等待回應的倒數等）
   const simDt = frozen && !session ? 0 : time.scale(realDt);
+  const inForest = world.mode === 'forest';
   const step = loop.advance(simDt, (dt) => {
     session?.beforeStep(dt);
     if (frozen && !coop()) return;
@@ -967,6 +1012,14 @@ function frame(): void {
     world.step(dt, inputs);
     session?.afterStep();
   });
+  if (inForest && !world.forest.active) {
+    gui?.show();
+    time.reset();
+    fx.clear();
+    hud.resetCombo();
+    hud.banner('倒下了，已回到訓練場', 'info');
+  }
+  if (world.forest.saveBlocked && !menu.open) retryDiscovery();
   // 只推進連線而世界停住時，畫面固定在最後的位置
   const alpha = frozen && session ? 1 : step;
   // 這一步可能剛觸發結算。訓練場的觸控選單開著時仍要能選木樁招式。

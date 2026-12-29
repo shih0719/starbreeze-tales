@@ -162,6 +162,7 @@ export class TrialSim {
   }
 
   start(kind: TrialKind = 'wind'): void {
+    if (this.world.forest.active) return;
     this.bankSaved();
     this.world.waves.phase = 'off';
     this.dungeon = kind === 'dungeon' ? generateDungeon(Math.floor(this.world.rand() * 0x1000000)) : null;

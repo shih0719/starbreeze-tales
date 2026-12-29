@@ -1,4 +1,5 @@
 import { T } from '../tuning';
+import { SAFE_TRAIL_Z } from './wilderness/roster';
 import * as THREE from 'three';
 import { circleHit, type Vec2 } from '../combat/shapes';
 import { inCircle } from './trialMap';
@@ -27,6 +28,7 @@ export class ProjectileSim {
     readonly radius: number,
     private readonly damage: number,
     readonly arrow = false,
+    private readonly onHit?: () => void,
   ) {
     this.pos = new THREE.Vector3(x, 0, z);
     this.prevPos = this.pos.clone();
@@ -38,6 +40,14 @@ export class ProjectileSim {
     this.t += dt;
     this.pos.x += this.dir.x * this.speed * dt;
     this.pos.z += this.dir.z * this.speed * dt;
+    if (this.world.mode === 'forest') {
+      const test = { x: this.pos.x, z: this.pos.z };
+      this.world.confine(test);
+      if (test.x !== this.pos.x || test.z !== this.pos.z || test.z > SAFE_TRAIL_Z) {
+        this.removed = true;
+        return;
+      }
+    }
     this.judge();
     const life = this.arrow ? (T.boss.arrow.range - T.boss.arrow.muzzle) / this.speed : LIFE;
     if (this.t >= life || !inCircle(this.pos, this.world.area, 1)) this.removed = true;
@@ -51,6 +61,7 @@ export class ProjectileSim {
       // 擊退方向沿著飛行方向
       this.from.set(p.pos.x - this.dir.x, 0, p.pos.z - this.dir.z);
       const r = p.receiveEnemyHit(this.damage, this.from);
+      if (r === 'hit') this.onHit?.();
       if (r === 'hit' || r === 'blocked') {
         this.removed = true;
         if (this.world.role === 'guest') this.world.outbox.push({ k: 'met', what: 'shot', id: this.id, atk: 0 });
