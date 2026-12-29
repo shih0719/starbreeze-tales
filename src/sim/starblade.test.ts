@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { EMPTY_LOADOUT, cloneLoadout } from '../progress/build';
 import { Profile, readSave } from '../progress/profile';
-import { talentBudget, validTree, type Tree } from '../progress/talents';
+import { levelFor, validTree, type Tree } from '../progress/talents';
 import { loadoutCheck } from '../net/protocol';
 import { T } from '../tuning';
 import { NO_INPUT, SIM_DT, SimWorld, type PlayerInput } from './world';
@@ -24,9 +24,9 @@ function setup(talents: Tree) {
 }
 
 it('keeps skill points separate, enforces prerequisites, refunds and migrates old presets', () => {
-  const profile = new Profile();
-  expect(talentBudget(0)).toBe(5);
-  expect(talentBudget(10000)).toBe(30);
+  const profile = new Profile(readSave({...new Profile().data,experience:100})!);
+  expect(levelFor(0)).toBe(1);
+  expect(levelFor(10000)).toBe(30);
   expect(profile.changeTalent('focus', 1)).toBeTruthy();
   expect(profile.changeTalent('vigor', 1)).toBe('');
   expect(profile.changeTalent('focus', 1)).toBe('');
@@ -38,8 +38,10 @@ it('keeps skill points separate, enforces prerequisites, refunds and migrates ol
   profile.selectPreset(1);
   expect(profile.loadout.talents).toBeUndefined();
   profile.loadout.talents = wind;
-  expect(readSave(profile.data)?.presets[1].talents).toBeUndefined();
+  expect(readSave(profile.data)?.presets[1].talents).toEqual({stride:2});
   profile.addReward(120, 0);
+  expect(profile.level).toBe(2);
+  profile.data.experience = 1000;
   expect(readSave(profile.data)?.presets[1].talents).toEqual(wind);
 });
 
@@ -49,7 +51,8 @@ it('validates cores, thresholds, and network ranks', () => {
   expect(validTree(might)).toBe(true);
   for (const talents of [{ vigor: 4 }, { vigor: 0.2 }, { unknown: 1 }, null, []])
     expect(loadoutCheck({ ...EMPTY_LOADOUT, talents })).toBe(false);
-  expect(loadoutCheck({ ...EMPTY_LOADOUT, talents: wind })).toBe(true);
+  expect(loadoutCheck({ ...EMPTY_LOADOUT, talents: wind })).toBe(false);
+  expect(loadoutCheck({ ...EMPTY_LOADOUT, level:11, talents: wind })).toBe(true);
 });
 
 it('extends the light combo, triggers echo once and reconstructs both extra swings remotely', () => {

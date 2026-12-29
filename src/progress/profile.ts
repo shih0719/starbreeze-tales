@@ -1,10 +1,10 @@
-import { validTree, treeError, talentBudget, type Talent } from './talents';
-import { T, type CrestId, type StatId } from '../tuning';
+import { recoverTree, treeError, levelFor, xpPerLevel, spent, type Talent } from './talents';
+import { T, type CrestId } from '../tuning';
 import { emptyEquipment, forgeBudget, validEquipment, sets, slots, type SetId } from './equipment';
 import { FOREST_DUST, MAPS, type Exploration, type SiteId } from '../sim/forest';
 import type { TrialKind } from '../sim/trial';
 import { copyItem, newWorkshop, readWorkshop, type Treasure, type Workshop } from './smith';
-import { CREST_IDS, ENCHANT_IDS, STAT_IDS, cloneLoadout, defaultHands, pointsUsed, type Hand, type Loadout } from './build';
+import { CREST_IDS, ENCHANT_IDS, cloneLoadout, defaultHands, type Hand, type Loadout } from './build';
 
 // 玩家的養成進度：星塵、齒輪核心、已解鎖的紋章、三組配置。只有規則，不碰畫面與儲存空間。
 
@@ -15,18 +15,18 @@ export function validWin(key: unknown): key is string {
 }
 
 export interface SaveData {
-  v: 3;
-  /** P7 用舊角色的星塵推算起始等級，新角色從 Lv.1 起算。 */
+  v: 4;
+  /** 舊角色來源標記，起始經驗僅在升版時折算。 */
   legacyCharacter: boolean;
   /** 尚未領取舊版森林祭壇獎勵；與 v3 的祭壇地標獨立。 */
   legacyShrinePending: boolean;
-  /** 過渡期累計經驗，P7 才啟用，不影響現行配點。 */
-  xp: number;
+  /** 全角色累計經驗，含舊角色換算的起始經驗。 */
+  experience: number;
   forestWins: string[];
   caveUnlocked: boolean;
   pendingDust: number;
   pendingMaterials: number;
-  /** 累積拿到的星塵（不會被花掉，用來換算配點） */
+  /** 累積星塵，P8 前仍用於裝備強化額度 */
   dust: number;
   /** 還沒用掉的齒輪核心 */
   gears: number;
@@ -47,21 +47,21 @@ export interface SaveData {
 const defaultFree = (preferred: readonly (CrestId | null)[]) =>
   T.weapons.map(w => preferred.find(c => c !== null && c !== w.crest) ?? null);
 
-/** 三種方向的起始配置，只用到一開始就有的紋章與配點 */
+/** 三種方向的起始配置，只用到一開始就有的紋章 */
 export function newSave(): SaveData {
   return {
-    v: 3,
+    v: 4,
     legacyCharacter: false,
     legacyShrinePending: false,
-    xp: 0, forestWins: [], caveUnlocked:false, pendingDust: 0, pendingMaterials: 0,
+    experience: 0, forestWins: [], caveUnlocked:false, pendingDust: 0, pendingMaterials: 0,
     dust: 0,
     gears: 0,
     workshop: newWorkshop(),
     crests: ['smash', 'whirl', 'dash', 'guard', 'wave', 'leap', 'gather', 'starfall', 'swallow', 'uppercut'],
     presets: [
-      { hands: defaultHands(0), free: defaultFree(['smash', 'dash']), enchant: 'fire', points: { edge: 5, grit: 0, star: 0 } },
-      { hands: defaultHands(0), free: defaultFree(['whirl', 'smash']), enchant: 'ice', points: { edge: 0, grit: 5, star: 0 } },
-      { hands: defaultHands(0), free: defaultFree(['dash', 'whirl']), enchant: 'thunder', points: { edge: 0, grit: 0, star: 5 } },
+      { hands: defaultHands(0), free: defaultFree(['smash', 'dash']), enchant: 'fire', level: 1 },
+      { hands: defaultHands(0), free: defaultFree(['whirl', 'smash']), enchant: 'ice', level: 1 },
+      { hands: defaultHands(0), free: defaultFree(['dash', 'whirl']), enchant: 'thunder', level: 1 },
     ],
     active: 0,
     lumi: 2,
@@ -74,9 +74,12 @@ export function newSave(): SaveData {
   };
 }
 
-export function pointsFor(dust: number): number {
-  const g = T.growth;
-  return Math.min(g.maxPoints, g.startPoints + Math.floor(dust / g.dustPerPoint));
+/** 等級來自角色經驗，配置攜帶等級供連線驗證，不能各自升級。 */
+export function gainExperience(data: SaveData, amount: number) {
+  const experience = count(data.experience + count(amount));
+  const level = levelFor(experience);
+  const presets = data.presets.map(p => p.level === level ? p : {...p,level});
+  return {experience, presets};
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -85,15 +88,13 @@ const count = (v: unknown, max = Number.MAX_SAFE_INTEGER): number =>
 
 // v1～v3 使用同一套舊養成上限，升版不能改用新平衡表驗證舊配置。
 const oldGrowth = {
-  statMax: 10,
   guardRefund: 1,
-  points: (dust: number) => Math.min(20, 5 + Math.floor(dust / 20)),
   talents: (dust: number) => Math.min(30, 5 + Math.floor(dust / 20)),
   forge: (dust: number) => Math.min(12, 2 + Math.floor(dust / 40)),
 };
 
-function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, fallback: Loadout, shop: Workshop, legacy: boolean): Loadout {
-  if (!isObj(raw)) return cloneLoadout(fallback);
+function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, fallback: Loadout, shop: Workshop, legacy: boolean, level: number): Loadout {
+  if (!isObj(raw)) return {...cloneLoadout(fallback),level};
   const pick = (v: unknown): CrestId | null => unlocked.find((c) => c === v) ?? null;
   const itemOf = (ref: unknown) => isObj(ref) ? shop.items.find(t => t.id === ref.id) : undefined;
   const readHand = (h: unknown, d: Hand): Hand => {
@@ -121,27 +122,27 @@ function readLoadout(raw: unknown, unlocked: readonly CrestId[], dust: number, f
       return c === w.crest ? null : c;
     });
   }
-  const pts = isObj(raw.points) ? raw.points : {};
   const out: Loadout = {
     hands, free,
     enchant: ENCHANT_IDS.find((e) => e === raw.enchant) ?? null,
-    points: { edge: count(pts.edge, oldGrowth.statMax), grit: count(pts.grit, oldGrowth.statMax), star: count(pts.star, oldGrowth.statMax) },
+    level,
   };
-  // 點數超過擁有的量（存檔被改過，或日後調整了規則）：全部退回重配
-  if (validTree(raw.talents, oldGrowth.talents(dust))) out.talents = { ...raw.talents };
+  const tree = recoverTree(raw.talents, level);
+  if (tree) out.talents = tree;
   if (validEquipment(raw.equipment, oldGrowth.forge(dust))) out.equipment = raw.equipment.map(p => p && { ...p });
   // 配置只依編號從收藏還原，避免同件物品在三套配置中出現相異詞綴。
   const relic = itemOf(raw.relic);
   if (relic?.kind === 'relic') out.relic = copyItem(relic);
-  if (pointsUsed(out) > oldGrowth.points(dust)) out.points = { edge: 0, grit: 0, star: 0 };
   return out;
 }
 
 /** 把讀到的內容整理成合法存檔；完全不是存檔時回傳 null */
 export function readSave(raw: unknown): SaveData | null {
-  if (!isObj(raw) || (raw.v !== 1 && raw.v !== 2 && raw.v !== 3)) return null;
-  if (raw.v === 3 && (typeof raw.legacyCharacter !== 'boolean' || typeof raw.legacyShrinePending !== 'boolean'
-    || !Array.isArray(raw.forest) || !Array.isArray(raw.frost) || !Number.isSafeInteger(raw.xp))) return null;
+  if (!isObj(raw) || (raw.v !== 1 && raw.v !== 2 && raw.v !== 3 && raw.v !== 4)) return null;
+  const modern = raw.v === 3 || raw.v === 4;
+  const earned = raw.v === 4 ? raw.experience : raw.xp;
+  if (modern && (typeof raw.legacyCharacter !== 'boolean' || typeof raw.legacyShrinePending !== 'boolean'
+    || !Array.isArray(raw.forest) || !Array.isArray(raw.frost) || !Number.isSafeInteger(earned))) return null;
   const legacy = raw.v === 1;
   const base = newSave();
   const owned = Array.isArray(raw.crests) ? raw.crests : [];
@@ -151,12 +152,14 @@ export function readSave(raw: unknown): SaveData | null {
     const entries = raw[kind];
     if (!Array.isArray(entries)) return [];
     const { targets } = MAPS[kind];
-    const openShrine = kind === 'forest' && raw.v === 3;
+    const openShrine = kind === 'forest' && modern;
     const shrine = openShrine || targets.every(id => entries.includes(id));
     return [...new Set<SiteId>(entries.filter(id => id === 'shrine' ? shrine : targets.includes(id)))];
   };
   const forest = discoveries('forest');
-  const legacyCharacter = raw.v !== 3 || raw.legacyCharacter === true;
+  const legacyCharacter = !modern || raw.legacyCharacter === true;
+  const initial = raw.v !== 4 && legacyCharacter ? (oldGrowth.talents(dust) - 1) * xpPerLevel : 0;
+  const experience = count(initial + (modern ? count(earned) : 0));
   // 舊存檔的武器是全角色共用，第一次讀取時沿用到每一組配置。
   const legacyWeapon = count(raw.weapon, T.weapons.length - 1);
   const presets = Array.isArray(raw.presets) ? raw.presets : [];
@@ -166,20 +169,20 @@ export function readSave(raw: unknown): SaveData | null {
   // 鐵壁架改為直接解鎖，v1 花過的核心退還一次
   const refund = legacy && owned.includes('guard') ? oldGrowth.guardRefund : 0;
   return {
-    v: 3,
+    v: 4,
     legacyCharacter,
-    legacyShrinePending: raw.v === 3 ? legacyCharacter && raw.legacyShrinePending === true : !forest.includes('shrine'),
-    caveUnlocked: raw.v === 3 && raw.caveUnlocked === true,
-    forestWins: raw.v === 3 && Array.isArray(raw.forestWins) ? [...new Set(raw.forestWins.filter(validWin))] : [],
-    pendingDust: raw.v === 3 ? count(raw.pendingDust) : 0,
-    pendingMaterials: raw.v === 3 ? count(raw.pendingMaterials) : 0,
-    xp: raw.v === 3 ? count(raw.xp) : 0,
+    legacyShrinePending: modern ? legacyCharacter && raw.legacyShrinePending === true : !forest.includes('shrine'),
+    caveUnlocked: modern && raw.caveUnlocked === true,
+    forestWins: modern && Array.isArray(raw.forestWins) ? [...new Set(raw.forestWins.filter(validWin))] : [],
+    pendingDust: modern ? count(raw.pendingDust) : 0,
+    pendingMaterials: modern ? count(raw.pendingMaterials) : 0,
+    experience,
     dust,
     gears: count(raw.gears, Number.MAX_SAFE_INTEGER - refund) + refund,
     crests,
     workshop,
     presets: base.presets.map((d, i) => readLoadout(presets[i], crests, dust,
-      legacy ? { ...d, hands: defaultHands(legacyWeapon) } : d, workshop, legacy)),
+      legacy ? { ...d, hands: defaultHands(legacyWeapon) } : d, workshop, legacy, levelFor(experience))),
     active: count(raw.active, PRESET_COUNT - 1),
     lumi: count(raw.lumi, 2),
     forest,
@@ -207,7 +210,7 @@ export function planDiscovery(data: SaveData, kind: Exploration, id: SiteId) {
     ...data,
     [kind]: discovered ? [...found, id] : found,
     legacyShrinePending: data.legacyShrinePending && !(kind === 'forest' && reward),
-    xp: count(data.xp + xp),
+    ...gainExperience(data,xp),
     dust: count(data.dust + dust),
   };
   return { next, discovered, xp, dust };
@@ -239,19 +242,8 @@ export class Profile {
     return this.data.presets[this.data.active];
   }
 
-  get points(): number {
-    return pointsFor(this.data.dust);
-  }
-
-  get pointsLeft(): number {
-    return this.points - pointsUsed(this.loadout);
-  }
-
-  /** 距離下一點還差多少星塵；已滿回傳 0 */
-  get dustToNext(): number {
-    const g = T.growth;
-    return this.points >= g.maxPoints ? 0 : g.dustPerPoint - (this.data.dust % g.dustPerPoint);
-  }
+  get level() { return levelFor(this.data.experience); }
+  get available() { return this.level - spent(this.loadout.talents ?? {}); }
 
   selectPreset(i: number): void {
     this.data.active = ((i % PRESET_COUNT) + PRESET_COUNT) % PRESET_COUNT;
@@ -317,35 +309,22 @@ export class Profile {
     for (const p of this.loadout.equipment ?? []) if (p) p.rank = 0;
   }
 
-  addPoint(id: StatId, delta: 1 | -1): boolean {
-    const p = this.loadout.points;
-    const next = p[id] + delta;
-    if (next < 0 || next > T.growth.statMax || (delta > 0 && this.pointsLeft <= 0)) return false;
-    p[id] = next;
-    return true;
-  }
-
   changeTalent(id: Talent, delta: 1 | -1): string {
     const tree = { ...this.loadout.talents };
     const next = (tree[id] ?? 0) + delta;
     if (next < 0) return '尚未學習';
     if (next) tree[id] = next;
     else delete tree[id];
-    const error = treeError(tree, talentBudget(this.data.dust));
+    const error = treeError(tree, this.level);
     if (!error) this.loadout.talents = tree;
     return error;
   }
 
-  resetPoints(): void {
-    for (const id of STAT_IDS) this.loadout.points[id] = 0;
-  }
+  resetTalents() { delete this.loadout.talents; }
 
-  /** 收下試煉獎勵，回傳增加的配點數 */
-  addReward(dust: number, gears: number): number {
-    const before = this.points;
+  addReward(dust: number, gears: number): void {
     this.data.dust += dust;
     this.data.gears += gears;
-    return this.points - before;
   }
 
   /** 記錄通關成績；星數優先，其次比時間。回傳是否刷新 */

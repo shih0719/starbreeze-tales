@@ -13,7 +13,8 @@ import { Menu } from './ui/menu';
 import { Camp } from './ui/camp';
 import { AppearanceEditor } from './ui/appearance';
 import { PracticePanel, trainingDummy } from './ui/practice';
-import { Profile, newSave, pointsFor } from './progress/profile';
+import { progressText } from './progress/talents';
+import { Profile, newSave } from './progress/profile';
 import { difficulties, levels, unlocked, type Difficulty } from './sim/wilderness/roster';
 import { commitMilestone, cancelDiscovery, commitDiscovery, commitKills, loadSave, writeSave } from './progress/save';
 import { CREST_IDS } from './progress/build';
@@ -350,8 +351,6 @@ world.bus.on('lumiForm', (e) => {
   if (e.owner === player.id) save();
 });
 
-/** 這次試煉帶回的獎勵換到幾點配點（結算畫面用） */
-let gainedPoints = 0;
 let gainedForge = 0;
 let trialTreasure = '';
 function collectKaronLoot(trial: boolean) {
@@ -367,7 +366,7 @@ world.bus.on('trainingLoot', () => {
 world.bus.on('trialBank', (e) => {
   trialTreasure = e.gears > 0 ? collectKaronLoot(true) : '';
   const before = forgeBudget(profile.data.dust);
-  gainedPoints = profile.addReward(e.dust, e.gears);
+  profile.addReward(e.dust, e.gears);
   gainedForge = forgeBudget(profile.data.dust) - before;
   save();
   if (e.gears === 0) hud.banner(`帶回星塵 ✦ ${e.dust}`, 'info');
@@ -448,7 +447,7 @@ function pauseForest(): void {
   menu.show({
     title: world.forest.map.name,
     body: world.forest.kind === 'frost' ? '沿橋敲響三座風鈴，再到北島祭壇。探索進度會自動保存。'
-      : `${difficulties[world.forest.difficulty]}　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>本趟擊殺 ${world.forest.kills}　累計經驗 ${profile.data.xp}<br>藥水 ${world.forest.potions}／3　復活 ${world.forest.revives}／3　復活點 ${world.forest.checkpoint ? "中央石碑" : "南側入口"}<br>本趟祝福 ${world.forest.activeBlessings.join("、") || "無"}<br>本難度具名首勝 ${profile.data.forestWins.filter(id => id.startsWith(world.forest.difficulty + "/")).length}／7　待啟用星塵 ${profile.data.pendingDust}、素材 ${profile.data.pendingMaterials}${legacy}`,
+      : `${difficulties[world.forest.difficulty]}　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>本趟擊殺 ${world.forest.kills}　${progressText(profile.data.experience)}　可用技能點 ${profile.available}<br>藥水 ${world.forest.potions}／3　復活 ${world.forest.revives}／3　復活點 ${world.forest.checkpoint ? "中央石碑" : "南側入口"}<br>本趟祝福 ${world.forest.activeBlessings.join("、") || "無"}<br>本難度具名首勝 ${profile.data.forestWins.filter(id => id.startsWith(world.forest.difficulty + "/")).length}／7　待啟用星塵 ${profile.data.pendingDust}、素材 ${profile.data.pendingMaterials}${legacy}`,
     items: [{ label: '繼續探索', run: () => {} }, { label: '回到訓練場', run: resetAll }],
     back: true,
   });
@@ -501,7 +500,7 @@ function showResult(): void {
   // 最佳成績只記單人，兩人通關比較快，不能放在一起比
   const record = !coop() && profile.record(r.time, r.stars.filter(Boolean).length, world.trial.kind);
   save();
-  const news = [record ? '刷新最佳成績！' : '', gainedPoints > 0 ? `獲得 ${gainedPoints} 點配點` : '', CREST_IDS.some((c) => !profile.unlocked(c)) ? '齒輪核心可以在營地解鎖新的紋章' : ''].filter(Boolean);
+  const news = [record ? '刷新最佳成績！' : '', CREST_IDS.some((c) => !profile.unlocked(c)) ? '齒輪核心可以在營地解鎖新的紋章' : ''].filter(Boolean);
   if (gainedForge) news.push(`裝備強化點 +${gainedForge}，可到營地強化個別部位`);
   if (trialTreasure) news.push(bossInfo().name + ' 掉落　' + trialTreasure);
   const labels = ['通關', '沒有重試', `${formatTime(T.trial.parTime)} 內`];
@@ -645,6 +644,7 @@ if (loaded.status === 'broken') hud.banner('存檔損毀，已停止寫入。請
 else if (loaded.status === 'unknown') hud.banner('存檔版本不相容，已保留原檔並停止寫入', 'info');
 else if (loaded.status === 'migrationFailed') hud.banner('存檔轉換失敗，請檢查儲存空間後重新載入', 'info');
 else if (loaded.status === 'unavailable') hud.banner('瀏覽器不允許存檔，進度不會保留', 'info');
+else if (loaded.migratedFrom) hud.banner('已轉換至 Lv.' + profile.level + '・原三維能力請到裝備與技能樹查看', 'info');
 
 // ───────────── 調整面板 ─────────────
 const gui = import.meta.env.DEV && !mobile ? createTuningPanel() : null;
@@ -848,11 +848,9 @@ function createTuningPanel(): GUI {
     f.add(e.thunder, 'window', 1, 15, 0.5).name('雷：蓄電秒數');
     const test = {
       unlock: () => {
-        const g = T.growth;
-        profile.data.dust = Math.max(profile.data.dust, (g.maxPoints - g.startPoints) * g.dustPerPoint);
         profile.data.crests = [...CREST_IDS];
         save();
-        hud.banner(`已解鎖全部紋章與 ${pointsFor(profile.data.dust)} 點`, 'info');
+        hud.banner('已解鎖全部紋章', 'info');
       },
       wipe: () => {
         if (world.trial.active || menu.open || camp.open) return;
@@ -869,7 +867,7 @@ function createTuningPanel(): GUI {
         });
       },
     };
-    f.add(test, 'unlock').name('全部解鎖（測試用）');
+    f.add(test, 'unlock').name('解鎖全部紋章（測試用）');
     f.add(test, 'wipe').name('清除存檔');
     f.close();
   }
@@ -960,6 +958,8 @@ function panelOpen(): boolean {
   return appearance.open || menu.open || camp.open || lobby.open || loadingMap;
 }
 
+const forestLevel = document.getElementById('forest-level')!;
+let shownLevel = profile.level;
 function frame(): void {
   const now = performance.now();
   const realDt = Math.min((now - lastT) / 1000, 0.1);
@@ -1022,6 +1022,16 @@ function frame(): void {
     world.step(dt, inputs);
     session?.afterStep();
   });
+  forestLevel.hidden = world.mode !== 'forest';
+  if (world.mode === 'forest') {
+    const label = progressText(profile.data.experience) + '　可用技能點 ' + profile.available;
+    if (forestLevel.textContent !== label) forestLevel.textContent = label;
+  }
+  if (profile.level !== shownLevel) {
+    if (profile.level > shownLevel) hud.banner('升至 Lv.' + profile.level + '・技能點 ＋' + (profile.level - shownLevel), 'link');
+    shownLevel = profile.level;
+    player.loadout.level = shownLevel;
+  }
   if (inForest && !world.forest.active) {
     gui?.show();
     time.reset();

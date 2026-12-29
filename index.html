@@ -142,16 +142,6 @@
       #camp #camp-presets small { line-height: 1.25; }
       #camp #camp-tree p { margin: 2px 0 6px; }
       #camp-weapons, #camp-enchants { grid-template-columns: repeat(4, 1fr); }
-      #camp .stat { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
-      #camp .stat > b { width: 22px; font-size: 16px; }
-      #camp .stat > span { width: 22px; text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
-      #camp .step { padding: 0; width: 34px; height: 28px; }
-      #camp .pips { flex: 1; display: flex; gap: 3px; }
-      #camp .pips i { flex: 1; height: 14px; border-radius: 4px; background: #e4dff0; border: 2px solid #c9c2dc; }
-      #camp .pips i.tier { border-color: #3b3150; }
-      #camp .pips.edge i.on { background: #ff8a7a; }
-      #camp .pips.grit i.on { background: #6fd98a; }
-      #camp .pips.star i.on { background: #ff9be4; }
       #camp-desc { margin-top: 12px; min-height: 92px; background: #f4f1fa; border-radius: 12px; padding: 8px 14px; font-size: 13px; line-height: 1.55; }
       #camp-desc p { margin: 2px 0 0; color: #5a5075; font-weight: 600; }
       #camp-desc em { font-style: normal; font-weight: 800; color: #d23c4e; margin-left: 10px; }
@@ -366,7 +356,7 @@
       }
       #forest canvas { display: block; margin: 6px auto; width: min(22vw, 28vh, 180px); }
       #forest-goal { font-size: 14px; color: #ffe287; }
-      #forest-supplies { font-size: 13px; color: #a2ffda; margin: 3px 0; }
+      #forest-level, #forest-supplies { font-size: 13px; color: #a2ffda; margin: 3px 0; }
       #forest small { font-size: 12px; color: #b5e7d7; }
       #forest:not([hidden]) ~ :is(#help, #net) { display: none; }
 
@@ -562,6 +552,7 @@
         <span id="forest-name"></span>
         <canvas width="360" height="360" aria-label="探索地圖，白點為角色位置"></canvas>
         <div id="forest-goal"></div>
+        <div id="forest-level" hidden></div>
         <div id="forest-supplies" hidden></div>
         <small>Esc 暫停與撤退　地圖鍵 <span id="forest-key"></span></small>
       </div>
@@ -697,8 +688,6 @@
           <div class="grid" id="camp-weapons"></div>
           <h3>武器附魔</h3>
           <div class="grid" id="camp-enchants"></div>
-          <h3>配點<span id="camp-points"></span></h3>
-          <div id="camp-stats"></div>
           </section>
           <div id="camp-desc" aria-live="polite"></div>
           <div class="grid" id="camp-actions"></div>

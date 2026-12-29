@@ -64,11 +64,11 @@ describe('蕨光之森', () => {
       commit: (kind, id) => commitDiscovery(data, kind, id, store),
     });
     walk(SITES.shrine);
-    expect(loadSave(store).data).toMatchObject({ dust: 0, xp: 10, legacyShrinePending: true });
+    expect(loadSave(store).data).toMatchObject({ dust: 0, experience: 410, legacyShrinePending: true });
     walk(SITES.mushroom);
     walk(SITES.shrine);
     expect(visits).toEqual(['shrine', 'mushroom', 'shrine']);
-    expect(loadSave(store).data).toMatchObject({ dust: 20, xp: 20, legacyShrinePending: false });
+    expect(loadSave(store).data).toMatchObject({ dust: 20, experience: 420, legacyShrinePending: false });
   });
 
   it('地標保存失敗時停住，重試成功後才標記和通知', () => {

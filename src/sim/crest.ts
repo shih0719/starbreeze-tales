@@ -6,7 +6,7 @@ import type { MoveInput, PlayerSim } from './player';
 import type { SimWorld } from './world';
 
 // 武技紋章：裝在兩個技能格上的招式。這裡管冷卻、發動條件與施放過程，
-// 實際命中一律走 PlayerSim.strike，附魔與三維才會一起生效。
+// 實際命中一律走 PlayerSim.strike，附魔與裝備才會一起生效。
 
 export type CrestDenied = 'empty' | 'cooldown' | 'resonance' | 'noBreak';
 
@@ -35,7 +35,7 @@ export class CrestCtl {
     return this.cds.get(id) ?? 0;
   }
 
-  /** 冷卻總長（已含三維的縮減） */
+  /** 冷卻總長（已含裝備的縮減） */
   cooldownMax(id: CrestId): number {
     return T.crests[id].cooldown * this.p.stats.cooldownMul;
   }
@@ -268,7 +268,7 @@ export class CrestCtl {
   private finish(def: CrestDef, h: CrestHitDef, c: { x: number; z: number }): void {
     const final = h === def.hits[def.hits.length - 1];
     // 崩山等招視為一段蓄力重擊：附魔與衝擊波都會生效
-    if (def.enchanted && final) this.p.heavyLand(c, 1, 1);
+    if (def.enchanted && final) this.p.heavyLand(c, 1);
     this.world.bus.emit('crestHit', { actor: this.p.id, enchant: this.p.loadout.enchant, crest: def.id, x: c.x, z: c.z, radius: h.radius, final });
   }
 

@@ -89,7 +89,7 @@ it('守護者首勝失敗鎖寫，重試一次結算，跨難度逐級開放',()
   expect(writeSave(data,store)).toBe(false);
   f.commitVisit();
   f.commitVisit();
-  expect(loadSave(store).data).toMatchObject({xp:400,pendingDust:200,forestWins:['normal/guardian']});
+  expect(loadSave(store).data).toMatchObject({experience:400,pendingDust:200,forestWins:['normal/guardian']});
   expect(unlocked(data.forestWins,'hard')).toBe(true);
   expect(unlocked(data.forestWins,'nightmare')).toBe(false);
   for (const d of ['normal','hard','nightmare'] as const) {
@@ -100,7 +100,7 @@ it('守護者首勝失敗鎖寫，重試一次結算，跨難度逐級開放',()
     f.update(SIM_DT);
   }
   expect(unlocked(data.forestWins,'nightmare')).toBe(true);
-  expect(loadSave(store).data).toMatchObject({xp:1500,pendingDust:600,caveUnlocked:false});
+  expect(loadSave(store).data).toMatchObject({experience:1500,pendingDust:600,caveUnlocked:false});
   expect(forestExploration([],data.forestWins)).toBe(15);
 });
 
@@ -142,7 +142,7 @@ it('三祝福須同趟主動解封，跨趟保留兩個入口，古樹只移除�
   expect(f.battle?.home.major).toBe('fenris');
   hit(f.battle!);
   f.update(SIM_DT);
-  expect(loadSave(store).data).toMatchObject({xp:500,forestWins:['normal/guardian','hard/fenris']});
+  expect(loadSave(store).data).toMatchObject({experience:500,forestWins:['normal/guardian','hard/fenris']});
   expect(unlocked(data.forestWins,'nightmare')).toBe(false);
 });
 

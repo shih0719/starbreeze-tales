@@ -1,4 +1,4 @@
-// 傷害計算（純函式，方便測試）。M0 只處理星碎倍率；之後三維屬性、附魔在這裡接入。
+// 傷害計算與星碎倍率。
 
 export interface DamageInput {
   damage: number;

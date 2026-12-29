@@ -1,4 +1,4 @@
-import { T, type CrestId, type EnchantId, type StatId } from '../tuning';
+import { T, type CrestId, type EnchantId } from '../tuning';
 
 // 營地介面用的名稱與說明；數字直接取自 tuning，調整數值後說明會跟著變。
 
@@ -61,28 +61,3 @@ export const LINK_VARIANT: Record<EnchantId, readonly [string, string, string]> 
   ice: ['冰封', '霜花', '冰槍'],
   thunder: ['麻痺', '雷花', '雷柱'],
 };
-
-export const STAT_NAME: Record<StatId, string> = { edge: '鋒', grit: '韌', star: '星' };
-
-const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
-
-export function statText(id: StatId): { each: string; tiers: [string, string] } {
-  const { edge, grit, star } = T.stats;
-  switch (id) {
-    case 'edge':
-      return {
-        each: `每點傷害 +${pct(edge.damage)}、破防值 +${pct(edge.stagger)}`,
-        tiers: ['蓄力重擊附帶衝擊波', `攻擊星碎敵人時 ${pct(edge.critChance)} 機率暴擊`],
-      };
-    case 'grit':
-      return {
-        each: `每點 HP +${grit.hp}，完美閃避的時機也更寬`,
-        tiers: [`完美閃避回復 ${grit.dodgeHeal} HP`, '受身：受傷時可立刻閃避，無敵也更長'],
-      };
-    case 'star':
-      return {
-        each: `每點紋章冷卻 -${pct(star.cooldown)}、共鳴累積 +${pct(star.resonance)}`,
-        tiers: [`露米切換冷卻 -${star.lumiCut} 秒`, `聯攜技可以存 ${star.linkStock} 次`],
-      };
-  }
-}

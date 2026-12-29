@@ -19,7 +19,7 @@ import type { EndReason } from './session';
 import { Timeline } from './timeline';
 
 const BAD: LinkQuality = { latency: 0.075, jitter: 0.03, loss: 0.05 };
-const LOADOUT: Loadout = { hands: defaultHands(0), free: ['smash', null, null, null], enchant: 'fire', points: { edge: 0, grit: 0, star: 0 } };
+const LOADOUT: Loadout = { hands: defaultHands(0), free: ['smash', null, null, null], enchant: 'fire', level:1 };
 type Hands = (w: SimWorld) => Partial<PlayerInput>;
 const idle: Hands = () => ({});
 
@@ -211,7 +211,7 @@ describe('加入與離開', () => {
     r.a.world.trial.start();
     expect(tryJoin(r, 'y')).toBe('busy');
 
-    for (const [bad, reason] of [[{ protocol: PROTOCOL + 1 }, 'version'], [{ tuning: 'zzz' }, 'tuning']] as const) {
+    for (const [bad, reason] of [[{ protocol: 13 }, 'version'], [{ protocol: PROTOCOL + 1 }, 'version'], [{ tuning: 'zzz' }, 'tuning']] as const) {
       const got: string[] = [];
       const id = `raw-${reason}`;
       const end = r.net.join(id);
@@ -351,7 +351,7 @@ describe('訪客攻擊敵人', () => {
       r.b.me.thunderT = 5;
       return { attack: Math.round(w.time * 60) % 30 === 0 };
     }],
-    ['衝擊波', { ...LOADOUT, points: { edge: 10, grit: 0, star: 0 } }, () => (w) => ({ heavy: Math.round(w.time * 60) % 120 === 0, heavyDown: Math.round(w.time * 60) % 120 < 80 })],
+    ['衝擊波', { ...LOADOUT, level:5, talents:{vigor:1,focus:1,crush:1,brace:1,quake:1} }, () => (w) => ({ heavy: Math.round(w.time * 60) % 120 === 0, heavyDown: Math.round(w.time * 60) % 120 < 80 })],
   ];
   it.each(CASES)('%s：房主扣的血等於訪客看到的傷害', (_n, loadout, make) => {
     const r = room(BAD, loadout);

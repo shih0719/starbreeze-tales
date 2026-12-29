@@ -2,14 +2,13 @@ import type { Tree } from './talents';
 import { equipmentBonus, type Equipment } from './equipment';
 import { applyWeapon } from '../combat/weapons';
 import { copyItem, treasureBonus, weaponFor, type Treasure } from './smith';
-import { T, type AttackSpec, type CrestId, type EnchantId, type StatId } from '../tuning';
+import { T, type AttackSpec, type CrestId, type EnchantId } from '../tuning';
 
-// 一套配置（武器、裝備、紋章、附魔、三維、被動）與它換算出的能力。
+// 一套配置（武器、裝備、紋章、附魔、被動）與它換算出的能力。
 // 全部是純資料與純函式：可以存檔，之後多人連線也能直接傳送。
 
 export const CREST_IDS: readonly CrestId[] = ['smash', 'whirl', 'dash', 'guard', 'wave', 'leap', 'gather', 'starfall', 'swallow', 'uppercut', 'starRush', 'windmill'];
 export const ENCHANT_IDS: readonly EnchantId[] = ['fire', 'ice', 'thunder'];
-export const STAT_IDS: readonly StatId[] = ['edge', 'grit', 'star'];
 
 export interface Hand {
   weapon: number;
@@ -27,13 +26,13 @@ export interface Loadout {
   equipment?: Equipment;
   relic?: Treasure;
   enchant: EnchantId | null;
-  points: Record<StatId, number>;
+  level: number;
 }
 
 export const defaultHands = (main: number): [Hand, Hand] => [{ weapon: main }, { weapon: main === 0 ? 1 : 0 }];
 
 export const EMPTY_LOADOUT: Readonly<Loadout> = {
-  hands: defaultHands(0), free: [null, null, null, null], enchant: null, points: { edge: 0, grit: 0, star: 0 },
+  hands: defaultHands(0), free: [null, null, null, null], enchant: null, level: 1,
 };
 
 export const crestsOf = (l: Loadout, hand: 0 | 1): CrestPair => {
@@ -48,12 +47,12 @@ export const cloneLoadout = (l: Loadout): Loadout => ({
   ...(l.talents && { talents: { ...l.talents } }),
   ...(l.equipment && { equipment: l.equipment.map(p => p && { ...p }) }),
   ...(l.relic && { relic: copyItem(l.relic) }),
-  enchant: l.enchant, points: { ...l.points },
+  enchant: l.enchant, level: l.level,
 });
 
 /** 營地與模擬共用同一份常駐能力，條件式傷害在出招時才套用。 */
 export function loadoutStats(l: Loadout, hand: 0 | 1 = 0) {
-  const s = deriveStats(l.points);
+  const s = deriveStats(l.talents);
   const b = equipmentBonus(l.equipment);
   const extra = treasureBonus(l.hands[hand].forged, l.relic);
   for (const key of Object.keys(extra) as (keyof typeof extra)[]) b[key] += extra[key];
@@ -67,7 +66,6 @@ export function loadoutStats(l: Loadout, hand: 0 | 1 = 0) {
   return { ...s, heavyMul: 1 + b.heavy / 100, linkMul: 1 + b.link / 100 };
 }
 
-export const pointsUsed = (l: Loadout): number => STAT_IDS.reduce((n, id) => n + l.points[id], 0);
 
 export function applyPower(spec: AttackSpec, stats: BuildStats, boost = 1): AttackSpec {
   return { ...spec, damage: Math.round(spec.damage * stats.damageMul * boost), stagger: spec.stagger * stats.staggerMul };
@@ -87,7 +85,7 @@ export function attackPreview(l: Loadout, stats = loadoutStats(l), hand: 0 | 1 =
   };
 }
 
-/** 配點換算出的能力 */
+/** 裝備與技能樹的常駐能力 */
 export interface BuildStats {
   damageMul: number;
   staggerMul: number;
@@ -99,31 +97,22 @@ export interface BuildStats {
   maxResonance: number;
   /** 露米切換冷卻減少的秒數 */
   lumiCut: number;
-  /** 鋒 5：蓄力重擊附帶衝擊波 */
-  shock: boolean;
-  /** 鋒 10：對星碎中的敵人有機率暴擊 */
+  /** 對星碎中的敵人有機率暴擊 */
   crit: boolean;
-  /** 韌 5：完美閃避回復的 HP */
+  /** 完美閃避回復的 HP */
   dodgeHeal: number;
-  /** 韌 10：受傷硬直中可以閃避，受傷後的無敵也更長 */
+  /** 受傷硬直中可以閃避，受傷後的無敵也更長 */
   tech: boolean;
 }
 
-export function deriveStats(points: Record<StatId, number>): BuildStats {
-  const { edge, grit, star } = T.stats;
-  const [t1, t2] = T.growth.tiers;
+export function deriveStats(tree: Tree = {}): BuildStats {
   return {
-    damageMul: 1 + points.edge * edge.damage,
-    staggerMul: 1 + points.edge * edge.stagger,
-    shock: points.edge >= t1,
-    crit: points.edge >= t2,
-    maxHp: T.player.maxHp + points.grit * grit.hp,
-    perfectBonus: points.grit * grit.window,
-    dodgeHeal: points.grit >= t1 ? grit.dodgeHeal : 0,
-    tech: points.grit >= t2,
-    cooldownMul: 1 - points.star * star.cooldown,
-    resonanceMul: 1 + points.star * star.resonance,
-    lumiCut: points.star >= t1 ? star.lumiCut : 0,
-    maxResonance: 100 * (points.star >= t2 ? star.linkStock : 1),
+    damageMul: 1, staggerMul: 1, maxHp: T.player.maxHp, perfectBonus: 0,
+    cooldownMul: 1, resonanceMul: 1,
+    crit: tree.crush === 3,
+    dodgeHeal: tree.sense === 3 ? T.passives.dodgeHeal : 0,
+    tech: tree.stride === 3,
+    lumiCut: tree.chase === 3 ? T.passives.lumiCut : 0,
+    maxResonance: tree.calm === 3 ? 200 : 100,
   };
 }

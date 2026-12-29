@@ -1,5 +1,5 @@
 import { unlocked, type Difficulty, type Major } from '../sim/wilderness/roster';
-import { validWin, newSave, planDiscovery, readSave, type SaveData } from './profile';
+import { gainExperience, validWin, newSave, planDiscovery, readSave, type SaveData } from './profile';
 import type { Exploration, SiteId } from '../sim/forest';
 
 const KEY = 'starbreeze-tales.save';
@@ -29,7 +29,7 @@ function backup(storage: ReturnType<Store>, name: string, text: string) {
   }
 }
 
-export function loadSave(store: Store = browserStore): { data: SaveData; status: LoadStatus } {
+export function loadSave(store: Store = browserStore): { data: SaveData; status: LoadStatus; migratedFrom?: number } {
   let storage: ReturnType<Store>;
   let text: string | null;
   function locked(status: LoadStatus, data = newSave()) {
@@ -50,7 +50,7 @@ export function loadSave(store: Store = browserStore): { data: SaveData; status:
     raw = null;
   }
   const version = raw && typeof raw === 'object' && 'v' in raw ? raw.v : undefined;
-  if (typeof version === 'number' && ![1, 2, 3].includes(version)) return locked('unknown');
+  if (typeof version === 'number' && ![1, 2, 3, 4].includes(version)) return locked('unknown');
   const data = readSave(raw);
   if (!data) {
     try {
@@ -72,7 +72,7 @@ export function loadSave(store: Store = browserStore): { data: SaveData; status:
     }
   }
   sessions.set(data, { expected: text });
-  return { data, status: 'ok' };
+  return { data, status: 'ok', ...(typeof version === 'number' && version !== data.v && {migratedFrom:version}) };
 }
 
 function persist(data: SaveData, next: SaveData, store: Store): boolean {
@@ -107,7 +107,7 @@ export function commitMilestone(data: SaveData, level: Difficulty, result: Major
     const first = !data.forestWins.includes(key);
     const guardian = result === 'guardian';
     const bonus = guardian ? (level === 'normal' ? 300 : 400) : 40;
-    next.xp = Math.min(Number.MAX_SAFE_INTEGER, data.xp + (guardian ? 100 : 60) + (first ? bonus : 0));
+    Object.assign(next, gainExperience(data, (guardian ? 100 : 60) + (first ? bonus : 0)));
     if (first) {
       next.forestWins = [...data.forestWins, key];
       if (guardian) next.pendingDust = Math.min(Number.MAX_SAFE_INTEGER, data.pendingDust + 200);
@@ -138,7 +138,7 @@ export function commitKills(data: SaveData, count: number, store: Store = browse
   const firstXp = first.reduce((sum,key) => sum + (mini(key) ? 45 : 35), 0);
   const next = {
     ...data, forestWins: [...data.forestWins, ...first],
-    xp: Math.min(Number.MAX_SAFE_INTEGER, data.xp + baseXp + firstXp),
+    ...gainExperience(data, baseXp + firstXp),
     pendingDust: Math.min(Number.MAX_SAFE_INTEGER, data.pendingDust + first.length * 40 + bonus),
     pendingMaterials: Math.min(Number.MAX_SAFE_INTEGER, data.pendingMaterials + first.length * 4),
   };

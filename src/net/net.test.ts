@@ -8,7 +8,7 @@ import { EVENT_CHECKS, eventCheck, guestMaySend, type NetEvent } from './events'
 import { newRoomCode, parseRoomCode } from './peerTransport';
 import { cleanName, decodeGuest, decodeHost, encode, helloVersion, PROTOCOL, tuningHash, type GuestMsg } from './protocol';
 
-const loadout = { ...EMPTY_LOADOUT, free: ['smash', null, null, null] as ['smash', null, null, null], points: { edge: 5, grit: 0, star: 0 } };
+const loadout = { ...EMPTY_LOADOUT, free: ['smash', null, null, null] as ['smash', null, null, null], level:1 };
 const hello = (p: object = {}) => encode({ t: 'hello', protocol: PROTOCOL, tuning: 'x', name: '小風', loadout, ...p } as GuestMsg);
 
 function connect(quality = {}, seed = 1) {
@@ -170,7 +170,7 @@ describe('network events', () => {
       });
     }
     const p = world.addPlayer('p1');
-    p.setLoadout({ hands: defaultHands(0), free: ['smash', null, null, null], enchant: 'fire', points: { edge: 10, grit: 5, star: 5 } });
+    p.setLoadout({ hands: defaultHands(0), free: ['smash', null, null, null], enchant: 'fire', level:10, talents:{vigor:1,focus:1,crush:3} });
     const play = (steps: number) => {
       for (let i = 0; i < steps; i++) {
         if (i % 300 === 0) p.hp = p.maxHp;

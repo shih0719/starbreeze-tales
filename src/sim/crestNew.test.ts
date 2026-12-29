@@ -12,7 +12,7 @@ function build(crest: CrestId, enchant: EnchantId | null = null) {
   const world = new SimWorld(3);
   const p = world.addPlayer('p1');
   world.lumiOf(p).setForm(1, true);
-  p.setLoadout({ hands: defaultHands(0), free: [crest, null, null, null], enchant, points: { edge: 0, grit: 0, star: 0 } });
+  p.setLoadout({ hands: defaultHands(0), free: [crest, null, null, null], enchant, level:1 });
   p.reset(0, 0);
   p.facing = 0; // 面向 +Z
   return { world, p };

@@ -170,14 +170,14 @@ describe('蕨光之森狩獵', () => {
     hit(mob('meadow-e'), 1000);
     steps(1);
     expect(world.forest.saveBlocked).toBe(true);
-    expect(data.xp).toBe(0);
+    expect(data.experience).toBe(0);
     blocked = false;
     expect(writeSave(data, store)).toBe(false);
     world.forest.commitVisit();
     world.forest.commitVisit();
     steps(60);
     expect(world.forest.kills).toBe(2);
-    expect(loadSave(store).data.xp).toBe(4);
+    expect(loadSave(store).data.experience).toBe(4);
   });
   it('三據點與三精英各有領地，守衛破盾時預警反擊', () => {
     const { world, mob, steps } = start();
@@ -385,11 +385,11 @@ describe('蕨光之森狩獵', () => {
     forest.commitVisit();
     expect(earned).toEqual([['月傘','晶簇']]);
     expect(forest.score).toBe(20);
-    expect(loadSave(store).data).toMatchObject({xp:150,pendingDust:82,pendingMaterials:8});
+    expect(loadSave(store).data).toMatchObject({experience:150,pendingDust:82,pendingMaterials:8});
     world.startTraining();
     hunt();
     const saved = loadSave(store).data;
-    expect(saved).toMatchObject({xp:210,pendingDust:84,pendingMaterials:8});
+    expect(saved).toMatchObject({experience:210,pendingDust:84,pendingMaterials:8});
     expect(forestExploration([],saved.forestWins)).toBe(10);
   });
 
@@ -415,11 +415,11 @@ describe('蕨光之森狩獵', () => {
     blocked = false;
     run.commitVisit();
     run.commitVisit();
-    expect(loadSave(store).data).toMatchObject({xp:150,pendingDust:123,pendingMaterials:12,dust:0});
+    expect(loadSave(store).data).toMatchObject({experience:150,pendingDust:123,pendingMaterials:12,dust:0});
     defeat('normal');
-    expect(data).toMatchObject({xp:195,pendingDust:126,pendingMaterials:12});
+    expect(data).toMatchObject({experience:195,pendingDust:126,pendingMaterials:12});
     defeat('hard');
-    expect(loadSave(store).data).toMatchObject({xp:345,pendingDust:252,pendingMaterials:24});
+    expect(loadSave(store).data).toMatchObject({experience:345,pendingDust:252,pendingMaterials:24});
     expect(data.forestWins).toHaveLength(6);
     expect(forestExploration([],data.forestWins)).toBe(15);
   });

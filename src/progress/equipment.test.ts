@@ -60,7 +60,7 @@ it('兩件套可並存，四件套不重複計算兩件加成，裝備不解鎖�
   expect(equipmentBonus(gear)).toMatchObject({ heavy: 0, hp: 4, impact: 10 });
   gear[3] = { set: 'grove', rank: 2 };
   const s = loadoutStats({ ...EMPTY_LOADOUT, equipment: gear, talents: { vigor: 3 } });
-  expect(s).toMatchObject({ maxHp: 131, perfectBonus: 0.006, shock: false, tech: false, heavyMul: 1, dodgeHeal: 0 });
+  expect(s).toMatchObject({ maxHp: 131, perfectBonus: 0.006, tech: false, heavyMul: 1, dodgeHeal: 0 });
   expect(s.staggerMul).toBeCloseTo(1.10);
 });
 
@@ -98,7 +98,7 @@ it('四武器的滿蓄傷害與失衡和營地預估一致', () => {
 
 it('森佑完美閃避與韌回血相加，一次翻滾只回一次', () => {
   const { world, p, dummy } = arena('grove');
-  p.setLoadout({ ...p.loadout, points: { edge: 0, grit: 5, star: 0 } });
+  p.setLoadout({ ...p.loadout, level:3, talents:{ sense:3 } });
   p.hp = 50;
   world.step(SIM_DT, () => ({ ...NO_INPUT, dodge: true }));
   expect(p.receiveEnemyHit(10, dummy.pos)).toBe('perfect');

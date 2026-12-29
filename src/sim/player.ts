@@ -7,7 +7,7 @@ import { weaponFor } from '../progress/smith';
 import { angleDiff, angleTo, circleHit, DEG, dist, facingVec, sectorHit, type Vec2 } from '../combat/shapes';
 import { Starblade, lightMove } from './starblade';
 import { CrestCtl } from './crest';
-import { addFireZone, areaDamage, lightning } from './effects';
+import { addFireZone, lightning } from './effects';
 import type { PlayerInput, SimWorld } from './world';
 import type { Targetable } from './targeting';
 import { LUMI_FORMS } from './lumi';
@@ -167,7 +167,7 @@ export class PlayerSim implements Targetable {
     this.crest.reset();
   }
 
-  /** 套用三維、裝備及雙人閃避增益 */
+  /** 套用裝備及雙人閃避增益 */
   powered(spec: AttackSpec): AttackSpec {
     return applyPower(spec, this.stats, this.boostT > 0 ? T.coop.dodgeDamage : 1);
   }
@@ -470,7 +470,7 @@ export class PlayerSim implements Targetable {
       if (this.isHeavy) {
         const f = facingVec(this.facing);
         const r = s.shape === 'circle' ? s.offset : s.range * 0.6;
-        this.heavyLand({ x: this.pos.x + f.x * r, z: this.pos.z + f.z * r }, this.chargeLv, this.weapon.damage);
+        this.heavyLand({ x: this.pos.x + f.x * r, z: this.pos.z + f.z * r }, this.chargeLv);
       }
     }
     // 本步時間區間與判定區間重疊即判定，快武器也不會漏判
@@ -554,9 +554,9 @@ export class PlayerSim implements Targetable {
     const dx = tg.pos.x - this.pos.x;
     const dz = tg.pos.z - this.pos.z;
     const dl = Math.hypot(dx, dz) || 1;
-    const crit = !tg.prop && (this.blade.counterT > 0 || (tg.broken && this.stats.crit && this.world.rand() < T.stats.edge.critChance));
+    const crit = !tg.prop && (this.blade.counterT > 0 || (tg.broken && this.stats.crit && this.world.rand() < T.passives.critChance));
     const back = tg.facing !== undefined && dx * Math.sin(tg.facing) + dz * Math.cos(tg.facing) > 0;
-    const mul = tg.prop ? 1 : this.blade.damage(back) * (crit ? T.stats.edge.critMul : 1);
+    const mul = tg.prop ? 1 : this.blade.damage(back) * (crit ? T.passives.critMul : 1);
     const s = mul === 1 ? spec : { ...spec, damage: Math.round(spec.damage * mul) };
     const res = tg.receiveHit({ spec: s, dirX: dx / dl, dirZ: dz / dl, heavy: o.heavy, breakBonus: o.breakBonus ?? 1, breakExtend: o.breakExtend ?? 0 });
     // 攻擊方自己的頓幀（目標的頓幀由目標自己處理）
@@ -597,14 +597,9 @@ export class PlayerSim implements Targetable {
     this.world.bus.emit('chilled', { actor: this.id, target: tg.id, x: tg.pos.x, z: tg.pos.z });
   }
 
-  /** 蓄力重擊（或崩山）落下時的附加效果；level 0 沒有效果。power：衝擊波的武器倍率 */
-  heavyLand(at: Vec2, level: number, power: number): void {
+  /** 蓄力重擊（或崩山）落下時的附加效果；level 0 沒有效果 */
+  heavyLand(at: Vec2, level: number): void {
     if (level < 1) return;
-    if (this.stats.shock) {
-      const e = T.stats.edge;
-      this.world.bus.emit('shock', { actor: this.id, x: at.x, z: at.z, radius: e.shockRadius });
-      areaDamage(this.world, this, at, e.shockRadius, e.shockDamage * power, e.shockStagger * power);
-    }
     const f = T.enchants.fire;
     if (this.loadout.enchant === 'fire') addFireZone(this.world, this, at, f.radius[level], f.damage[level]);
   }
@@ -906,7 +901,7 @@ export class PlayerSim implements Targetable {
       ? Math.round(filtered * (1 - 0.1 * this.blade.tree.brace)) : filtered;
     if (dmg <= 0) return 'blocked';
     this.hp = Math.max(0, this.hp - dmg);
-    this.hurtInvulnT = T.player.hurtInvuln + (this.stats.tech ? T.stats.grit.techInvuln : 0);
+    this.hurtInvulnT = T.player.hurtInvuln + (this.stats.tech ? T.passives.techInvuln : 0);
     this.knockVel.set(this.pos.x - from.x, 0, this.pos.z - from.z).normalize().multiplyScalar(T.player.hurtKnock);
     const down = this.hp <= 0;
     // 試煉中倒下就爬不起來；訓練場直接復原

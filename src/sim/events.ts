@@ -80,7 +80,7 @@ export interface EventMap {
   lightning: { actor: string; x: number; z: number; radius: number };
   /** 雷附魔蓄電完成，下一擊落雷 */
   thunderReady: { actor: string; x: number; z: number };
-  /** 鋒 5：重擊衝擊波 */
+  /** 大地震顫的滿蓄力衝擊波 */
   mirror: { actor: string; x: number; z: number; radius: number; facing: number };
   shock: { actor: string; x: number; z: number; radius: number };
   telegraph: { enemy: number; x: number; z: number; radius: number };

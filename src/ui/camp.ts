@@ -1,16 +1,16 @@
-import { paths, pathCost, spent, talentBudget, talentInfo, maxTalents } from '../progress/talents';
+import { paths, pathCost, spent, progressText, talentInfo } from '../progress/talents';
 import { T } from '../tuning';
 import type { MenuCmd } from '../core/input';
-import { CREST_IDS, ENCHANT_IDS, STAT_IDS, attackPreview, crestsOf, loadoutStats, type Loadout } from '../progress/build';
+import { CREST_IDS, ENCHANT_IDS, attackPreview, crestsOf, loadoutStats, type Loadout } from '../progress/build';
 import { attributes, countSet, emptyEquipment, equipmentRules, forgeBudget, forgeUsed, maxForge, sets, slots, type SetId } from '../progress/equipment';
 import { PRESET_COUNT, withTreasure, type Profile } from '../progress/profile';
-import { CREST_ICON, ENCHANT_ICON, ENCHANT_NAME, STAT_NAME, crestText, enchantText, statText } from '../progress/text';
+import { CREST_ICON, ENCHANT_ICON, ENCHANT_NAME, crestText, enchantText } from '../progress/text';
 import { formatTime } from './hud';
 import { craft, itemName, itemText, materials, rarities, recipeOdds, types, weaponFor, type Treasure } from '../progress/smith';
 import { finishes } from '../view/weaponFinish';
 import { WeaponGallery, type PreviewMode } from '../view/weaponGallery';
 
-// 營地：武器裝備、技能樹、附魔與配點。所有變更立刻套用到目前的配置並存檔，不需要確認。
+// 營地：武器裝備、技能樹、附魔。所有變更立刻套用到目前的配置並存檔，不需要確認。
 // 畫面由幾列按鈕組成，方向鍵在按鈕間移動、確認鍵執行；滑鼠可以直接點。
 
 interface Cell {
@@ -29,6 +29,8 @@ function sheet(loadout: Loadout, hand: 0 | 1) {
   return {
     生命: String(s.maxHp), 傷害加成: pct(s.damageMul - 1), 失衡加成: pct(s.staggerMul - 1),
     完美閃避: Math.round(1000 * Math.min(T.dodge.iframes, T.dodge.perfectWindow + s.perfectBonus)) + 'ms',
+    共鳴上限: String(s.maxResonance), 露米切換: Math.max(0,T.lumi.switchCooldown - s.lumiCut) + 's',
+    星碎暴擊率: pct(s.crit ? T.passives.critChance : 0), 受傷閃避: s.tech ? '已啟用' : '未啟用',
     共鳴獲取: pct(s.resonanceMul - 1), 武技冷卻縮減: pct(1 - s.cooldownMul),
     滿蓄增傷: pct(s.heavyMul - 1), 完閃回血: String(s.dodgeHeal), 聯攜增傷: pct(s.linkMul - 1),
     普攻首擊: String(light.damage), 滿蓄傷害: String(heavy.damage), 滿蓄失衡: String(+heavy.stagger.toFixed(1)),
@@ -163,9 +165,8 @@ export class Camp {
     const { profile } = this;
     const { data, loadout } = profile;
     this.rows = [];
-    const toNext = profile.dustToNext;
     $('camp-owned').innerHTML =
-      `<span>✦ 星塵 ${data.dust}${toNext ? `（再 ${toNext} 得 1 點）` : '（配點已滿）'}</span><span>⚙ 齒輪核心 ${data.gears}</span>` +
+      `<span>${progressText(data.experience)}</span><span>技能點 ${profile.available}／${profile.level}</span><span>✦ 星塵 ${data.dust}</span><span>⚙ 齒輪核心 ${data.gears}</span>` +
       (data.best ? `<span>風車最佳 ${'★'.repeat(data.best.stars)} ${formatTime(data.best.time)}</span>` : '') +
       (data.harborBest ? `<span>斷港最佳 ${'★'.repeat(data.harborBest.stars)} ${formatTime(data.harborBest.time)}</span>` : '') +
       (data.orbitBest ? `<span>天文台最佳 ${'★'.repeat(data.orbitBest.stars)} ${formatTime(data.orbitBest.time)}</span>` : '') +
@@ -175,11 +176,11 @@ export class Camp {
       ...Array.from({ length: PRESET_COUNT }, (_, i) => {
         const l = data.presets[i];
         const parts = [...crestsOf(l, 0).map((c) => (c ? CREST_ICON[c] : '—')), l.enchant ? ENCHANT_ICON[l.enchant] : '—'].join(' ');
-        const pts = STAT_IDS.map((s) => l.points[s]).join('/');
+        const pts = '技能 ' + spent(l.talents ?? {}) + '／' + profile.level;
         const weapon = l.hands.map((h) => weaponFor(h).name).join('／');
         const summary = this.page === 'gallery' ? weapon : `${weapon}・${parts}・${pts}`;
         return this.cell(0, `配置 ${i + 1}<small>${summary}</small>`, i === data.active ? 'on' : '', `配置 ${i + 1}`,
-          '三組配置各自記住武器、裝備、強化、技能樹、附魔與配點。選取後立刻換上。', this.act(() => {
+          '三組配置各自記住武器、裝備、強化、技能樹、附魔。選取後立刻換上。', this.act(() => {
             profile.selectPreset(i);
             this.previewEquipped();
           }));
@@ -260,38 +261,11 @@ export class Camp {
       ),
     );
 
-    $('camp-points').textContent = `可用 ${profile.pointsLeft} / ${profile.points}`;
-    $('camp-stats').replaceChildren(
-      ...STAT_IDS.map((id, i) => {
-        const v = loadout.points[id];
-        const { each, tiers } = statText(id);
-        const desc = `${each}<br>${tiers.map((t, k) => `${v >= T.growth.tiers[k] ? '✓' : '・'} ${T.growth.tiers[k]} 點：${t}`).join('<br>')}`;
-        const line = document.createElement('div');
-        line.className = 'stat';
-        const name = document.createElement('b');
-        name.textContent = STAT_NAME[id];
-        const bar = document.createElement('div');
-        bar.className = `pips ${id}`;
-        bar.innerHTML = Array.from({ length: T.growth.statMax }, (_, k) =>
-          `<i class="${k < v ? 'on' : ''}${T.growth.tiers.includes(k + 1) ? ' tier' : ''}"></i>`).join('');
-        const num = document.createElement('span');
-        num.textContent = String(v);
-        const change = (d: 1 | -1) => this.act(() => {
-          if (profile.addPoint(id, d)) return;
-          if (d < 0) return '已經是 0 點';
-          return v >= T.growth.statMax ? `最多 ${T.growth.statMax} 點` : '沒有可用的配點了，先從其他項目收回';
-        });
-        line.append(name, this.cell(4 + i, '−', 'step', STAT_NAME[id], desc, change(-1)), bar, num, this.cell(4 + i, '＋', 'step', STAT_NAME[id], desc, change(1)));
-        return line;
-      }),
-    );
-
     $('camp-actions').replaceChildren(
-      this.cell(7, '裝備與能力', '', '裝備與能力', '查看能力數值、混搭套裝，使用強化點提升個別部位。', () => this.switchPage('equipment')),
-      this.cell(7, '鍛造與收藏', 'smith-entry', '鍛造與收藏', '投入三份素材打造武器，管理鍛造武器與卡隆專屬遺物。', () => this.switchPage('smith')),
-      this.cell(7, '技能樹', '', '技能樹', '分配被動天賦，解鎖並配置兩個武技紋章。', () => this.switchPage('passive')),
-      this.cell(7, '重置配點', '', '重置配點', '收回這組配置的所有點數，免費，隨時可以重配。', this.act(() => profile.resetPoints())),
-      this.cell(7, '完成', '', '完成', '變更已經自動儲存。', () => this.close()),
+      this.cell(4, '裝備與能力', '', '裝備與能力', '查看能力數值、混搭套裝，使用強化點提升個別部位。', () => this.switchPage('equipment')),
+      this.cell(4, '鍛造與收藏', 'smith-entry', '鍛造與收藏', '投入三份素材打造武器，管理鍛造武器與卡隆專屬遺物。', () => this.switchPage('smith')),
+      this.cell(4, '技能樹', '', '技能樹', '分配被動天賦，解鎖並配置兩個武技紋章。', () => this.switchPage('passive')),
+      this.cell(4, '完成', '', '完成', '變更已經自動儲存。', () => this.close()),
     );
     this.focus();
   }
@@ -299,7 +273,7 @@ export class Camp {
   private switchPage(page: Camp['page']): void {
     if (this.page === 'gallery' && page !== 'gallery') this.gallery?.hide();
     this.page = page;
-    this.row = page === 'gear' ? 7 : 1;
+    this.row = page === 'gear' ? 4 : 1;
     this.col = page === 'gallery' ? 2 : page === 'active' || page === 'bag' ? 1 : 0;
     this.message = '';
     this.render();
@@ -451,7 +425,7 @@ export class Camp {
     const budget = forgeBudget(data.dust);
     const step = equipmentRules.dustPerRank;
     $('forge-budget').textContent = `強化點 ${budget - forgeUsed(gear)} / ${budget} · ` +
-      (budget === maxForge ? '已全數解鎖' : `再 ${step - data.dust % step} 星塵得 1 點`);
+      (budget === maxForge ? '已全數解鎖' : `再 ${step - data.dust % step} 星塵得 1 強化點`);
     $('ability-sheet').innerHTML = Object.entries(stats).map(([name, value]) =>
       `<div>${name}<b>${value}</b></div>`).join('');
     const fullText = { ember: '滿蓄傷害 +', grove: '完閃回血 +', sky: '聯攜傷害 +' };
@@ -536,10 +510,10 @@ export class Camp {
 
   private treeActions(row: number): void {
     const middle = this.page === 'passive'
-      ? this.cell(row, '重置被動', '', '重置被動', '免費退回本配置的被動技能點，不影響武技紋章或三維配點。', this.act(() => { delete this.profile.loadout.talents; }))
+      ? this.cell(row, '重置被動', '', '重置被動', '免費退回本配置的被動技能點，不影響武技紋章或其他配置。', this.act(() => { this.profile.resetTalents(); }))
       : this.cell(row, '清空 I 欄', '', '清空 I 欄', '卸下目前選擇武器的 I 欄武技。',
           this.act(() => { this.profile.equipFree(this.profile.loadout.hands[this.hand].weapon, null); }));
-    const back = this.cell(row, '返回營地', '', '返回營地', '保留技能樹，返回裝備與三維配點。', () => this.switchPage('gear'));
+    const back = this.cell(row, '返回營地', '', '返回營地', '保留技能樹，返回裝備頁。', () => this.switchPage('gear'));
     const done = this.cell(row, '完成', '', '完成', '變更已自動儲存。', () => this.close());
     $('camp-actions').replaceChildren(middle, back, done);
     this.focus();
@@ -548,9 +522,7 @@ export class Camp {
   private renderTree(): void {
     const { loadout, data } = this.profile;
     const tree = loadout.talents ?? {};
-    const total = talentBudget(data.dust);
-    const next = T.growth.dustPerPoint - data.dust % T.growth.dustPerPoint;
-    $('tree-points').textContent = '技能點 ' + (total - spent(tree)) + ' / ' + total + (total < maxTalents ? '　再 ' + next + ' 星塵得 1 點' : '　已滿');
+    $('tree-points').textContent = '剩餘技能點 ' + this.profile.available + '／' + this.profile.level + '　' + progressText(data.experience);
     const grid = $('tree-grid');
     grid.replaceChildren();
     for (const path of paths) {

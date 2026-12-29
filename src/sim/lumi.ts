@@ -60,7 +60,7 @@ export class LumiSim {
     return LUMI_FORMS[this.formIndex];
   }
 
-  /** 切換冷卻的總長（星 5 會縮短） */
+  /** 切換冷卻的總長（乘風追擊滿級會縮短） */
   get switchMax(): number {
     return Math.max(0, T.lumi.switchCooldown - this.owner.stats.lumiCut);
   }

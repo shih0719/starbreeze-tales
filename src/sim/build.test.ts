@@ -7,7 +7,7 @@ import { STAGE } from './trial';
 import { T, type CrestId } from '../tuning';
 import { dist } from '../combat/shapes';
 
-// 養成：紋章、附魔、三維門檻在戰鬥中的效果。
+// 養成：紋章、附魔、被動技能在戰鬥中的效果。
 
 const inp = (p: Partial<PlayerInput> = {}): PlayerInput => ({ ...NO_INPUT, ...p });
 const once = (p: Partial<PlayerInput>) => {
@@ -17,12 +17,12 @@ const once = (p: Partial<PlayerInput>) => {
 function run(world: SimWorld, seconds: number, input: () => PlayerInput = () => NO_INPUT): void {
   for (let i = 0; i < Math.round(seconds / SIM_DT); i++) world.step(SIM_DT, input);
 }
-function build(l: { crest?: CrestId; enchant?: Loadout['enchant']; points?: Partial<Loadout['points']> } = {}) {
+function build(l: { crest?: CrestId; enchant?: Loadout['enchant']; talents?: Loadout['talents'] } = {}) {
   const world = new SimWorld(3);
   const p = world.addPlayer('p1');
   world.lumiOf(p).setForm(1, true); // 癒之型：不會自己攻擊，測起來乾淨
   const free = [l.crest && l.crest !== 'whirl' ? l.crest : null, null, null, null];
-  p.setLoadout({ hands: defaultHands(0), free, enchant: l.enchant ?? null, points: { edge: 0, grit: 0, star: 0, ...l.points } });
+  p.setLoadout({ hands: defaultHands(0), free, enchant: l.enchant ?? null, level:30, talents:l.talents });
   p.reset(0, 0);
   const seen: { name: EventName; e: any }[] = [];
   const watch = (...names: EventName[]) => names.forEach((n) => world.bus.on(n, (e: EventMap[EventName]) => seen.push({ name: n, e })));
@@ -269,16 +269,9 @@ describe('enchants', () => {
   });
 });
 
-describe('stat tiers', () => {
-  it('鋒 raises damage; at 5 charged heavies send out a shockwave, at 10 broken enemies take crits', () => {
-    const b = build({ points: { edge: 5 } });
-    const far = b.world.addDummy(0, -5.2, false);
-    b.world.addDummy(0, -1.8, false);
-    b.watch('hit');
-    heavy(b, 0.6);
-    expect(b.of('hit').some((e) => e.target === far.id && e.source === 'effect')).toBe(true);
-
-    const c = build({ points: { edge: 10 } });
+describe('被動技能', () => {
+  it('破甲重擊滿級對星碎敵人有機率暴擊', () => {
+    const c = build({ talents:{vigor:1,focus:1,crush:3} });
     const d = c.world.addDummy(0, -1.6, false);
     c.watch('hit');
     let i = 0;
@@ -293,32 +286,32 @@ describe('stat tiers', () => {
     expect(rate).toBeLessThan(0.5);
   });
 
-  it('韌 raises HP; at 5 perfect dodges heal, at 10 hitstun can be dodged out of', () => {
-    const b = build({ points: { grit: 5 } });
-    expect(b.p.maxHp).toBe(120);
-    expect(b.p.hp).toBe(120);
+  it('敏銳直覺完閃回血與輕盈步伐受身', () => {
+    const b = build({ talents: { sense: 3 } });
+    expect(b.p.maxHp).toBe(100);
+    expect(b.p.hp).toBe(100);
     b.p.hp = 50;
     run(b.world, 0.05, once({ dodge: true }));
     hitMe(b);
     expect(b.p.hp).toBe(62);
 
-    for (const [grit, state] of [[9, 'hurt'], [10, 'dodge']] as const) {
-      const c = build({ points: { grit } });
+    for (const [stride, state] of [[2, 'hurt'], [3, 'dodge']] as const) {
+      const c = build({ talents: { stride } });
       hitMe(c);
       run(c.world, 0.2, () => inp({ dodge: true }));
       expect(c.p.state).toBe(state);
     }
   });
 
-  it('星 shortens cooldowns; at 5 Lumi switches sooner, at 10 two link skills can be stored', () => {
-    const b = build({ crest: 'smash', points: { star: 10 } });
-    expect(b.p.crest.cooldownMax('smash')).toBeCloseTo(7.2);
+  it('乘風追擊縮短露米冷卻，靜心儲存兩次聯攜', () => {
+    const b = build({ crest: 'smash', talents: {stride:1,haste:1,chain:1,chase:3,sense:1,backstab:1,counter:1,calm:3} });
+    expect(b.p.crest.cooldownMax('smash')).toBeCloseTo(9);
     const lumi = b.world.lumiOf(b.p);
     lumi.setForm(0);
     expect(lumi.switchCd).toBe(5);
     b.p.gainResonance(999);
     expect(b.p.resonance).toBe(200);
-    b.p.setLoadout({ hands: defaultHands(0), free: [null, null, null, null], enchant: null, points: { edge: 0, grit: 0, star: 0 } });
+    b.p.setLoadout({ hands: defaultHands(0), free: [null, null, null, null], enchant: null, level:1 });
     expect(b.p.resonance).toBe(100);
   });
 });

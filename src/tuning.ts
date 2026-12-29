@@ -156,7 +156,6 @@ const linkHit = (p: Partial<LinkHitDef> & Pick<LinkHitDef, 'at' | 'damage'>): Li
 export type CrestId = 'smash' | 'whirl' | 'dash' | 'guard' | 'starRush' | 'windmill'
   | 'wave' | 'leap' | 'gather' | 'starfall' | 'swallow' | 'uppercut';
 export type EnchantId = 'fire' | 'ice' | 'thunder';
-export type StatId = 'edge' | 'grit' | 'star';
 
 /** 武技紋章的一次判定（以緹婭為中心、朝向前方 offset 的圓形範圍） */
 export interface CrestHitDef {
@@ -170,7 +169,7 @@ export interface CrestHitDef {
   knockback: number;
 }
 
-/** 武技紋章；數值不受武器倍率影響，只受三維影響 */
+/** 武技紋章；數值不受武器倍率影響，套用配置的常駐加成 */
 export interface CrestDef {
   id: CrestId;
   name: string;
@@ -624,19 +623,9 @@ export const T = {
     thunder: { window: 5, damage: 40, stagger: 40, radius: 2.2, linkDamage: 30 },
   },
 
-  stats: {
-    edge: { damage: 0.02, stagger: 0.015, shockDamage: 10, shockStagger: 12, shockRadius: 3.4, critChance: 0.3, critMul: 1.5 },
-    grit: { hp: 4, window: 0.004, dodgeHeal: 12, techInvuln: 0.4 },
-    star: { cooldown: 0.02, resonance: 0.03, lumiCut: 3, linkStock: 2 },
-  },
+  passives: { critChance: 0.3, critMul: 1.5, dodgeHeal: 12, techInvuln: 0.4, lumiCut: 3 },
 
   growth: {
-    startPoints: 5,
-    maxPoints: 20,
-    dustPerPoint: 20,
-    statMax: 10,
-    /** 質變門檻 */
-    tiers: [5, 10],
     /** 解鎖一個紋章需要的齒輪核心 */
     gearsPerCrest: 1,
   },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { newSave } from './profile';
-import { cancelDiscovery, commitDiscovery, loadSave, writeSave } from './save';
+import { newSave, gainExperience, Profile } from './profile';
+import { loadoutStats, attackPreview } from './build';
+import { commitKills, commitMilestone, cancelDiscovery, commitDiscovery, loadSave, writeSave } from './save';
 
 const key = 'starbreeze-tales.save';
 function storage(text?: string) {
@@ -34,12 +35,12 @@ const v2 = {
   forest: ['mushroom', 'arch', 'crystal', 'shrine'], frost: ['dusk', 'snow', 'dawn', 'shrine'],
 };
 
-describe('v3 存檔轉換', () => {
+describe('v4 存檔轉換', () => {
   it('v1 備份含空白及未知欄位，保留主手，每次重載都只退一次核心', () => {
     const { files, store } = storage(v1);
     const { data } = loadSave(store);
     expect(files.get(key + '.v1')).toBe(v1);
-    expect(data).toMatchObject({ v: 3, legacyCharacter: true, legacyShrinePending: true, xp: 0, dust: 20, gears: 3 });
+    expect(data).toMatchObject({ v: 4, legacyCharacter: true, legacyShrinePending: true, experience: 500, dust: 20, gears: 3 });
     expect(data.presets.map(p => p.hands[0].weapon)).toEqual([2, 2, 2]);
     expect(JSON.parse(files.get(key)!)).toEqual(data);
     expect(loadSave(store).data).toEqual(data);
@@ -51,7 +52,7 @@ describe('v3 存檔轉換', () => {
     const { files, store } = storage(text);
     const { data } = loadSave(store);
     expect(files.get(key + '.v2')).toBe(text);
-    expect(data).toMatchObject({ ...v2, v: 3, legacyCharacter: true, legacyShrinePending: false, xp: 0 });
+    expect(data).toMatchObject({ ...v2, presets: v2.presets.map(({points,...p})=>({...p,level:9})), v: 4, legacyCharacter: true, legacyShrinePending: false, experience: 800 });
     expect(data.crests).toContain('windmill');
     expect(commitDiscovery(data, 'forest', 'shrine', store)).toEqual({ ok: true, discovered: false, xp: 0, dust: 0 });
     expect(commitDiscovery(data, 'frost', 'shrine', store)).toEqual({ ok: true, discovered: false, xp: 0, dust: 0 });
@@ -67,12 +68,12 @@ describe('v3 存檔轉換', () => {
     expect(writeSave(data, store)).toBe(false);
     expect(commitDiscovery(data, 'forest', 'arch', store)).toEqual({ ok: false });
     expect(files.get(key)).toBe(v1);
-    expect(loadSave(store).data).toMatchObject({ v: 3, gears: 3 });
+    expect(loadSave(store).data).toMatchObject({ v: 4, gears: 3 });
     expect(files.get(key + '.v1')).toBe(v1);
     expect(files.size).toBe(2);
   });
 
-  it.each([['{bad', 'broken'], ['{"v":4}', 'unknown']])('不覆寫 %s，備份失敗亦鎖寫', (text, expected) => {
+  it.each([['{bad', 'broken'], ['{"v":5}', 'unknown']])('不覆寫 %s，備份失敗亦鎖寫', (text, expected) => {
     const { files, store, blocked } = storage(text);
     blocked.add(key + '.broken');
     const { data, status } = loadSave(store);
@@ -107,7 +108,7 @@ describe('到訪地標', () => {
     }
     const { data } = loadSave(store);
     expect(data).toMatchObject({
-      legacyCharacter: false, legacyShrinePending: false, xp: 40, dust: 0,
+      legacyCharacter: false, legacyShrinePending: false, experience: 40, dust: 0,
       forest: ['shrine', 'arch', 'crystal', 'mushroom'],
     });
     expect(commitDiscovery(data, 'forest', 'shrine', store)).toMatchObject({ xp: 0, dust: 0 });
@@ -121,9 +122,9 @@ describe('到訪地標', () => {
     expect(commitDiscovery(data, 'forest', 'shrine', store)).toMatchObject({ dust: 0, xp: 10 });
     for (const id of ['mushroom', 'crystal'] as const) commitDiscovery(data, 'forest', id, store);
     const saved = loadSave(store).data;
-    expect(saved).toMatchObject({ xp: 30, dust: 0, legacyShrinePending: true });
+    expect(saved).toMatchObject({ experience: 430, dust: 0, legacyShrinePending: true });
     expect(commitDiscovery(saved, 'forest', 'shrine', store)).toEqual({ ok: true, discovered: false, xp: 0, dust: 20 });
-    expect(loadSave(store).data).toMatchObject({ xp: 30, dust: 20, legacyShrinePending: false });
+    expect(loadSave(store).data).toMatchObject({ experience: 430, dust: 20, legacyShrinePending: false });
   });
 
   it('寫入失敗不發布地標與獎勵，其他寫入被阻擋，重試成功後重送不再發獎', () => {
@@ -141,7 +142,7 @@ describe('到訪地標', () => {
     const saved = loadSave(store).data;
     expect(saved).toEqual(data);
     expect(commitDiscovery(saved, 'forest', 'shrine', store)).toMatchObject({ discovered: false, xp: 0, dust: 0 });
-    expect(loadSave(store).data).toMatchObject({ dust: 20, xp: 10, legacyShrinePending: false });
+    expect(loadSave(store).data).toMatchObject({ dust: 20, experience: 410, legacyShrinePending: false });
   });
 
   it('放棄未保存的到訪後恢復寫入，群島仍需三座風鈴，兩圖獎勵互相獨立', () => {
@@ -156,6 +157,67 @@ describe('到訪地標', () => {
     for (const id of ['dusk', 'snow', 'dawn', 'shrine'] as const) {
       expect(commitDiscovery(data, 'frost', id, store)).toMatchObject({ ok: true, xp: 0, dust: id === 'shrine' ? 20 : 0 });
     }
-    expect(loadSave(store).data).toMatchObject({ forest: [], frost: v2.frost, legacyShrinePending: true, xp: 0, dust: 40 });
+    expect(loadSave(store).data).toMatchObject({ forest: [], frost: v2.frost, legacyShrinePending: true, experience: 500, dust: 40 });
+  });
+});
+describe('P7 等級與轉換',()=>{
+  it.each([true,false])('v3 原角色 %s 只折算一次，保留三套合法節點、待啟用資源和首勝',legacyCharacter=>{
+    const raw = {...newSave(),v:3,legacyCharacter,dust:80,xp:235,forestWins:['normal/guardian'],
+      pendingDust:200,pendingMaterials:8,presets:v2.presets.map(p=>({...p,talents:{vigor:2,invalid:1,quake:1}}))};
+    const text=JSON.stringify(raw);
+    const {files,store}=storage(text);
+    const result=loadSave(store);
+    expect(result.migratedFrom).toBe(3);
+    expect(files.get(key+'.v3')).toBe(text);
+    const p=new Profile(result.data);
+    expect(p.level).toBe(legacyCharacter ? 11 : 3);
+    expect(p.data).toMatchObject({v:4,experience:legacyCharacter?1035:235,pendingDust:200,pendingMaterials:8,forestWins:['normal/guardian']});
+    expect(p.data).not.toHaveProperty('xp');
+    for (const preset of p.data.presets) {
+      expect(preset).not.toHaveProperty('points');
+      expect(preset.talents).toEqual({vigor:2});
+      expect(preset.level).toBe(p.level);
+    }
+    p.addReward(1000,0);
+    expect(writeSave(p.data,store)).toBe(true);
+    expect(loadSave(store).data).toEqual(p.data);
+    expect(loadSave(store).migratedFrom).toBeUndefined();
+  });
+
+  it('v3 備份失敗時不寫入轉換結果，解鎖後再讀可完成',()=>{
+    const text=JSON.stringify({...newSave(),v:3,xp:90});
+    const {store,files,blocked}=storage(text);
+    blocked.add(key+'.v3');
+    const result=loadSave(store);
+    expect(result.status).toBe('migrationFailed');
+    expect(commitKills(result.data,10,store)).toBe(false);
+    expect(files.get(key)).toBe(text);
+    blocked.clear();
+    const p=new Profile(loadSave(store).data);
+    expect(p.level).toBe(1);
+    expect(commitKills(p.data,5,store)).toBe(true);
+    expect(p.level).toBe(2);
+    expect(loadSave(store).data.presets.every(l=>l.level===2)).toBe(true);
+  });
+
+  it('三難度保底 900＋1000＋1000 到達 Lv.30，升級不改面板和招式',()=>{
+    const {store}=storage();
+    const p=new Profile(loadSave(store).data);
+    const stats=loadoutStats(p.loadout);
+    const preview=attackPreview(p.loadout);
+    for (const level of ['normal','hard','nightmare'] as const) {
+      const wins=['silverfang','mother','sentinel','parasol','golem'].map(id=>level+'/'+id);
+      expect(commitKills(p.data,5,store,wins)).toBe(true);
+      expect(commitMilestone(p.data,level,'guardian',store)).toBe(true);
+      // P8 的五箱經驗試算，不消耗實際箱位。
+      Object.assign(p.data,gainExperience(p.data,5*40));
+      expect(p.data.experience).toBe({normal:900,hard:1900,nightmare:2900}[level]);
+    }
+    expect(p.level).toBe(30);
+    expect(p.available).toBe(30);
+    expect(loadoutStats(p.loadout)).toEqual(stats);
+    expect(attackPreview(p.loadout)).toEqual(preview);
+    expect(commitKills(p.data,1,store)).toBe(true);
+    expect(new Profile(loadSave(store).data).available).toBe(30);
   });
 });

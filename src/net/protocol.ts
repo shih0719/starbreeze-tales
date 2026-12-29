@@ -1,8 +1,8 @@
-import { validTree } from '../progress/talents';
+import { maxTalents, validTree } from '../progress/talents';
 import { equipmentRules, validEquipment } from '../progress/equipment';
 import { smithRules, validTreasure } from '../progress/smith';
 import { T } from '../tuning';
-import { CREST_IDS, ENCHANT_IDS, pointsUsed, type Hand, type Loadout } from '../progress/build';
+import { CREST_IDS, ENCHANT_IDS, type Hand, type Loadout } from '../progress/build';
 import { also, int, list, nullable, num, obj, oneOf, pair, str, type Check } from './check';
 import { eventCheck, type NetEvent } from './events';
 import { actCheck, playerCheck, resultCheck, worldCheck } from './snapCheck';
@@ -12,7 +12,7 @@ import type { TrialResult } from '../sim/trial';
 // 房主與訪客之間的訊息格式。訊息是 JSON 文字，收到後一律先經過 decode 檢查。
 
 /** 訊息格式有不相容的改動時加 1 */
-export const PROTOCOL = 13;
+export const PROTOCOL = 14;
 
 /** 協定支援的人數上限（p1 固定是房主） */
 export const SLOTS = ['p1', 'p2', 'p3', 'p4'] as const;
@@ -84,13 +84,13 @@ export const loadoutCheck: Check<Loadout> = also(
     hands: pair(handCheck),
     free: list(nullable(oneOf(...CREST_IDS)), T.weapons.length),
     enchant: nullable(oneOf(...ENCHANT_IDS)),
-    points: obj({ edge: int(0, T.growth.statMax), grit: int(0, T.growth.statMax), star: int(0, T.growth.statMax) }),
+    level: int(1, maxTalents),
   }),
   (l: Loadout) => l.hands[0].weapon !== l.hands[1].weapon &&
     l.free.length === T.weapons.length && l.free.every((c, i) => c !== T.weapons[i].crest) &&
     (l.equipment === undefined || validEquipment(l.equipment)) &&
     (l.relic === undefined || (validTreasure(l.relic) && l.relic.kind === 'relic' && l.hands.every(h => h.forged?.id !== l.relic!.id))) &&
-    (l.talents === undefined || validTree(l.talents)) && pointsUsed(l) <= T.growth.maxPoints,
+    (l.talents === undefined || validTree(l.talents, l.level)) && !Object.hasOwn(l, 'points'),
 );
 
 const slot = oneOf(...SLOTS);
