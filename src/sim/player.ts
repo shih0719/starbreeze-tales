@@ -209,6 +209,8 @@ export class PlayerSim implements Targetable {
     this.crest.reset();
     this.combatT = 0;
     this.rescueCd = this.boostT = 0;
+    this.dodgeCd = 0;
+    this.knockVel.set(0,0,0);
     this.hurtInvulnT = 0;
     this.hitstop = 0;
     this.enter('idle');

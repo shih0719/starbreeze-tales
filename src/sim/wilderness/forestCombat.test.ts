@@ -131,7 +131,7 @@ describe('蕨光之森狩獵', () => {
     expect(strikes.length).toBeGreaterThan(0);
   });
 
-  it('精靈保護同伴並在訓練場半徑之外射出魔法，死亡撤退無殘留', () => {
+  it('精靈保護同伴並在訓練場半徑之外射出魔法，倒下復活後可主動撤退', () => {
     const { world, player, steps } = start();
     world.placePlayers(25, -21);
     steps(5);
@@ -146,6 +146,10 @@ describe('蕨光之森狩獵', () => {
     world.lumiOf(player).setForm(1, true);
     expect(player.receiveEnemyHit(9999, {x: 20,z: -24})).toBe('hit');
     steps(1);
+    expect(world.mode).toBe('forest');
+    expect(world.forest.revives).toBe(2);
+    expect(dist(player.pos,TRAILHEAD)).toBe(0);
+    world.returnToTraining();
     expect(world.mode).toBe('training');
     expect(world.projectiles).toHaveLength(0);
     expect(world.forest.roster).toHaveLength(0);

@@ -323,6 +323,10 @@ export function attachPresentation(d: PresentationDeps): () => void {
   );
 
   unsubs.push(
+    bus.on('forestRecovery', ({kind,remaining}) => {
+      hud.banner(kind === 'supply' ? '石碑已啟動・生命與藥水已補滿' : '已復活・剩餘 ' + remaining + ' 次', 'link');
+      if (kind === 'revive') sfx.heal();
+    }),
     bus.on('forestProgress', ({ awakened, gained, victory }) => {
       const messages = [];
       if (victory) messages.push('擊敗' + victory + '・戰績已保存');

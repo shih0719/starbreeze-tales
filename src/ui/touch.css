@@ -66,6 +66,8 @@ body.mobile {
   font-size: 12px; padding: 4px 0; border: 0; box-shadow: none; transform: none; white-space: nowrap;
 }
 #utility .bar { margin: 3px 2px 0; height: 5px; border-width: 1px; }
+#utility #touch-potion { background: #97efb9; }
+.mobile #forest-supplies { font-size: 11px; }
 #utility #touch-rescue { background: #97efb9; }
 #actions {
   position: absolute; right: 0; bottom: 0;

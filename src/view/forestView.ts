@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Vec2 } from '../combat/shapes';
 import { glowTexture } from '../render/toon';
 import { bosses, threshold } from '../sim/wilderness/roster';
-import { TREE_COURT, FOREST, MAPS, type Exploration, type ForestSim, type SiteId, type Site } from '../sim/forest';
+import { STONE, TREE_COURT, FOREST, MAPS, type Exploration, type ForestSim, type SiteId, type Site } from '../sim/forest';
 import { buildForest, paintForest } from '../world/forest';
 import { loadLandmarks } from '../world/forestLandmarks';
 import { buildForestProps } from '../world/forestProps';
@@ -56,6 +56,11 @@ export class ForestView {
   private seals: THREE.Object3D[] = [];
   private readonly boundary = new THREE.Mesh(new THREE.RingGeometry(.975,1,96).rotateX(-Math.PI/2),
     new THREE.MeshBasicMaterial({color:0xffd471,transparent:true,opacity:.86}));
+  private readonly supplies = document.getElementById('forest-supplies')!;
+  private readonly pickups = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.29,1),
+    new THREE.MeshBasicMaterial({color:0x72ffab}),64);
+  private readonly stoneRing = new THREE.Mesh(new THREE.RingGeometry(1.14,1.28,48).rotateX(-Math.PI/2),
+    new THREE.MeshBasicMaterial({color:0x86ffe2}));
   private readonly fields: ReturnType<typeof fieldMarker>[] = [];
   private readonly props?: ReturnType<typeof buildForestProps>;
   private t = 0;
@@ -94,7 +99,9 @@ export class ForestView {
   private build(): void {
     buildForest(this.group);
     this.seals = this.group.children.filter(c => c.name === 'caveSeal');
-    this.group.add(this.boundary);
+    this.pickups.frustumCulled = false;
+    this.stoneRing.position.set(STONE.x,.08,STONE.z);
+    this.group.add(this.boundary,this.pickups,this.stoneRing);
     const rand = rng(84);
     const vertices = [];
     for (let i = 0; i < 2400; i++) vertices.push((rand() * 2 - 1) * FOREST.r, 0.4 + rand() * 2.6, (rand() * 2 - 1) * FOREST.r);
@@ -138,6 +145,19 @@ export class ForestView {
     this.fireflies.position.set(Math.sin(this.t * 0.53), 0.32 * Math.sin(this.t), Math.cos(this.t * 0.47));
     const { ready, found } = this.sim;
     const frost = this.kind === 'frost';
+    this.supplies.hidden = frost;
+    if (!frost) {
+      const label = '藥水 ' + this.sim.potions + '（1／↓）　復活 ' + this.sim.revives + '　' + (this.sim.checkpoint ? '石碑' : '入口');
+      if (label !== this.supplies.textContent) this.supplies.textContent = label;
+      this.stoneRing.material.color.setHex(this.sim.checkpoint ? 0x64ffae : 0xffdc78);
+      this.pickups.count = this.sim.orbs.length;
+      const matrix = new THREE.Matrix4();
+      this.sim.orbs.forEach(({x,z},i) => {
+        matrix.makeRotationY(this.t*2).setPosition(x,.57+.12*Math.sin(3*this.t+i),z);
+        this.pickups.setMatrixAt(i,matrix);
+      });
+      this.pickups.instanceMatrix.needsUpdate = true;
+    }
     while (this.fields.length < this.sim.fields.length) {
       const marker = fieldMarker();
       this.group.add(marker.group);
@@ -169,7 +189,7 @@ export class ForestView {
     const target = this.sim.interactionTarget;
     if (target) {
       const altar = this.sim.activeBlessings.length === 3 && !this.sim.caveUnlocked ? '星光共鳴・解封洞穴' : '祭壇・查看祝福';
-      goal = (target === '祭壇' ? altar : '挑戰' + bosses[target]) + '（E／RB／互動）';
+      goal = (target === '石碑' ? '啟動石碑・補滿生命與藥水' : target === '祭壇' ? altar : '挑戰' + bosses[target]) + '（E／RB／互動）';
     }
     const nearby = this.sim.roster.filter(m => !m.home.major && m.alive && Math.hypot(m.pos.x-player.x, m.pos.z-player.z) < 11);
     const post = nearby.find(m => m.home.post)?.home.post;

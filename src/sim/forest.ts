@@ -5,7 +5,7 @@ import { dist, type Vec2 } from '../combat/shapes';
 import { clampCircle, inCircle, type Circle } from './trialMap';
 import type { SimWorld } from './world';
 import { ForestMob, type Field } from './wilderness/forestMob';
-import { ROSTER, roll, threshold, weight, minis, elites, type Difficulty, SAFE_TRAIL_Z } from './wilderness/roster';
+import { ROSTER, stream, roll, threshold, weight, minis, elites, type Difficulty, SAFE_TRAIL_Z } from './wilderness/roster';
 
 // 北方為 -Z，單位為公尺。道路、地標與障礙同時供模擬與地圖繪製使用。
 export const FOREST: Circle = { x: 0, z: 0, r: 53 };
@@ -95,6 +95,8 @@ export const PILLARS = [-1, 1].map((sign) => ({ x: SITES.arch.x + sign * 2.5, z:
 export const FOXES = [-1, 1].map((sign) => ({ x: SITES.arch.x + sign * 5.6, z: SITES.arch.z - 3.8, r: 1.35 }));
 export const CAPS = [-3, 0, 3].map((dz) => ({ x: SITES.mushroom.x - 3.6, z: SITES.mushroom.z + dz, r: 1.38 }));
 export const GEMS = [-3, 0, 3].map((dz) => ({ x: SITES.crystal.x + 3.6, z: SITES.crystal.z + dz, r: 1.38 }));
+// 石碑東側落點位於碰撞圈外，與祭壇中心分開。
+export const CHECKPOINT = { x: STONE.x + STONE.r + .55, z: STONE.z };
 const obstacles = [...GROVES, ...POOLS, ...PILLARS, ...FOXES, ...CAPS, ...GEMS, ...RUINS, STONE];
 
 function confineCave(p: Vec2, unlocked: boolean): void {
@@ -180,6 +182,17 @@ class WildernessRun {
   attempt = 0;
   pendingResult?: Major | 'cave';
   private outside: ForestMob[] = [];
+  potions = 3;
+  revives = 3;
+  checkpoint = false;
+  readonly orbs: Vec2[] = [];
+
+  dropOrb(mob: ForestMob) {
+    if (stream(this.seed, 'orb/' + mob.home.id)() < .2) {
+      this.orbs.push({x:mob.pos.x,z:mob.pos.z});
+    }
+  }
+
   score = 0;
   readonly blessings = new Set<Blessing>();
   readonly pending: ForestMob[] = [];
@@ -189,6 +202,7 @@ class WildernessRun {
     const gained: string[] = [];
     for (const mob of this.pending) {
       this.score += weight(mob.home);
+      this.dropOrb(mob);
       const id = mob.home.mini ?? mob.home.elite;
       if (id === 'sentinel' || id === 'parasol' || id === 'golem') {
         this.blessings.add(id);
@@ -236,7 +250,8 @@ class WildernessRun {
 
   finish(victory:boolean) {
     if (!this.battle) return;
-    if (!victory) {
+    if (victory) this.dropOrb(this.battle);
+    else {
       const home = this.battle.home;
       this.roster[this.roster.indexOf(this.battle)] = new ForestMob(this.world,home,this.battle.affixes,this.seed);
     }
@@ -314,9 +329,44 @@ export class ForestSim {
     else this.map.confine(p);
   }
 
+  get potions() { return this.run?.potions ?? 0; }
+  get revives() { return this.run?.revives ?? 0; }
+  get checkpoint() { return !!this.run?.checkpoint; }
+  get orbs(): readonly Vec2[] { return this.battle ? [] : this.run?.orbs ?? []; }
+
+  private heal(fraction:number) {
+    const p = this.world.players[0];
+    const amount = p.heal(p.maxHp * fraction);
+    if (amount > 0) this.world.bus.emit('heal',{actor:p.id,x:p.pos.x,z:p.pos.z,amount});
+  }
+
+  drink() {
+    const p = this.world.players[0];
+    if (!this.run || this.saveBlocked || !this.potions || !p.alive || p.hp >= p.maxHp) return false;
+    this.run.potions--;
+    this.heal(.4);
+    return true;
+  }
+
+  resolveDown() {
+    const run = this.run;
+    if (!run || this.saveBlocked || this.world.players[0].alive) return;
+    if (!run.revives) {
+      this.world.returnToTraining();
+      return;
+    }
+    run.revives--;
+    this.frostTime = 0;
+    const spawn = run.checkpoint ? CHECKPOINT : TRAILHEAD;
+    this.world.placePlayers(spawn.x,spawn.z);
+    this.world.players[0].hurtInvulnT = 2;
+    this.world.bus.emit('forestRecovery',{kind:'revive',remaining:run.revives});
+  }
+
   get interactionTarget() {
     const p = this.world.players[0];
     if (!this.run || this.saveBlocked || !p.alive || this.battle || p.state === 'link' || p.state === 'skill') return null;
+    if (!this.checkpoint && dist(p.pos,STONE) <= 2.4) return '石碑';
     if (inCircle(p.pos,SITES.shrine)) return '祭壇';
     const id = this.awakened && inCircle(p.pos,TREE_COURT) ? 'guardian'
       : this.caveUnlocked && inCircle(p.pos,CAVE) ? 'fenris' : null;
@@ -325,6 +375,13 @@ export class ForestSim {
 
   interact(expected = this.interactionTarget) {
     if (!expected || expected !== this.interactionTarget || !this.run) return;
+    if (expected === '石碑') {
+      this.run.checkpoint = true;
+      this.run.potions = 3;
+      this.heal(1);
+      this.world.bus.emit('forestRecovery',{kind:'supply',remaining:this.revives});
+      return;
+    }
     if (expected !== '祭壇') return this.run.begin(expected);
     const missing = blessingIds.filter(id => !this.run?.blessings.has(id)).map(id => blessings[id].source);
     if (!missing.length && !this.caveUnlocked) {
@@ -418,6 +475,12 @@ export class ForestSim {
       this.run.update(p.pos);
       if (this.savingKills) this.commitVisit();
       if (this.saveBlocked || !p.alive) return;
+      const orbs = this.run.orbs;
+      for (let i=orbs.length-1;i>=0 && p.hp<p.maxHp;i--) {
+        if (dist(p.pos,orbs[i]) > 1.4) continue;
+        orbs.splice(i,1);
+        this.heal(.1);
+      }
     }
     const { sites, targets } = this.map;
     const candidates: readonly SiteId[] = this.ready ? ['shrine'] : targets;

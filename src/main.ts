@@ -401,7 +401,7 @@ function toggleForest(kind: Exploration): void {
     (wins.includes(level+'/guardian') ? '已通關' : unlocked(wins,level) ? '未通關' : '未開放')).join('　');
   menu.show({
     title: MAPS.forest.name,
-    body: `探索度　${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>${status}<br><br>討伐達 19 點可到北方樹庭挑戰守護者。勝利開放下一難度。<br>倒下會撤回訓練場，已保存的探索與經驗保留。`,
+    body: `探索度　${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>${status}<br><br>討伐達 19 點可到北方樹庭挑戰守護者。勝利開放下一難度。<br>每趟可復活 3 次，第四次倒下撤退。中央石碑能補滿生命與藥水一次。`,
     items: [
       ...levels.filter(level => unlocked(wins,level)).map(level => ({
         label:difficulties[level] + '・進入森林', run:() => { if (canExplore()) void enterMap(kind,level); },
@@ -448,7 +448,7 @@ function pauseForest(): void {
   menu.show({
     title: world.forest.map.name,
     body: world.forest.kind === 'frost' ? '沿橋敲響三座風鈴，再到北島祭壇。探索進度會自動保存。'
-      : `${difficulties[world.forest.difficulty]}　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>本趟擊殺 ${world.forest.kills}　累計經驗 ${profile.data.xp}<br>本趟祝福 ${world.forest.activeBlessings.join("、") || "無"}<br>本難度具名首勝 ${profile.data.forestWins.filter(id => id.startsWith(world.forest.difficulty + "/")).length}／7　待啟用星塵 ${profile.data.pendingDust}、素材 ${profile.data.pendingMaterials}${legacy}`,
+      : `${difficulties[world.forest.difficulty]}　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>本趟擊殺 ${world.forest.kills}　累計經驗 ${profile.data.xp}<br>藥水 ${world.forest.potions}／3　復活 ${world.forest.revives}／3　復活點 ${world.forest.checkpoint ? "中央石碑" : "南側入口"}<br>本趟祝福 ${world.forest.activeBlessings.join("、") || "無"}<br>本難度具名首勝 ${profile.data.forestWins.filter(id => id.startsWith(world.forest.difficulty + "/")).length}／7　待啟用星塵 ${profile.data.pendingDust}、素材 ${profile.data.pendingMaterials}${legacy}`,
     items: [{ label: '繼續探索', run: () => {} }, { label: '回到訓練場', run: resetAll }],
     back: true,
   });
@@ -635,8 +635,7 @@ function resetAll(): void {
   loop.reset();
   fx.clear();
   hud.resetCombo();
-  world.startTraining();
-  world.placePlayers(0, 4);
+  world.returnToTraining();
 }
 
 player.setLoadout(profile.loadout);
@@ -974,6 +973,7 @@ function frame(): void {
     if (input.sampleMenu().back) appearance.close();
   } else if (camp.open) camp.update(input.sampleMenu(), document.hidden ? 0 : realDt);
   else if (menu.open) menu.update(realDt, input.sampleMenu());
+  const potion = world.mode === 'forest' && input.consumePotion();
   if (input.consumeCamp() && !paused) {
     if (world.forest.active) hud.banner('請回訓練場調整配置', 'info');
     else if (world.trial.active) hud.banner('試煉中不能調整配置', 'info');
@@ -1009,6 +1009,7 @@ function frame(): void {
   // 邏輯：固定 60Hz；子彈時間透過縮短餵進去的時間達成
   const session = lobby.session;
   const covered = paused || panelOpen();
+  if (potion && !covered && !loadingMap) world.forest.drink();
   const frozen = covered && !coop();
   if (covered) input.sampleMenu(); // 丟掉選單開著時的按鍵
   // 房間裡只有自己而且暫停時，仍要推進連線（等待回應的倒數等）
@@ -1026,7 +1027,7 @@ function frame(): void {
     time.reset();
     fx.clear();
     hud.resetCombo();
-    hud.banner('倒下了，已回到訓練場', 'info');
+    hud.banner('復活次數用盡，已回到訓練場', 'info');
   }
   if (world.forest.saveBlocked && !menu.open) retryDiscovery();
   // 只推進連線而世界停住時，畫面固定在最後的位置

@@ -27,6 +27,7 @@ export class TouchControls {
   private readonly travel = el('travel') as HTMLDialogElement;
   private readonly stick = el('stick');
   private readonly knob = this.stick.querySelector('i')!;
+  private readonly potion = el('touch-potion');
   private readonly interact = el('touch-interact');
   private readonly rescue = el('touch-rescue');
   private readonly held = new Map<HTMLElement, number>();
@@ -41,7 +42,7 @@ export class TouchControls {
     el('touch-swap').append(el('weapon-alt'));
     el('actions').append(el('skills'));
     el('player-panel').append(el('enchant'));
-    for (const action of ['attack', 'heavy', 'dodge', 'link', 'swap', 'lumi', 'rescue', 'interact'] as const) {
+    for (const action of ['attack', 'heavy', 'dodge', 'link', 'swap', 'lumi', 'rescue', 'interact', 'potion'] as const) {
       this.bindButton(el('touch-' + action), action);
     }
     el('skills').querySelectorAll<HTMLElement>('.slot').forEach((slot, i) => {
@@ -188,6 +189,9 @@ export class TouchControls {
     }
     const label = this.world.trial.active || this.world.forest.active ? '暫停' : '選單';
     if (this.menu.textContent !== label) this.menu.textContent = label;
+    this.potion.hidden = this.world.mode !== 'forest';
+    const count = '藥水 ' + this.world.forest.potions;
+    if (this.potion.textContent !== count) this.potion.textContent = count;
     this.interact.hidden = !this.world.forest.interactionTarget;
     if (this.rescue.hidden === canRescue) this.rescue.hidden = !canRescue;
   }

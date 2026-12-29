@@ -179,6 +179,11 @@ export class SimWorld {
     this.bus.emit('warp', { x, z });
   }
 
+  returnToTraining(): void {
+    this.startTraining();
+    this.placePlayers(0,4);
+  }
+
   /** 離開試煉，玩家回到訓練場 */
   leaveTrial(): void {
     if (!this.trial.active) return;
@@ -306,10 +311,7 @@ export class SimWorld {
     this.waves.update(dt);
     this.trial.update(dt);
     this.forest.update(dt);
-    if (this.mode === 'forest' && !this.forest.saveBlocked && !this.players[0].alive) {
-      this.startTraining();
-      this.placePlayers(0, 4);
-    }
+    this.forest.resolveDown();
   }
 
   /** 訪客端：敵人與場地照房主的快照，只判定自己有沒有被移動中的攻擊碰到 */

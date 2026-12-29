@@ -47,6 +47,28 @@ it('森林互動只消費一次，與試煉及選單輸入分開', () => {
   expect(input.consumeTrial()).toBeNull();
 });
 
+it('喝藥只消費一次，方向鍵下不開營地，選單期間丟棄按鍵', () => {
+  const input = controls();
+  const buttons = Array.from({length:14},(_,i)=>({pressed:i===13}));
+  vi.stubGlobal('navigator',{getGamepads:()=>[{axes:[0,0,0,0],buttons}]});
+  input.poll();
+  expect(input.consumePotion()).toBe(true);
+  expect(input.consumeCamp()).toBe(false);
+  input.poll();
+  expect(input.consumePotion()).toBe(false);
+  for (const key of ['HTMLInputElement','HTMLTextAreaElement','HTMLSelectElement']) vi.stubGlobal(key,class {});
+  window.dispatchEvent(Object.assign(new Event('keydown'),{code:'Digit1'}));
+  expect(input.consumePotion()).toBe(true);
+  expect(input.consumePotion()).toBe(false);
+  input.touchButton('potion',true);
+  input.touchButton('potion',false);
+  expect(input.consumePotion()).toBe(true);
+  input.touchButton('potion',true);
+  input.sampleMenu();
+  expect(input.consumePotion()).toBe(false);
+  expect(input.sample()).toMatchObject({swap:false,skill1:false,skill2:false});
+});
+
 describe('手機多點操作', () => {
   it('搖桿有中心死區、漸進速度和圓形上限', () => {
     expect(stickVector(3, -4, 50)).toEqual({ x: 0, z: 0 });

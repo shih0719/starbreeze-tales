@@ -366,6 +366,7 @@
       }
       #forest canvas { display: block; margin: 6px auto; width: min(22vw, 28vh, 180px); }
       #forest-goal { font-size: 14px; color: #ffe287; }
+      #forest-supplies { font-size: 13px; color: #a2ffda; margin: 3px 0; }
       #forest small { font-size: 12px; color: #b5e7d7; }
       #forest:not([hidden]) ~ :is(#help, #net) { display: none; }
 
@@ -561,6 +562,7 @@
         <span id="forest-name"></span>
         <canvas width="360" height="360" aria-label="探索地圖，白點為角色位置"></canvas>
         <div id="forest-goal"></div>
+        <div id="forest-supplies" hidden></div>
         <small>Esc 暫停與撤退　地圖鍵 <span id="forest-key"></span></small>
       </div>
       <div id="trial">
@@ -605,6 +607,7 @@
         <div id="utility">
           <button id="touch-lumi" aria-label="切換露米型態"></button>
           <button id="touch-swap">換武</button>
+          <button id="touch-potion" hidden>藥水</button>
           <button id="touch-interact" hidden>互動</button>
           <button id="touch-rescue" hidden>扶起</button>
         </div>
