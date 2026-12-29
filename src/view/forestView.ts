@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Vec2 } from '../combat/shapes';
 import { glowTexture } from '../render/toon';
-import { FOREST, MAPS, type Exploration, type ForestSim, type SiteId, type Site } from '../sim/forest';
+import { threshold } from '../sim/wilderness/roster';
+import { TREE_COURT, FOREST, MAPS, type Exploration, type ForestSim, type SiteId, type Site } from '../sim/forest';
 import { buildForest, paintForest } from '../world/forest';
 import { loadLandmarks } from '../world/forestLandmarks';
 import { buildForestProps } from '../world/forestProps';
@@ -148,11 +149,12 @@ export class ForestView {
     } else {
       goal = ready && found.has('shrine') ? '地標已集齊・自由探索' : `探索地標　${found.size} / ${this.markers.length}`;
     }
-    if (!frost) goal += `　擊殺 ${this.sim.kills}`;
+    if (!frost) goal += '　討伐 ' + this.sim.score + (this.sim.awakened ? '・樹庭已甦醒' : '／' + threshold);
+    if (this.sim.interactionTarget) goal = '祭壇・查看祝福（E／RB／互動）';
     const nearby = this.sim.roster.filter(m => m.alive && Math.hypot(m.pos.x-player.x, m.pos.z-player.z) < 11);
     const post = nearby.find(m => m.home.post)?.home.post;
     if (post) goal += '　' + post;
-    const threat = nearby.find(m => m.home.elite) ?? nearby.find(m => m.affixes.length);
+    const threat = nearby.find(m => m.home.mini) ?? nearby.find(m => m.home.elite) ?? nearby.find(m => m.affixes.length);
     if (threat) goal += '　' + threat.def.name + '・' + threat.affixes.join('／');
     if (this.goal.textContent !== goal) this.goal.textContent = goal;
 
@@ -183,10 +185,17 @@ export class ForestView {
       ctx.fillRect(-1.5, -1.5, 3, 3);
       ctx.restore();
     }
+    if (this.sim.awakened) {
+      ctx.beginPath();
+      ctx.arc(TREE_COURT.x, TREE_COURT.z, 5, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffe867';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
     for (const enemy of this.sim.roster) {
       if (!enemy.alive || Math.hypot(enemy.pos.x - player.x, enemy.pos.z - player.z) > 12) continue;
-      if (enemy.home.elite) {
-        ctx.fillStyle = '#ffb32b';
+      if (enemy.home.elite || enemy.home.mini) {
+        ctx.fillStyle = enemy.home.mini ? '#eb99ff' : '#ffb32b';
         ctx.fillRect(enemy.pos.x - 2, enemy.pos.z - 2, 4, 4);
         ctx.strokeStyle = '#612a36';
         ctx.lineWidth = .65;

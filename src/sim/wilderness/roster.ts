@@ -12,6 +12,8 @@ export const species = {
 } as const;
 export type Species = keyof typeof species;
 export const elites = { silverfang: '銀牙狼王', mother: '劇毒菇母', sentinel: '晶簇守衛' };
+export const minis = { parasol: '巨型月傘菇', golem: '水晶魔像' };
+export type Mini = keyof typeof minis;
 export type Elite = keyof typeof elites;
 export type Difficulty = 'normal' | 'hard' | 'nightmare';
 export const strongholds: Record<string, string> = {
@@ -22,6 +24,7 @@ export interface Spawn extends Vec2 {
   species: Species;
   side: number;
   elite?: Elite;
+  mini?: Mini;
   post?: string;
   source?: 'summon' | 'split';
 }
@@ -59,14 +62,27 @@ export const ROSTER: readonly Spawn[] = [
   ...pack('sprite', 'spring', { a:[22,8], b:[26,5], c:[22,-2], d:[15,1], e:[25,-10] }),
   ...pack('sprite', 'mine', { a:[23,-18], b:[30,-21], c:[24,-27], d:[17,-25], e:[34,-26] }),
   ...pack('tree', 'gate', { a:[2,-12], b:[-4,-16], c:[5,-20], d:[-9,-26], e:[11,-23], f:[2,-30], g:[-6,-33], h:[8,-30] }),
+  { id:'parasol', mini:'parasol', species:'cap', x:-33, z:-8, side:1, post:strongholds.fungi },
+  { id:'golem', mini:'golem', species:'tree', x:32, z:-29, side:-1, post:strongholds.mine },
   { id:'silverfang', elite:'silverfang', species:'wolf', x:-27, z:24, side:1 },
   { id:'mother', elite:'mother', species:'cap', x:-23, z:4, side:-1, post:strongholds.fungi },
   { id:'sentinel', elite:'sentinel', species:'sprite', x:8, z:-21, side:1 },
 ];
 
+export function weight(home: Spawn) {
+  return home.source ? 0 : home.mini ? 10 : home.elite ? 5 : 1;
+}
+export const total = ROSTER.reduce((sum, home) => sum + weight(home), 0);
+export const threshold = Math.ceil(total / 5);
+
 export function definition(home: Spawn) {
   const d = stats(home.species);
   if (home.source) return { ...d, radius:d.radius * .7, maxHp:Math.ceil(d.maxHp / 3), damage:4 };
+  if (home.mini) return {
+    ...d, name:minis[home.mini], maxHp:home.mini === 'golem' ? 620 : 500,
+    radius:d.radius * 1.75, attackRadius:3.2, attackRange:home.mini === 'golem' ? 4 : 8,
+    damage:18, telegraph:1.3, aimLock:1.3, recovery:1.6, knockbackTaken:.15,
+  };
   if (!home.elite) return d;
   return { ...d, name:elites[home.elite], radius:d.radius * 1.45, maxHp:320,
     attackRadius:home.elite === 'mother' ? 3.5 : d.attackRadius,
@@ -92,7 +108,7 @@ export function roll(seed: number, difficulty: Difficulty, home: Spawn): Affix[]
   if (home.source) return [];
   const random = stream(seed, 'affix/' + home.id);
   const tier = {normal:1, hard:2, nightmare:3}[difficulty];
-  const count = home.elite ? tier : tier === 1 || random() >= .12 ? 0 : 1 + Math.floor(random() * (tier - 1));
+  const count = home.elite || home.mini ? tier : tier === 1 || random() >= .12 ? 0 : 1 + Math.floor(random() * (tier - 1));
   const result: Affix[] = [];
   while (result.length < count) {
     const allowed = pool.filter(a => !result.includes(a) &&

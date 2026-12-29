@@ -11,7 +11,7 @@ import { CREST_IDS, ENCHANT_IDS, STAT_IDS, cloneLoadout, defaultHands, pointsUse
 export const PRESET_COUNT = 3;
 
 export function validWin(key: unknown): key is string {
-  return typeof key === 'string' && /^(normal|hard|nightmare)\/(silverfang|mother|sentinel)$/.test(key);
+  return typeof key === 'string' && /^(normal|hard|nightmare)\/(silverfang|mother|sentinel|parasol|golem)$/.test(key);
 }
 
 export interface SaveData {

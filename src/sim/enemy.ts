@@ -124,7 +124,7 @@ export abstract class EnemySim implements Hittable {
     const r = resolveDamage(h.spec, wasBroken, T.stagger.breakDamageMul, h.breakBonus);
     if (wasBroken) this.stagger.extend(h.breakExtend, T.stagger.maxExtend);
     this.hp = Math.max(0, this.hp - r.damage);
-    const broke = this.stagger.add(r.stagger);
+    const broke = this.stagger.add(r.stagger * this.world.forest.staggerMultiplier);
     this.hitstop = Math.max(this.hitstop, h.spec.hitstop * (broke ? 2.2 : 1) * T.hitstopScale);
 
     const at = { target: this.id, kind: this.kind, x: this.pos.x, z: this.pos.z };

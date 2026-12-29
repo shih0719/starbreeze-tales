@@ -27,6 +27,7 @@ export class TouchControls {
   private readonly travel = el('travel') as HTMLDialogElement;
   private readonly stick = el('stick');
   private readonly knob = this.stick.querySelector('i')!;
+  private readonly interact = el('touch-interact');
   private readonly rescue = el('touch-rescue');
   private readonly held = new Map<HTMLElement, number>();
   private readonly fingers = new Map<number, PointerEvent>();
@@ -40,7 +41,7 @@ export class TouchControls {
     el('touch-swap').append(el('weapon-alt'));
     el('actions').append(el('skills'));
     el('player-panel').append(el('enchant'));
-    for (const action of ['attack', 'heavy', 'dodge', 'link', 'swap', 'lumi', 'rescue'] as const) {
+    for (const action of ['attack', 'heavy', 'dodge', 'link', 'swap', 'lumi', 'rescue', 'interact'] as const) {
       this.bindButton(el('touch-' + action), action);
     }
     el('skills').querySelectorAll<HTMLElement>('.slot').forEach((slot, i) => {
@@ -187,6 +188,7 @@ export class TouchControls {
     }
     const label = this.world.trial.active || this.world.forest.active ? '暫停' : '選單';
     if (this.menu.textContent !== label) this.menu.textContent = label;
+    this.interact.hidden = !this.world.forest.interactionTarget;
     if (this.rescue.hidden === canRescue) this.rescue.hidden = !canRescue;
   }
 }

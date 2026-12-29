@@ -20,6 +20,10 @@ export class ForestMob extends MobSim {
   private flank = false;
   private vine = true;
 
+  private armHp = [90, 90];
+  get arms() { return this.home.mini === 'golem' ? this.armHp.filter(h => h > 0).length : 0; }
+  get size() { return this.home.mini ? 1.75 : this.home.elite ? 1.45 : this.home.source ? .7 : 1; }
+
   private summonCd = 4;
   private thunderCd = 2;
   private blinkCd = 5;
@@ -32,6 +36,7 @@ export class ForestMob extends MobSim {
 
   constructor(world: SimWorld, readonly home: Spawn, readonly affixes: readonly Affix[] = [], seed = 0) {
     super(world, species[home.species].base, home.x, home.z, definition(home), stream(seed, 'combat/' + home.id));
+    if (home.mini === 'golem') this.vine = false;
     this.speed = this.def.moveSpeed;
     if (home.elite === 'sentinel') this.guard();
     this.aim = this.leapStart = home;
@@ -48,13 +53,20 @@ export class ForestMob extends MobSim {
 
   override receiveHit(hit: HitInfo) {
     if (this.intent === 'patrol') this.intent = 'pursue';
+    if (this.alive && this.arms) {
+      // 逐一擊碎護臂，每破壞一側都削弱下次震擊。
+      const index = this.arms - 1;
+      const absorbed = Math.min(this.armHp[index], hit.spec.damage * .5);
+      this.armHp[index] -= absorbed;
+      hit = { ...hit, spec: { ...hit.spec, damage:hit.spec.damage - absorbed } };
+    }
     const blocked = Math.min(this.shield, hit.spec.damage);
     this.shield -= blocked;
     if (blocked && !this.shield && this.home.elite === 'sentinel') this.blast(this.world.players[0].pos);
     return super.receiveHit(blocked ? { ...hit, spec: { ...hit.spec, damage: hit.spec.damage - blocked } } : hit);
   }
 
-  get territory() { return this.home.elite ? 9 : this.home.post ? 8 : 12; }
+  get territory() { return this.home.mini ? 7 : this.home.elite ? 9 : this.home.post ? 8 : 12; }
 
   override clampToArena() {
     const gap = dist(this.pos, this.home);
@@ -112,9 +124,9 @@ export class ForestMob extends MobSim {
   private abilities(dt: number, p: PlayerSim) {
     const a = this.affixes;
     if (this.home.elite === 'sentinel' && (this.guardCd -= dt) <= 0) this.guard();
-    if ((this.home.elite === 'silverfang' || a.includes('召喚')) && (this.summonCd -= dt) <= 0) {
+    if ((this.home.elite === 'silverfang' || this.home.mini === 'parasol' || a.includes('召喚')) && (this.summonCd -= dt) <= 0) {
       this.world.forest.spawn(this, 'summon');
-      this.summonCd = this.home.elite === 'silverfang' && a.includes('召喚') ? 6 : 9;
+      this.summonCd = (this.home.elite === 'silverfang' || this.home.mini === 'parasol') && a.includes('召喚') ? 6 : 9;
     }
     if (a.includes('雷鳴') && (this.thunderCd -= dt) <= 0) {
       this.blast(p.pos);
@@ -218,12 +230,16 @@ export class ForestMob extends MobSim {
       this.enter('attack');
       return;
     }
-    if (this.species === 'tree' && !this.vine) {
-      this.vine = true;
+    if (this.home.mini === 'parasol') {
+      this.world.bus.emit('enemyStrike', { enemy:this.id, ...this.aim, radius:d.attackRadius });
+      this.world.attackArea({ ...this.aim, facing:this.facing, range:d.attackRadius, arcDeg:null,
+        damage:d.damage, fromX:this.pos.x, fromZ:this.pos.z }, () => this.onDamageDealt());
+    } else if (this.species === 'tree' && !this.vine) {
+      this.vine = !this.home.mini;
       const c = this.slamCenter;
       this.world.bus.emit('enemyStrike', { enemy: this.id, ...c, radius: d.attackRadius });
       this.world.attackArea({ ...c, facing: this.facing, range: d.attackRadius, arcDeg: null,
-        damage: d.damage, fromX: this.pos.x, fromZ: this.pos.z }, () => this.onDamageDealt());
+        damage: d.damage + this.arms * 4, fromX: this.pos.x, fromZ: this.pos.z }, () => this.onDamageDealt());
     } else {
       const poison = this.species === 'cap';
       this.world.forest.fields.push({ kind: poison ? 'poison' : 'vines', center: this.aim, owner:this,

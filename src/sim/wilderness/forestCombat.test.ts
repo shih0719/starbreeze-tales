@@ -4,7 +4,7 @@ import { commitKills, loadSave, writeSave } from '../../progress/save';
 import { makeAttack } from '../../tuning';
 import { forestExploration, confineForest, TRAILHEAD } from '../forest';
 import { NO_INPUT, SIM_DT, SimWorld, type PlayerInput } from '../world';
-import { ROSTER, roll } from './roster';
+import { ROSTER, roll, threshold, total } from './roster';
 import { ForestMob } from './forestMob';
 
 function start(commit?: (n: number) => boolean) {
@@ -24,12 +24,12 @@ function hit(mob: ForestMob, damage: number) {
 }
 
 describe('蕨光之森狩獵', () => {
-  it('固定 60 個不同身分，出生在可走位置，入口不引怪', () => {
+  it('固定 62 個不同身分，出生在可走位置，入口不引怪', () => {
     const { world, player, steps } = start();
     const roster = world.forest.roster;
-    expect(new Set(roster.map(m => m.home.id)).size).toBe(60);
+    expect(new Set(roster.map(m => m.home.id)).size).toBe(62);
     for (const [key, count] of Object.entries({ slime:15, wolf:12, cap:12, sprite:10, tree:8 })) {
-      expect(roster.filter(m => !m.home.elite && m.species === key)).toHaveLength(count);
+      expect(roster.filter(m => !m.home.elite && !m.home.mini && m.species === key)).toHaveLength(count);
     }
     for (const m of roster) {
       const p = { x: m.home.x, z: m.home.z };
@@ -203,7 +203,7 @@ describe('蕨光之森狩獵', () => {
         const first = ROSTER.map(home => roll(seed, difficulty, home));
         expect([...ROSTER].reverse().map(home => roll(seed,difficulty,home)).reverse()).toEqual(first);
         first.forEach((list,i) => {
-          if (ROSTER[i].elite) expect(list.length).toBe(tier);
+          if (ROSTER[i].elite || ROSTER[i].mini) expect(list.length).toBe(tier);
           else expect(list.length).toBeLessThan(tier);
           if (!list.length) return;
           list.forEach(a => seen.add(a));
@@ -229,7 +229,8 @@ describe('蕨光之森狩獵', () => {
     steps(970);
     expect(children()).toHaveLength(0);
     expect(world.forest.kills).toBe(0);
-    expect(world.forest.roster).toHaveLength(60);
+    expect(world.forest.roster).toHaveLength(62);
+    expect(world.forest.score).toBe(0);
   });
 
   it('雷鳴延遲命中才吸血與緩速，熔岩只在移動後留下', () => {
@@ -255,6 +256,137 @@ describe('蕨光之森狩獵', () => {
     lava.pos.x += 2;
     lava.update(SIM_DT);
     expect(world.forest.fields[0].kind).toBe('lava');
+  });
+
+  it.each([false,true])('18／19／20 只甦醒一次，混合路線 %s', mixed => {
+    const {world, mob} = start();
+    const forest = world.forest;
+    const notices: boolean[] = [];
+    world.bus.on('forestProgress', e => { if (e.awakened) notices.push(true); });
+    expect(total).toBe(92);
+    expect(threshold).toBe(19);
+    const normal = forest.roster.filter(m => !m.home.elite && !m.home.mini);
+    if (mixed) {
+      hit(mob('parasol'), 2000);
+      hit(mob('silverfang'), 2000);
+    }
+    for (let i=0; i<(mixed ? 3 : 18); i++) hit(normal.shift()!, 2000);
+    forest.update(SIM_DT);
+    expect(forest.score).toBe(18);
+    expect(notices).toHaveLength(0);
+    for (const score of [19,20]) {
+      hit(normal.shift()!, 2000);
+      forest.update(SIM_DT);
+      forest.update(SIM_DT);
+      expect(forest.score).toBe(score);
+      expect(notices).toHaveLength(1);
+    }
+    world.startTraining();
+    forest.start([]);
+    expect(forest.score).toBe(0);
+    expect(forest.awakened).toBe(false);
+  });
+
+  it('祝福由擊殺取得，單趟有效，祭壇重驗距離', () => {
+    const {world, mob, player} = start();
+    const forest = world.forest;
+    const messages: string[][] = [];
+    world.bus.on('forestAltar', e => messages.push(e.missing));
+    forest.interact();
+    expect(messages).toHaveLength(0);
+    world.placePlayers(0,0);
+    forest.update(SIM_DT);
+    forest.interact();
+    expect(messages[0]).toHaveLength(3);
+    expect(forest.activeBlessings).toEqual([]);
+    expect(forest.guardianShield(80)).toBe(80);
+    hit(mob('sentinel'),2000);
+    forest.update(SIM_DT);
+    expect(forest.guardianShield(80)).toBe(0);
+    expect(forest.staggerMultiplier).toBe(1);
+    hit(mob('parasol'),2000);
+    forest.update(SIM_DT);
+    const hp = player.hp;
+    forest.fields.push({kind:'poison', center:{x:0,z:0}, tick:0, remaining:3, radius:2});
+    forest.update(SIM_DT);
+    expect(player.hp).toBe(hp);
+    forest.fields.push({kind:'lava', center:{x:0,z:0}, tick:0, remaining:3, radius:2});
+    forest.update(SIM_DT);
+    expect(player.hp).toBeLessThan(hp);
+    const g = mob('golem');
+    expect(g.arms).toBe(2);
+    hit(g,180);
+    expect(g.arms).toBe(1);
+    hit(g,180);
+    expect(g.arms).toBe(0);
+    hit(g,2000);
+    forest.update(SIM_DT);
+    forest.update(SIM_DT);
+    const tree = mob('gate-a');
+    tree.receiveHit({spec:makeAttack({name:'test',damage:1,stagger:10,hitstop:0,knockback:0}),
+      dirX:0,dirZ:1,heavy:false,breakBonus:1,breakExtend:0});
+    expect(tree.stagger.value).toBeCloseTo(12);
+    forest.interact();
+    expect(messages[1]).toEqual([]);
+    expect(forest.activeBlessings).toHaveLength(3);
+    world.startTraining();
+    forest.start([]);
+    expect(forest.activeBlessings).toEqual([]);
+    expect(forest.guardianShield(80)).toBe(80);
+    expect(forest.staggerMultiplier).toBe(1);
+  });
+
+  it.each(['parasol','golem'])('%s 完整預警後才造成範圍攻擊', id => {
+    const {world,mob} = start();
+    const boss = mob(id);
+    const hits: number[] = [];
+    world.bus.on('enemyAttack', e => hits.push(e.damage));
+    world.placePlayers(boss.pos.x, boss.pos.z + 2);
+    for (let i=0; i<150 && boss.state !== 'tele'; i++) boss.update(SIM_DT);
+    expect(boss.state).toBe('tele');
+    for (let i=0; i<70; i++) boss.update(SIM_DT);
+    expect(hits).toHaveLength(0);
+    for (let i=0; i<12; i++) boss.update(SIM_DT);
+    expect(hits).toEqual([id === 'golem' ? 26 : 18]);
+    if (id === 'parasol') {
+      for (let i=0; i<180; i++) boss.update(SIM_DT);
+      expect(world.enemies.some(e => e instanceof ForestMob && e.home.source === 'summon' && e.species === 'cap')).toBe(true);
+    }
+  });
+
+  it('兩名小 Boss 同步結算，保存失敗不提前發祝福或甦醒，下一趟只得基本收益', () => {
+    let text: string | null = null;
+    let blocked = true;
+    const store = () => ({getItem: () => text, setItem: (_: string, v: string) => {
+      if (blocked) throw Error();
+      text = v;
+    }});
+    const {data} = loadSave(store);
+    const world = new SimWorld(9);
+    world.addPlayer('solo');
+    const forest = world.forest;
+    const earned: string[][] = [];
+    world.bus.on('forestProgress', e => earned.push(e.gained));
+    function hunt() {
+      forest.start([], 'forest', {commitKills:(n,w,b) => commitKills(data,n,store,w,b)});
+      for (const m of forest.roster) if (m.home.mini) hit(m,2000);
+      forest.update(SIM_DT);
+    }
+    hunt();
+    expect(forest.saveBlocked).toBe(true);
+    expect(earned).toHaveLength(0);
+    expect(forest.score).toBe(0);
+    blocked = false;
+    forest.commitVisit();
+    forest.commitVisit();
+    expect(earned).toEqual([['月傘','晶簇']]);
+    expect(forest.score).toBe(20);
+    expect(loadSave(store).data).toMatchObject({xp:150,pendingDust:82,pendingMaterials:8});
+    world.startTraining();
+    hunt();
+    const saved = loadSave(store).data;
+    expect(saved).toMatchObject({xp:210,pendingDust:84,pendingMaterials:8});
+    expect(forestExploration([],saved.forestWins)).toBe(10);
   });
 
   it('精英首勝與保底同寫，失敗重試與跨趟、跨難度分別結算', () => {

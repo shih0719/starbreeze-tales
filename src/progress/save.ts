@@ -104,10 +104,13 @@ export function commitKills(data: SaveData, count: number, store: Store = browse
       !Number.isSafeInteger(bonus) || bonus < 0 || bonus > count * 3) return false;
   if (session?.locked || !Number.isSafeInteger(count) || count <= 0 ||
       (pending && (pending.kind !== 'kills' || pending.count !== count || pending.receipt !== receipt))) return false;
+  const mini = (key: string) => key.endsWith('/parasol') || key.endsWith('/golem');
   const first = wins.filter(id => !data.forestWins.includes(id));
+  const baseXp = (count - wins.length) * 2 + wins.reduce((sum,key) => sum + (mini(key) ? 30 : 15), 0);
+  const firstXp = first.reduce((sum,key) => sum + (mini(key) ? 45 : 35), 0);
   const next = {
     ...data, forestWins: [...data.forestWins, ...first],
-    xp: Math.min(Number.MAX_SAFE_INTEGER, data.xp + count * 2 + wins.length * 13 + first.length * 35),
+    xp: Math.min(Number.MAX_SAFE_INTEGER, data.xp + baseXp + firstXp),
     pendingDust: Math.min(Number.MAX_SAFE_INTEGER, data.pendingDust + first.length * 40 + bonus),
     pendingMaterials: Math.min(Number.MAX_SAFE_INTEGER, data.pendingMaterials + first.length * 4),
   };

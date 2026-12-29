@@ -23,6 +23,7 @@ export class MobView extends EnemyView {
   private walkT = 0;
   private lean = 0;
   private height: number;
+  private readonly plates: THREE.Mesh[] = [];
   private ward?: THREE.Mesh;
   private legs: THREE.Mesh[] = [];
 
@@ -55,6 +56,13 @@ export class MobView extends EnemyView {
       }
       case 'cap':
         this.buildShooter();
+        if (sim.home.mini === 'parasol') {
+          const pearl = this.mat(0xffeb92);
+          for (let i = 0; i < 8; i++) {
+            const a = i * Math.PI / 4;
+            this.part(new THREE.OctahedronGeometry(.11), pearl, Math.cos(a)*.52,.06,Math.sin(a)*.52,this.moving);
+          }
+        }
         break;
       case 'wolf': {
         const fur = this.mat(0x56648b), light = this.mat(0xdadfff), dark = this.mat(0x28233d);
@@ -82,6 +90,20 @@ export class MobView extends EnemyView {
         break;
       }
       case 'tree': {
+        if (sim.home.mini === 'golem') {
+          const stone = this.mat(0x455b94), gem = this.mat(0x67e3ff);
+          this.part(new THREE.DodecahedronGeometry(.86),stone,0,1.2,0,this.body).scale.y = 1.25;
+          this.part(new THREE.OctahedronGeometry(.36),gem,0,1.34,.68,this.body);
+          this.moving.position.y = 1.55;
+          for (const side of [-1,1]) {
+            this.part(new THREE.BoxGeometry(.52,.65,.68),stone,side*.38,.33,0,this.body);
+            this.part(new THREE.DodecahedronGeometry(.4),stone,side*.98,-.63,0,this.moving);
+            const plate = this.part(new THREE.OctahedronGeometry(.52),gem,side*.93,0,0,this.moving);
+            plate.scale.y = 1.55;
+            this.plates.push(plate);
+          }
+          break;
+        }
         const bark = this.mat(0x69465a), leaf = this.mat(0x814486);
         this.part(new THREE.CylinderGeometry(.49,.72,1.9,7),bark,0,1,0,this.body);
         this.moving.position.y = 1.54;
@@ -187,9 +209,10 @@ export class MobView extends EnemyView {
     this.root.position.y = sim.airborne ? Math.sin(Math.PI * Math.min(1, sim.t / 0.8)) * 1.6 : 0;
     this.root.rotation.y = sim.prevFacing + angleDiff(sim.facing, sim.prevFacing) * alpha;
     const forest = sim instanceof ForestMob ? sim : null;
+    this.plates.forEach((plate,i) => plate.visible = i < (forest?.arms ?? 0));
     if (this.ward) this.ward.visible = !!forest?.shield && sim.alive;
     if (forest?.jumping) this.root.position.y = 1.5 * Math.sin(Math.PI * sim.t / .4);
-    this.bar.anchor.set(this.root.position.x, this.height * (forest?.home.elite ? 1.45 : 1) + .4 + this.root.position.y, this.root.position.z);
+    this.bar.anchor.set(this.root.position.x, this.height * (forest?.size ?? 1) + .4 + this.root.position.y, this.root.position.z);
 
     const speed = dt > 0 ? sim.pos.distanceTo(sim.prevPos) * 60 : 0;
     const walking = sim.state === 'chase' && speed > 0.3;
@@ -242,7 +265,7 @@ export class MobView extends EnemyView {
         break;
       }
     }
-    scale *= forest?.home.elite ? 1.45 : forest?.home.source ? .7 : 1;
+    scale *= forest?.size ?? 1;
     const xz = scale / Math.sqrt(squash);
     this.body.scale.set(xz, scale * squash, xz);
 

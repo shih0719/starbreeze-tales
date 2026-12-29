@@ -323,6 +323,16 @@ export function attachPresentation(d: PresentationDeps): () => void {
   );
 
   unsubs.push(
+    bus.on('forestProgress', ({ awakened, gained }) => {
+      const messages = [];
+      if (awakened) messages.push('遠古樹庭已標記');
+      if (gained.length) messages.push(gained.join('、') + '祝福・回祭壇查看');
+      hud.banner(messages.join('　'), 'link');
+      sfx.linkStart(1);
+    }),
+    bus.on('forestAltar', ({ missing }) => {
+      hud.banner(missing.length ? '缺少祝福・擊敗' + missing.join('、') : '三種祝福已集齊', 'info');
+    }),
     bus.on('forestDiscovery', ({ dust, site }) => {
       const complete = dust > 0;
       hud.banner(complete ? `祭壇甦醒・星塵 ＋${dust}` : `發現・${site.name}`, complete ? 'link' : 'perfect');

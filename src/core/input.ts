@@ -6,7 +6,7 @@ import type { TrialKind } from '../sim/trial';
 // 每個邏輯步呼叫一次 sample() 取得純資料的 PlayerInput；
 // 「按下」類輸入會累積到下一次 sample()，高更新率螢幕上一幀沒有邏輯步時也不會遺失。
 
-export type TouchAction = 'attack' | 'heavy' | 'dodge' | 'swap' | 'lumi' | 'skill1' | 'skill2' | 'rescue' | 'link';
+export type TouchAction = 'attack' | 'heavy' | 'dodge' | 'swap' | 'lumi' | 'skill1' | 'skill2' | 'rescue' | 'link' | 'interact';
 export type TouchCommand = Exploration | TrialKind | 'pause' | 'camp' | 'reset' | 'waves' | 'boss';
 
 const ATTACK = ['KeyJ', 'Mouse0', 'Pad2', 'touch:attack'];
@@ -192,6 +192,14 @@ export class Input {
       this.padX = ax * k;
       this.padZ = az * k;
     }
+  }
+
+  consumeInteraction(): boolean {
+    const keyboard = this.pressed.delete('KeyE');
+    const pad = this.pressed.delete('Pad5');
+    const touch = this.pressed.delete('touch:interact');
+    if ((keyboard && this.trialKey === 'harbor') || (pad && this.trialKey === 'orbit')) this.trialKey = null;
+    return keyboard || pad || touch;
   }
 
   consumeForest(): Exploration | null {

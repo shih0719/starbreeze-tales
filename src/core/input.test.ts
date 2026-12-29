@@ -25,6 +25,28 @@ it('右搖桿上推開啟森林選單，回中後才可再次開啟', () => {
   expect(input.sample()).toMatchObject({ swap: false, skill1: false, skill2: false });
 });
 
+it('森林互動只消費一次，與試煉及選單輸入分開', () => {
+  const input = controls();
+  const buttons = Array.from({ length:6 }, (_,i) => ({ pressed:i === 5 }));
+  vi.stubGlobal('navigator', { getGamepads: () => [{ axes:[0,0,0,0], buttons }] });
+  input.poll();
+  expect(input.consumeInteraction()).toBe(true);
+  expect(input.consumeTrial()).toBeNull();
+  input.poll();
+  expect(input.consumeInteraction()).toBe(false);
+  input.touchButton('interact', true);
+  input.touchButton('interact', false);
+  expect(input.consumeInteraction()).toBe(true);
+  expect(input.consumeInteraction()).toBe(false);
+  input.touchButton('interact', true);
+  input.sampleMenu();
+  expect(input.consumeInteraction()).toBe(false);
+  for (const key of ['HTMLInputElement','HTMLTextAreaElement','HTMLSelectElement']) vi.stubGlobal(key, class {});
+  window.dispatchEvent(Object.assign(new Event('keydown'), {code:'KeyE'}));
+  expect(input.consumeInteraction()).toBe(true);
+  expect(input.consumeTrial()).toBeNull();
+});
+
 describe('手機多點操作', () => {
   it('搖桿有中心死區、漸進速度和圓形上限', () => {
     expect(stickVector(3, -4, 50)).toEqual({ x: 0, z: 0 });

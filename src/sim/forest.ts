@@ -3,7 +3,7 @@ import { dist, type Vec2 } from '../combat/shapes';
 import { clampCircle, inCircle, type Circle } from './trialMap';
 import type { SimWorld } from './world';
 import { ForestMob, type Field } from './wilderness/forestMob';
-import { ROSTER, roll, type Difficulty, SAFE_TRAIL_Z } from './wilderness/roster';
+import { ROSTER, roll, threshold, weight, minis, elites, type Difficulty, SAFE_TRAIL_Z } from './wilderness/roster';
 
 // 北方為 -Z，單位為公尺。道路、地標與障礙同時供模擬與地圖繪製使用。
 export const FOREST: Circle = { x: 0, z: 0, r: 53 };
@@ -161,7 +161,35 @@ export function forestExploration(found: readonly SiteId[], wins: readonly strin
   return (forestSites.filter(id => found.includes(id)).length + unique.size) * 5;
 }
 
+export const blessings = {
+  parasol: { name:'月傘', source:minis.parasol },
+  golem: { name:'晶簇', source:minis.golem },
+  sentinel: { name:'古樹', source:elites.sentinel },
+};
+type Blessing = keyof typeof blessings;
+const blessingIds = Object.keys(blessings) as Blessing[];
+
 class WildernessRun {
+  score = 0;
+  readonly blessings = new Set<Blessing>();
+  readonly pending: ForestMob[] = [];
+
+  settle() {
+    const before = this.score;
+    const gained: string[] = [];
+    for (const mob of this.pending) {
+      this.score += weight(mob.home);
+      const id = mob.home.mini ?? mob.home.elite;
+      if (id === 'sentinel' || id === 'parasol' || id === 'golem') {
+        this.blessings.add(id);
+        gained.push(blessings[id].name);
+      }
+    }
+    this.pending.length = 0;
+    const awakened = before < threshold && this.score >= threshold;
+    if (awakened || gained.length) this.world.bus.emit('forestProgress', { awakened, gained });
+  }
+
   readonly roster: ForestMob[];
   private readonly awake = new Set<ForestMob>();
   credited = 0;
@@ -185,7 +213,9 @@ class WildernessRun {
         if (!this.defeated.has(mob)) {
           this.defeated.add(mob);
           mob.defeated();
-          if (mob.home.elite) this.wins.push(this.difficulty + '/' + mob.home.elite);
+          this.pending.push(mob);
+          const named = mob.home.mini ?? mob.home.elite;
+          if (named) this.wins.push(this.difficulty + '/' + named);
           this.bonus += mob.affixes.length;
         }
         this.awake.delete(mob);
@@ -221,6 +251,22 @@ export class ForestSim {
   get roster(): readonly ForestMob[] { return this.run?.roster ?? []; }
   get kills() { return this.run?.credited ?? 0; }
   get savingKills() { return !!this.run?.pendingKills; }
+  get score() { return this.run?.score ?? 0; }
+  get awakened() { return this.score >= threshold; }
+  get activeBlessings() { return blessingIds.filter(id => this.run?.blessings.has(id)).map(id => blessings[id].name); }
+  get staggerMultiplier() { return this.run?.blessings.has('golem') ? 1.2 : 1; }
+  guardianShield(base: number) { return this.run?.blessings.has('sentinel') ? 0 : base; }
+  get interactionTarget() {
+    const p = this.world.players[0];
+    return this.run && !this.saveBlocked && p.alive && inCircle(p.pos, SITES.shrine) ? '祭壇' : null;
+  }
+
+  interact() {
+    if (!this.interactionTarget) return;
+    const missing = blessingIds.filter(id => !this.run?.blessings.has(id)).map(id => blessings[id].source);
+    this.world.bus.emit('forestAltar', { missing });
+  }
+
   frostTime = 0;
   spawn(parent: ForestMob, source: 'split' | 'summon') {
     const run = this.run;
@@ -285,6 +331,7 @@ export class ForestSim {
         field.remaining -= dt;
         field.tick -= dt;
         if (field.remaining <= 0) this.fields.splice(i, 1);
+        if (field.kind === 'poison' && this.run.blessings.has('parasol')) continue;
         const blast = field.kind === 'blast';
         if (blast && field.remaining <= 0) this.world.bus.emit('enemyStrike', {
           enemy:field.owner!.id, ...field.center, radius:field.radius });
@@ -310,6 +357,7 @@ export class ForestSim {
   commitVisit(): void {
     if (this.run?.pendingKills) {
       if (!this.run.commitKills(this.run.pendingKills, [...this.run.wins], this.run.bonus)) return;
+      this.run.settle();
       this.run.wins = [];
       this.run.bonus = 0;
       this.run.credited += this.run.pendingKills;

@@ -440,7 +440,7 @@ function pauseForest(): void {
   menu.show({
     title: world.forest.map.name,
     body: world.forest.kind === 'frost' ? '沿橋敲響三座風鈴，再到北島祭壇。探索進度會自動保存。'
-      : `普通　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>本趟擊殺 ${world.forest.kills}　累計經驗 ${profile.data.xp}<br>精英首勝 ${profile.data.forestWins.length}／3　待啟用星塵 ${profile.data.pendingDust}、素材 ${profile.data.pendingMaterials}${legacy}`,
+      : `普通　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins)}%<br>本趟擊殺 ${world.forest.kills}　累計經驗 ${profile.data.xp}<br>本趟祝福 ${world.forest.activeBlessings.join("、") || "無"}<br>普通具名首勝 ${profile.data.forestWins.filter(id => id.startsWith("normal/")).length}／5　待啟用星塵 ${profile.data.pendingDust}、素材 ${profile.data.pendingMaterials}${legacy}`,
     items: [{ label: '繼續探索', run: () => {} }, { label: '回到訓練場', run: resetAll }],
     back: true,
   });
@@ -979,6 +979,7 @@ function frame(): void {
   if (exploration && !paused && !camp.open && !lobby.open) toggleForest(exploration);
   const wheel = input.consumeWheel();
   if (!paused) playerZoom.scroll(wheel);
+  if (world.mode === 'forest' && input.consumeInteraction() && !paused && !panelOpen()) world.forest.interact();
   const trialKey = input.consumeTrial();
   if (trialKey && !paused && !lobby.open && !loadingMap) {
     const ph = world.trial.phase;
