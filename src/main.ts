@@ -356,7 +356,8 @@ function refreshEquipment(){
   player.refreshEquipment(profile.loadout);
   lobby.session?.setLoadout(profile.loadout);
 }
-const camp = new Camp(profile, applyLoadout, refreshEquipment);
+const camp = new Camp(profile, applyLoadout, refreshEquipment, loaded.status,
+  () => !lobby.session && world.mode === 'training' && !world.waves.active && !world.boss);
 world.bus.on('lumiForm', (e) => {
   if (e.owner === player.id) save();
 });

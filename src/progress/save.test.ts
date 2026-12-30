@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { manualBackup, parseBackup, restoreBackup, saveHistory } from './save';
 import { newSave, gainExperience, Profile } from './profile';
 import { loadoutStats, attackPreview } from './build';
 import { commitKills, commitMilestone, cancelDiscovery, commitDiscovery, loadSave, writeSave } from './save';
@@ -34,6 +35,76 @@ const v2 = {
   harborBest: { time: 120, stars: 3 }, orbitBest: { time: 130, stars: 1 },
   forest: ['mushroom', 'arch', 'crystal', 'shrine'], frost: ['dusk', 'snow', 'dawn', 'shrine'],
 };
+
+describe('本機存檔管理', () => {
+  it('匯入支援舊版並保留現有進度供復原', () => {
+    const { store } = storage();
+    const { data } = loadSave(store);
+    data.dust = 42;
+    expect(writeSave(data,store)).toBe(true);
+    expect(parseBackup(JSON.stringify(data))).toEqual(loadSave(store).data);
+    restoreBackup(data, v1, store);
+    expect(writeSave(data,store)).toBe(false);
+    const next = loadSave(store).data;
+    expect(next).toMatchObject({ v:5, gears:3 });
+    const [previous] = saveHistory(store);
+    expect(previous.reason).toBe('復原前');
+    restoreBackup(next, previous.text, store);
+    expect(loadSave(store).data.dust).toBe(42);
+  });
+
+  it('限制頻率，手動備份去重並保留五份', () => {
+    const { store } = storage();
+    const { data } = loadSave(store);
+    const timer = vi.spyOn(Date,'now').mockReturnValue(100);
+    try {
+      writeSave(data,store);
+      data.dust++;
+      writeSave(data,store);
+      expect(saveHistory(store)).toHaveLength(1);
+      timer.mockReturnValue(300100);
+      data.dust++;
+      writeSave(data,store);
+      expect(saveHistory(store)).toHaveLength(2);
+      for (let i=3; i<=9; i++) {
+        data.dust = i;
+        manualBackup(data, store);
+        manualBackup(data, store);
+      }
+      expect(saveHistory(store).map(s => parseBackup(s.text).dust)).toEqual([9,8,7,6,5]);
+    } finally { timer.mockRestore(); }
+  });
+
+  it('自動備份寫入失敗仍保存主檔，復原前無法備份則停止', () => {
+    const { store,blocked,files } = storage();
+    blocked.add(key+'.history');
+    const data = newSave();
+    expect(writeSave(data, store)).toBe(true);
+    expect(() => restoreBackup(data, v1, store)).toThrow();
+    expect(files.get(key)).toBe(JSON.stringify(data));
+  });
+
+  it('拒絕損毀、不完整、過大、未來版本及其他分頁已變更的存檔', () => {
+    const { store,files } = storage();
+    const data = newSave();
+    for (const text of ['{','{}','{"v":5,"dust":1}','{"v":6}',v1+' '.repeat(1024*1024)]) {
+      expect(() => restoreBackup(data,text,store)).toThrow();
+      expect(files.has(key)).toBe(false);
+    }
+    files.set(key,'{"v":6}');
+    expect(() => restoreBackup(data,v1,store)).toThrow();
+    expect(() => restoreBackup(loadSave(store).data,v1,store)).toThrow();
+    expect(files.get(key)).toBe('{"v":6}');
+  });
+
+  it('可明確復原已損毀的主檔，保留原文', () => {
+    const { store,files } = storage('{bad');
+    const { data } = loadSave(store);
+    restoreBackup(data, JSON.stringify(v2), store);
+    expect(files.get(key+'.broken')).toBe('{bad');
+    expect(loadSave(store).data.dust).toBe(80);
+  });
+});
 
 describe('v5 存檔轉換', () => {
   it('v1 備份含空白及未知欄位，保留主手，每次重載都只退一次核心', () => {

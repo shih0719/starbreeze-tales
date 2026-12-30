@@ -2,22 +2,82 @@ import { forestIds } from './equipment';
 import { CHESTS } from '../sim/forest';
 import { unlocked, type Difficulty, type Major } from '../sim/wilderness/roster';
 import { makeFixed } from "./smith";
-import { Profile, gainExperience, validWin, newSave, planDiscovery, readSave, type SaveData } from './profile';
+import { PRESET_COUNT, Profile, gainExperience, validWin, newSave, planDiscovery, readSave, type SaveData } from './profile';
 import type { Exploration, SiteId } from '../sim/forest';
 
 const KEY = 'starbreeze-tales.save';
 type Store = () => Pick<Storage, 'getItem' | 'setItem'>;
 const browserStore: Store = () => localStorage;
+const HISTORY = KEY + '.history';
+export const MAX_SAVE_BYTES = 1024 * 1024;
+type Snapshot = { at: number; reason: '自動' | '手動' | '復原前'; text: string };
+
+export function parseBackup(text: string): SaveData {
+  if (new Blob([text]).size > MAX_SAVE_BYTES) throw Error('存檔超過 1 MiB');
+  let raw;
+  try { raw = JSON.parse(text.replace(/^\uFEFF/, '')); }
+  catch { throw Error('檔案不是有效的 JSON'); }
+  if (!Number.isInteger(raw?.v) || raw.v < 1 || raw.v > 5) throw Error('不支援這個存檔版本');
+  if (!Number.isSafeInteger(raw.dust) || raw.dust < 0 ||
+      (raw.v === 5 && (!Array.isArray(raw.presets) || raw.presets.length !== PRESET_COUNT ||
+        !raw.presets.every((p: unknown) => p && typeof p === 'object' && !Array.isArray(p)) ||
+        !Array.isArray(raw.crests) || !Array.isArray(raw.workshop?.stock) || !Array.isArray(raw.workshop?.items)))) {
+    throw Error('存檔內容不完整');
+  }
+  const data = readSave(raw);
+  if (!data) throw Error('無法讀取這份存檔');
+  return data;
+}
+
+export function saveHistory(store: Store = browserStore): Snapshot[] {
+  const raw = store().getItem(HISTORY);
+  if (!raw) return [];
+  const list = JSON.parse(raw);
+  if (!Array.isArray(list)) throw Error('歷史紀錄損毀');
+  return list.filter(s => Number.isSafeInteger(s?.at) && typeof s.text === 'string' &&
+    ['自動','手動','復原前'].includes(s.reason)).slice(0,5);
+}
+
+function snapshot(storage: ReturnType<Store>, text: string, reason: Snapshot['reason']) {
+  const list = saveHistory(() => storage);
+  const at = Date.now();
+  if (reason === '自動' && list.length && (list[0].text === text ||
+      (at >= list[0].at && at - list[0].at < 300_000))) return;
+  const next = [{ at, reason, text }, ...list.filter(s => s.text !== text)].slice(0,5);
+  storage.setItem(HISTORY, JSON.stringify(next));
+}
 
 export type LoadStatus = 'ok' | 'new' | 'broken' | 'unknown' | 'unavailable' | 'migrationFailed';
 
 // 狀態只跟著本次載入的實例，不序列化。未載入的實例只能建立空存檔。
 interface Session {
   expected: string | null;
+  broken?: boolean;
   locked?: boolean;
   pending?: { kind: Exploration; id: SiteId } | { kind:'milestone'; key:string } | { kind: 'kills'; count: number; receipt: string };
 }
 const sessions = new WeakMap<SaveData, Session>();
+
+export function manualBackup(data: SaveData, store: Store = browserStore) {
+  const session = sessions.get(data);
+  if (session?.locked || session?.pending) throw Error('主檔受保護或仍有未完成的存檔');
+  snapshot(store(), JSON.stringify(data), '手動');
+}
+
+export function restoreBackup(data: SaveData, text: string, store: Store = browserStore) {
+  const next = parseBackup(text);
+  const session = sessions.get(data);
+  if (session?.pending || (session?.locked && !session.broken)) throw Error('主檔受保護，無法覆寫');
+  const storage = store();
+  const previous = storage.getItem(KEY);
+  if (previous !== (session?.expected ?? null)) throw Error('存檔已在其他分頁變更，請重新整理');
+  if (session?.broken && previous !== null) backup(storage, 'broken', previous);
+  else if (previous !== null) snapshot(storage, previous, '復原前');
+  if (storage.getItem(KEY) !== previous) throw Error('主檔已變更，已取消復原');
+  storage.setItem(KEY, JSON.stringify(next));
+  // Reload creates a fresh profile. Never let an old frame overwrite the replacement.
+  sessions.set(data, { expected: null, locked: true });
+}
 
 // 保留原文（含空白、未知欄位），同一份原檔重試不多佔空間，也不覆蓋別的備份。
 function backup(storage: ReturnType<Store>, name: string, text: string) {
@@ -36,7 +96,7 @@ export function loadSave(store: Store = browserStore): { data: SaveData; status:
   let storage: ReturnType<Store>;
   let text: string | null;
   function locked(status: LoadStatus, data = newSave()) {
-    sessions.set(data, { expected: null, locked: true });
+    sessions.set(data, { expected: status === 'broken' ? text : null, locked: true, broken: status === 'broken' });
     return { data, status };
   }
   try {
@@ -87,6 +147,10 @@ function persist(data: SaveData, next: SaveData, store: Store): boolean {
     if (storage.getItem(KEY) !== (session?.expected ?? null)) return false;
     storage.setItem(KEY, text);
     sessions.set(data, { expected: text });
+    // A failed optional snapshot must not invalidate an already committed reward.
+    if (session?.expected !== text) {
+      try { snapshot(storage, text, '自動'); } catch { /* 主檔仍可用 */ }
+    }
     return true;
   } catch {
     return false;

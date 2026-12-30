@@ -108,6 +108,15 @@
       /* 營地 */
       #camp { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(59, 49, 80, 0.45); pointer-events: auto; }
       #camp.show { display: flex; }
+      #saves { width: min(490px, 94vw); max-height: 92dvh; margin: auto; padding: 20px; border: 4px solid #3b3150; border-radius: 20px; color: #3b3150; background: #fffdf8; font-size: 14px; touch-action: pan-y; }
+      #saves::backdrop { background: #221833a8; }
+      #saves header, #saves footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+      #saves p { line-height: 1.6; margin: 10px 0; }
+      #saves .summary { padding: 10px; border-radius: 10px; background: #ffefc6; font-weight: bold; }
+      #saves button:focus-visible { outline: 3px solid #c14287; }
+      #saves footer button { flex: 1; }
+      #save-list button { text-align: left; width: 100%; margin-top: 6px; }
+      #save-message { font-weight: bold; color: #903451; }
       #camp .card {
         position: relative; width: min(640px, 96vw); max-height: 96vh; overflow-y: auto; background: #fffdf8;
         border: 4px solid #3b3150; border-radius: 22px; padding: 16px 24px 18px; box-shadow: 0 8px 0 rgba(59, 49, 80, 0.35);
@@ -634,6 +643,25 @@
         <footer>左手拖曳移動，右手點按出招。按住重擊蓄力，放開攻擊。雙指在場景上捏合或張開可調整鏡頭。</footer>
       </dialog>
       <div id="camp" role="dialog" aria-modal="true" aria-labelledby="camp-title">
+        <dialog id="saves" aria-labelledby="save-heading">
+          <header><h2 id="save-heading">存檔管理</h2><button id="save-close" autofocus>返回營地</button></header>
+          <p class="summary" id="save-current"></p>
+          <section id="save-home">
+            <footer>
+              <button id="save-copy">立即備份</button><button id="save-export">匯出檔案</button><button id="save-import">匯入檔案</button>
+              <input id="save-file" type="file" hidden accept=".json,application/json">
+            </footer>
+            <h3>本機歷史紀錄</h3>
+            <p>進度變更時每隔至少 5 分鐘自動備份，保留最近 5 份。換裝置或清除網站資料前，請先匯出檔案。</p>
+            <div id="save-list"></div>
+          </section>
+          <section id="save-preview" hidden>
+            <h3>即將復原的進度</h3><p id="save-next"></p>
+            <p>將替換目前進度並重新載入遊戲。已有的主檔會先備份。</p>
+            <footer><button id="save-cancel">取消</button><button class="on" id="save-restore">確認復原</button></footer>
+          </section>
+          <p role="status" id="save-message"></p>
+        </dialog>
         <div class="card">
           <h2 id="camp-title">營地</h2>
           <button class="open-look" hidden>角色外觀 <kbd>P</kbd></button>

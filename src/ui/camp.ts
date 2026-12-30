@@ -1,4 +1,6 @@
 import { purchase } from '../progress/save';
+import type { LoadStatus } from '../progress/save';
+import { SavePanel } from './savePanel';
 import { paths, pathCost, spent, progressText, talentInfo } from '../progress/talents';
 import { T } from '../tuning';
 import type { MenuCmd } from '../core/input';
@@ -44,6 +46,7 @@ function statLabel([key, base]: [keyof typeof attributes, number]) {
 }
 
 export class Camp {
+  private readonly saves: SavePanel;
   open = false;
   private page: 'gear' | 'passive' | 'active' | 'equipment' | 'smith' | 'bag' | 'gallery' = 'gear';
   private gallery?: WeaponGallery;
@@ -66,7 +69,10 @@ export class Camp {
     /** 配置有變動時呼叫（套用到角色並存檔） */
     private readonly onChange: () => void,
     private readonly refreshEquipment: () => void,
+    status: LoadStatus,
+    canRestore: () => boolean,
   ) {
+    this.saves = new SavePanel(profile.data, status, canRestore);
     $('camp-close').addEventListener('click', () => this.close());
   }
 
@@ -91,6 +97,7 @@ export class Camp {
   close(): void {
     if (!this.open) return;
     this.open = false;
+    this.saves.dialog.close();
     this.gallery?.hide();
     (document.activeElement as HTMLElement | null)?.blur();
     $('camp').classList.remove('show');
@@ -107,6 +114,7 @@ export class Camp {
 
   update(cmd: MenuCmd, dt: number): void {
     if (!this.open) return;
+    if (this.saves.dialog.open) return this.saves.update(cmd);
     if (this.page === 'gallery' && dt > 0) this.gallery?.update(dt);
     if (cmd.back) return this.page === 'gear' ? this.close() : this.switchPage('gear');
     if (cmd.dy) {
@@ -265,6 +273,7 @@ export class Camp {
       this.cell(4, '裝備與能力', '', '裝備與能力', '查看能力數值、混搭套裝，使用星塵與素材提升個別部位。', () => this.switchPage('equipment')),
       this.cell(4, '鍛造與收藏', 'smith-entry', '鍛造與收藏', '投入三份素材打造武器，管理鍛造武器與卡隆專屬遺物。', () => this.switchPage('smith')),
       this.cell(4, '技能樹', '', '技能樹', '分配被動天賦，解鎖並配置兩個武技紋章。', () => this.switchPage('passive')),
+      this.cell(4, '存檔管理', '', '存檔管理', '備份進度、匯入或匯出檔案，從本機歷史紀錄復原。', () => this.saves.show()),
       this.cell(4, '完成', '', '完成', '變更已經自動儲存。', () => this.close()),
     );
     this.focus();
