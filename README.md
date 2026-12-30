@@ -6,11 +6,15 @@
 
 > 目前進度：**M4 世界與美術**。已開放單機探索「蕨光之森」與「霜鈴群島」。「風車殘響之間」、「沉星地宮」、「星環天文台」與「赤帆斷港」皆可單人或兩人連線。轉風鎮尚未開放，營地與探索地圖入口暫設在訓練場。
 
-線上版：<https://shih0719.github.io/starbreeze-tales/>（推送到 `main` 後自動更新）
+## Cloudflare Pages 部署
+
+連接 GitHub 儲存庫後，選擇 `main` 為正式分支，從專案根目錄執行 `npm run build`，輸出目錄填 `dist`。專案的 `.node-version` 已指定 Node.js 24。部署成功後，在 Pages 專案綁定遊戲網域，從網址根目錄開啟遊戲。
+
+存檔保存在瀏覽器的 localStorage。換網域後，新網址無法直接讀取舊網址的進度。
 
 ## 快速開始
 
-建議使用 Node.js 24，與部署環境相同。
+建議使用 Node.js 24，與自動測試環境相同。
 
 ```bash
 npm install
@@ -21,7 +25,7 @@ npm run dev      # 開發伺服器，預設 http://localhost:5173
 |---|---|
 | `npm run dev` | 啟動開發伺服器（熱更新） |
 | `npm run build` | 型別檢查、建置到 `dist/`，並壓縮角色貼圖 |
-| `npm run preview` | 在本機檢查建置結果（網址含 `/starbreeze-tales/`） |
+| `npm run preview` | 在本機從根目錄預覽建置結果 |
 | `npm run typecheck` | 只做型別檢查 |
 | `npm test` | 執行單元測試（Vitest） |
 
@@ -44,7 +48,7 @@ npm run dev      # 開發伺服器，預設 http://localhost:5173
 - 在場景空白處雙指張開拉近鏡頭，捏合拉遠。
 - 訓練場右上「選單」可進入營地、連線、地圖或木樁練習。進入地圖後點同一位置可暫停或離開。兩人連線時開選單仍會繼續戰鬥。
 
-本機測試時，電腦與手機需連到同一區域網路。執行 `npm run build` 後以 `npm run preview -- --host <電腦的區網 IP>` 啟動，在手機開啟終端機顯示的網址，保留 `/starbreeze-tales/` 路徑。
+本機測試時，電腦與手機需連到同一區域網路。執行 `npm run build` 後以 `npm run preview -- --host <電腦的區網 IP>` 啟動，在手機開啟終端機顯示的網址。
 
 ### 鍵鼠與手把
 
