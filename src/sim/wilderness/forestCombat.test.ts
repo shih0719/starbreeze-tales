@@ -295,6 +295,8 @@ describe('蕨光之森狩獵', () => {
     const {world, mob, player} = start();
     const forest = world.forest;
     const messages: string[][] = [];
+    let notices = 0;
+    world.bus.on('forestProgress', e => { if (e.caveReady) notices++; });
     world.bus.on('forestAltar', e => messages.push(e.missing));
     forest.interact();
     expect(messages).toHaveLength(0);
@@ -323,9 +325,11 @@ describe('蕨光之森狩獵', () => {
     expect(g.arms).toBe(1);
     hit(g,180);
     expect(g.arms).toBe(0);
+    expect(notices).toBe(0);
     hit(g,2000);
     forest.update(SIM_DT);
     forest.update(SIM_DT);
+    expect(notices).toBe(1);
     const tree = mob('gate-a');
     tree.receiveHit({spec:makeAttack({name:'test',damage:1,stagger:10,hitstop:0,knockback:0}),
       dirX:0,dirZ:1,heavy:false,breakBonus:1,breakExtend:0});

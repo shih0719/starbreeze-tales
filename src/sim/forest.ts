@@ -219,7 +219,9 @@ class WildernessRun {
     }
     this.pending.length = 0;
     const awakened = before < threshold && this.score >= threshold;
-    if (awakened || gained.length) this.world.bus.emit('forestProgress', { awakened, gained });
+    if (awakened || gained.length) this.world.bus.emit('forestProgress', {
+      awakened, gained, caveReady: gained.length > 0 && !this.caveUnlocked && this.blessings.size === blessingIds.length,
+    });
   }
 
   readonly roster: ForestMob[];

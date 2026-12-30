@@ -327,16 +327,17 @@ export function attachPresentation(d: PresentationDeps): () => void {
       hud.banner(kind === 'supply' ? '石碑已啟動・生命與藥水已補滿' : '已復活・剩餘 ' + remaining + ' 次', 'link');
       if (kind === 'revive') sfx.heal();
     }),
-    bus.on('forestProgress', ({ awakened, gained, victory }) => {
+    bus.on('forestProgress', ({ awakened, gained, victory, caveReady }) => {
       const messages = [];
       if (victory) messages.push('擊敗' + victory + '・戰績已保存');
       if (awakened) messages.push('遠古樹庭已標記');
-      if (gained.length) messages.push(gained.join('、') + '祝福・回祭壇查看');
+      if (caveReady) messages.push('三種祝福已集齊・回中央祭壇互動，解封狼王洞穴');
+      else if (gained.length) messages.push(gained.join('、') + '祝福・回祭壇查看');
       hud.banner(messages.join('　'), 'link');
       sfx.linkStart(1);
     }),
     bus.on('forestAltar', ({ missing }) => {
-      hud.banner(missing.length ? '缺少祝福・擊敗' + missing.join('、') : '星光共鳴・洞穴兩端已永久解封', 'info');
+      hud.banner(missing.length ? '缺少祝福・擊敗' + missing.join('、') : '隱藏 Boss 已解鎖・前往西北洞穴挑戰芬里斯', 'info');
     }),
     bus.on('forestDiscovery', ({ dust, site }) => {
       const complete = dust > 0;

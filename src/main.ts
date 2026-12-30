@@ -14,6 +14,8 @@ import { Camp } from './ui/camp';
 import { AppearanceEditor } from './ui/appearance';
 import { PracticePanel, trainingDummy } from './ui/practice';
 import { progressText } from './progress/talents';
+import { renderExploration } from './render/exploration';
+import { explorationPrompt } from './progress/explorationPrompt';
 import { Profile, newSave } from './progress/profile';
 import { difficulties, levels, unlocked, type Difficulty } from './sim/wilderness/roster';
 import { commitMap, commitChest, commitMilestone, cancelDiscovery, commitDiscovery, commitKills, loadSave, writeSave } from './progress/save';
@@ -90,6 +92,8 @@ sun.shadow.camera.bottom = -18;
 sun.shadow.camera.far = 80;
 sun.shadow.bias = -0.0005;
 scene.add(sun, sun.target);
+scene.children.forEach(node => { if (node instanceof THREE.Light) node.layers.enable(1); });
+sun.shadow.camera.layers.enable(1);
 const SUN_OFFSET = new THREE.Vector3(10, 22, 8);
 
 // ───────────── 遊戲系統 ─────────────
@@ -414,6 +418,8 @@ function toggleForest(kind: Exploration): void {
   });
 }
 
+let promptDue = () => false;
+
 function startForest(kind: Exploration, difficulty: Difficulty): void {
   let seed=Math.floor(Math.random()*2**32);
   function finishReward(ok:boolean){
@@ -449,6 +455,7 @@ function startForest(kind: Exploration, difficulty: Difficulty): void {
   });
   if (!world.forest.active) return;
   gui?.hide();
+  promptDue = explorationPrompt(kind, profile.data);
   hud.banner(MAPS[kind].name, 'link');
 }
 
@@ -468,11 +475,12 @@ function retryDiscovery(): void {
   });
 }
 
-function pauseForest(): void {
+function pauseForest(complete = false): void {
   const legacy = world.forest.legacyRewardPending ? '<br>舊旅程獎勵尚未領取，走訪三處地標後再回祭壇。' : '';
   menu.show({
-    title: world.forest.map.name,
-    body: world.forest.kind === 'frost' ? '沿橋敲響三座風鈴，再到北島祭壇。探索進度會自動保存。'
+    title: complete ? world.forest.map.name + '・探索完成' : world.forest.map.name,
+    body: complete ? (world.forest.kind === 'frost' ? '北島祭壇已甦醒' : '森林探索度已達 100%') + '，進度已保存。<br>要離開地圖，回到訓練場嗎？'
+      : world.forest.kind === 'frost' ? '沿橋敲響三座風鈴，再到北島祭壇。探索進度會自動保存。'
       : `${difficulties[world.forest.difficulty]}　探索度 ${forestExploration(profile.data.forest, profile.data.forestWins,profile.data.opened)}%<br>本趟擊殺 ${world.forest.kills}　${progressText(profile.data.experience)}　可用技能點 ${profile.available}<br>藥水 ${world.forest.potions}／3　復活 ${world.forest.revives}／3　復活點 ${world.forest.checkpoint ? "中央石碑" : "南側入口"}<br>本趟祝福 ${world.forest.activeBlessings.join("、") || "無"}<br>本難度具名首勝 ${profile.data.forestWins.filter(id => id.startsWith(world.forest.difficulty + "/")).length}／7　寶箱 ${world.forest.opened.size}/5　星塵 ${profile.data.dust}、素材 ${profile.data.materials}${legacy}`,
     items: [{ label: '繼續探索', run: () => {} }, { label: '回到訓練場', run: resetAll }],
     back: true,
@@ -1083,6 +1091,8 @@ function frame(): void {
     hud.banner('復活次數用盡，已回到訓練場', 'info');
   }
   if (world.forest.saveBlocked && !menu.open) retryDiscovery();
+  if (world.forest.active && !world.forest.saveBlocked && !world.forest.battle &&
+      player.alive && !panelOpen() && !touch?.open && promptDue()) pauseForest(true);
   // 只推進連線而世界停住時，畫面固定在最後的位置
   const alpha = frozen && session ? 1 : step;
   // 這一步可能剛觸發結算。訓練場的觸控選單開著時仍要能選木樁招式。
@@ -1176,7 +1186,10 @@ function frame(): void {
   else hud.setDebugState('');
   hud.update(realDt);
 
-  if (!document.hidden) renderer.render(scene, camera);
+  if (!document.hidden) {
+    if (world.forest.active) renderExploration(renderer, scene, camera);
+    else renderer.render(scene, camera);
+  }
   if(measureForest) sampleForest(frameMs);
 }
 loopFrame();

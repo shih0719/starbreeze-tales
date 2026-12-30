@@ -74,6 +74,8 @@ export class ForestView {
       view.group.add(landmarks);
       view.seals.push(...landmarks.children.filter(c => c.name === 'seal'));
     }
+    // Static scenery uses the first pass. Field warnings added during update stay on layer 0.
+    view.group.traverse(node => node.layers.set(1));
     scene.add(view.group);
     return view;
   }
@@ -211,6 +213,10 @@ export class ForestView {
       goal = ready && found.has('shrine') ? '地標已集齊・自由探索' : `探索地標　${found.size} / ${this.markers.length}`;
     }
     if (!frost) goal += '　討伐 ' + this.sim.score + (this.sim.awakened ? (this.sim.roster.some(m => m.home.major === 'guardian' && m.alive) ? '・樹庭已甦醒' : '・守護者已擊敗') : '／' + threshold);
+    if (!frost && !this.sim.battle) {
+      if (!this.sim.caveUnlocked && this.sim.activeBlessings.length === 3) goal = '祝福已集齊・回中央祭壇互動解封狼王洞穴';
+      if (this.sim.caveUnlocked && this.sim.roster.some(m => m.home.major === 'fenris' && m.alive)) goal += '　西北洞穴・挑戰芬里斯';
+    }
     const target = this.sim.interactionTarget;
     if (target) {
       const altar = this.sim.activeBlessings.length === 3 && !this.sim.caveUnlocked ? '星光共鳴・解封洞穴' : '祭壇・查看祝福';

@@ -111,7 +111,7 @@ export interface EventMap {
   /** 玩家被移到別處，鏡頭要直接跟上 */
   warp: { x: number; z: number };
   forestRecovery: { kind:'supply' | 'revive'; remaining:number };
-  forestProgress: { victory?: string; awakened: boolean; gained: string[] };
+  forestProgress: { caveReady?: boolean; victory?: string; awakened: boolean; gained: string[] };
   forestAltar: { missing: string[] };
   forestDiscovery: { id: SiteId; site: Site; dust: number };
   trialStart: { kind: TrialKind };
